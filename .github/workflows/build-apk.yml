@@ -1,3 +1,4 @@
+# Rebuild trigger: Node.js 24-compatible GitHub Actions
 name: Build HOrchestra APK
 
 on:
