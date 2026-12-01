@@ -29,7 +29,7 @@ import app.horchestra.core.Reliability
 @Composable
 fun ReliabilityChip(reliability: Reliability) {
     val scheme = MaterialTheme.colorScheme
-    val (container, content): Pair<Color, Color> = when (reliability) {
+    val (container, content) = when (reliability) {
         Reliability.HIGH -> scheme.primaryContainer to scheme.onPrimaryContainer
         Reliability.MEDIUM -> scheme.tertiaryContainer to scheme.onTertiaryContainer
         Reliability.LOW -> scheme.errorContainer to scheme.onErrorContainer
