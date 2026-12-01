@@ -31,7 +31,7 @@ jobs:
         run: "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: "8.9"
 
@@ -39,7 +39,7 @@ jobs:
         run: gradle testDebugUnitTest assembleDebug --stacktrace
 
       - name: Upload APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: HOrchestra-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
