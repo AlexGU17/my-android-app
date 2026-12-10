@@ -76,3 +76,5 @@ jobs:
             app/build/test-results/**
           if-no-files-found: ignore
           retention-days: 14
+
+# CI trigger: validate the unpacked H-Orchestra project on the current branch.
