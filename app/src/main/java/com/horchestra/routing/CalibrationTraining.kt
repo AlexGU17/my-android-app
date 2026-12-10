@@ -25,7 +25,7 @@ data class CalibrationTrainingResult(
     val independentTest: CalibrationMetrics
 )
 
-/** Platt scaling fitted only on TRAIN; VALIDATION and TEST remain isolated. */
+/** Platt scaling is fitted on VALIDATION; TRAIN is reserved for prototypes and TEST remains untouched. */
 object PlattCalibrationTrainer {
     fun train(
         observations: List<CalibrationObservation>,
@@ -55,13 +55,13 @@ object PlattCalibrationTrainer {
         repeat(epochs) {
             var slopeGradient = 0.0
             var interceptGradient = 0.0
-            train.forEach { row ->
+            validation.forEach { row ->
                 val error = sigmoid(slope * row.rawScore + intercept) - if (row.isCorrect) 1.0 else 0.0
                 slopeGradient += error * row.rawScore
                 interceptGradient += error
             }
-            slope = (slope - learningRate * (slopeGradient / train.size + l2 * slope)).coerceIn(-50.0, 50.0)
-            intercept = (intercept - learningRate * interceptGradient / train.size).coerceIn(-50.0, 50.0)
+            slope = (slope - learningRate * (slopeGradient / validation.size + l2 * slope)).coerceIn(-50.0, 50.0)
+            intercept = (intercept - learningRate * interceptGradient / validation.size).coerceIn(-50.0, 50.0)
         }
         val function = PlattCalibrationFunction(calibrationVersion, embeddingModelId, modelVersion, prototypeSetVersion, slope, intercept)
         return CalibrationTrainingResult(function, metrics(validation, function), metrics(test, function))
