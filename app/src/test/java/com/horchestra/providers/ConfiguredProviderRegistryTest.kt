@@ -88,10 +88,10 @@ class ConfiguredProviderRegistryTest {
         registry.addGigaChat("base64GigaAuthorization", listOf("GigaChat"), "GIGACHAT_API_PERS")
         registry.addYandexGpt("yandexKey", "folder-123", listOf("yandexgpt/latest"))
 
-        assertNotNull(manager.get(ConfiguredProviderRegistry.DEEPSEEK_ID))
-        assertNotNull(manager.get(ConfiguredProviderRegistry.QWEN_ID))
-        assertNotNull(manager.get(ConfiguredProviderRegistry.GIGACHAT_ID))
-        assertNotNull(manager.get(ConfiguredProviderRegistry.YANDEX_ID))
+        assertNotNull(manager.get("deepseek"))
+        assertNotNull(manager.get("qwen"))
+        assertNotNull(manager.get("gigachat"))
+        assertNotNull(manager.get("yandexgpt"))
         assertEquals("https://api.deepseek.com", db.providerDao().getById("deepseek")?.endpoint)
         assertTrue(!db.providerDao().getById("deepseek")!!.endpoint.contains("deepseekKey"))
 
