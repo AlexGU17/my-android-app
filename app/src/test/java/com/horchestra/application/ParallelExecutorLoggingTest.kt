@@ -1,5 +1,6 @@
 package com.horchestra.application
 
+import com.horchestra.BoundedTest
 import com.horchestra.domain.ErrorCode
 import com.horchestra.domain.LogLevel
 import com.horchestra.logging.DefaultExceptionSanitizer
@@ -21,7 +22,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ParallelExecutorLoggingTest {
+class ParallelExecutorLoggingTest : BoundedTest {
     @Test fun missingProviderIsReturnedAsErrorAndLogged() = runBlocking {
         val logs = RecordingErrorLogManager()
         val executor = DefaultParallelExecutor(EmptyProviderManager, logs, DefaultExceptionSanitizer(), "test")
