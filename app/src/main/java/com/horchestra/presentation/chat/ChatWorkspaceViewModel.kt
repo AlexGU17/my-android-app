@@ -112,7 +112,7 @@ class ChatWorkspaceViewModel @Inject constructor(
                 }
             } catch (e: Exception) {
                 logFailure("ChatWorkspace", ErrorCode.UNKNOWN_ERROR, e)
-                _status.value = "Ошибка отправки: " + (e.message ?: e::class.simpleName.orEmpty())
+                _status.value = "Ошибка отправки: " + (e::class.simpleName ?: "неизвестная ошибка")
             } finally { _sending.value = false }
         }
     }
