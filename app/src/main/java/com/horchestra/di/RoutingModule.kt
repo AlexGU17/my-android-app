@@ -6,7 +6,7 @@ import com.horchestra.routing.DefaultRouteManager
 import com.horchestra.routing.LexicalRouter
 import com.horchestra.routing.RouteManager
 import com.horchestra.routing.SimpleComplexityFeatureExtractor
-import com.horchestra.routing.SimpleFeatureScorer
+import com.horchestra.routing.VersionedFeatureScorer
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -26,7 +26,7 @@ object RoutingModule {
 
     @Provides
     @Singleton
-    fun provideLexicalRouter(): LexicalRouter = DefaultLexicalRouter(SimpleFeatureScorer())
+    fun provideLexicalRouter(): LexicalRouter = DefaultLexicalRouter(VersionedFeatureScorer())
 
     @Provides
     @Singleton
