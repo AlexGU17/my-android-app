@@ -80,6 +80,48 @@ class ConfiguredProviderRegistryTest {
         assertTrue(!security.hasSecret(ProviderSecrets.openAiCompatibleSecretId("test-provider")))
     }
 
+
+    @Test fun allFourNativeProvidersPersistRestoreAndRemoveSecrets() = runBlocking {
+        var registry = registry()
+        registry.addDeepSeek("deepseekKey", listOf("deepseek-flash"))
+        registry.addQwen("qwenKey", listOf("qwen-plus"), "https://workspace.example.test")
+        registry.addGigaChat("base64GigaAuthorization", listOf("GigaChat"), "GIGACHAT_API_PERS")
+        registry.addYandexGpt("yandexKey", "folder-123", listOf("yandexgpt/latest"))
+
+        assertNotNull(manager.get(ConfiguredProviderRegistry.DEEPSEEK_ID))
+        assertNotNull(manager.get(ConfiguredProviderRegistry.QWEN_ID))
+        assertNotNull(manager.get(ConfiguredProviderRegistry.GIGACHAT_ID))
+        assertNotNull(manager.get(ConfiguredProviderRegistry.YANDEX_ID))
+        assertEquals("https://api.deepseek.com", db.providerDao().getById("deepseek")?.endpoint)
+        assertTrue(!db.providerDao().getById("deepseek")!!.endpoint.contains("deepseekKey"))
+
+        db.close()
+        db = openDatabase()
+        manager = InMemoryProviderManager()
+        registry = registry()
+        val restored = registry.restoreSavedProviders()
+        assertEquals(4, restored.restored)
+        assertEquals(0, restored.missingCredentials)
+        assertEquals(0, restored.invalidEntries)
+        assertNotNull(manager.get("deepseek"))
+        assertNotNull(manager.get("qwen"))
+        assertNotNull(manager.get("gigachat"))
+        assertNotNull(manager.get("yandexgpt"))
+
+        listOf("deepseek", "qwen", "gigachat", "yandexgpt").forEach { registry.removeProvider(it) }
+        assertTrue(manager.listConfigs().isEmpty())
+        assertNull(db.providerDao().getById("deepseek"))
+        assertNull(db.providerDao().getById("qwen"))
+        assertNull(db.providerDao().getById("gigachat"))
+        assertNull(db.providerDao().getById("yandexgpt"))
+        assertTrue(!security.hasSecret(ProviderSecrets.DEEPSEEK_API_KEY))
+        assertTrue(!security.hasSecret(ProviderSecrets.QWEN_API_KEY))
+        assertTrue(!security.hasSecret(ProviderSecrets.GIGACHAT_AUTHORIZATION_KEY))
+        assertTrue(!security.hasSecret(ProviderSecrets.GIGACHAT_SCOPE))
+        assertTrue(!security.hasSecret(ProviderSecrets.YANDEXGPT_API_KEY))
+        assertTrue(!security.hasSecret(ProviderSecrets.YANDEXGPT_FOLDER_ID))
+    }
+
     @Test fun invalidExternalHttpEndpointIsRejectedBeforePersisting() = runBlocking {
         val error = runCatching {
             registry().addOpenAiCompatible("bad-provider", "Bad", "http://example.test", "model", "key")
