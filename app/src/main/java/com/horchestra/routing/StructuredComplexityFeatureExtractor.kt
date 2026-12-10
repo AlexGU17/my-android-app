@@ -11,10 +11,10 @@ class StructuredComplexityFeatureExtractor(
 
     override fun extract(query: String): Pair<Map<String, Double>, Map<String, Double>> {
         val text = query.lowercase().replace('ё', 'е')
-        val tokens = Regex("[\\\\p{L}\\\\p{N}_]+").findAll(text).count()
+        val tokens = Regex("[\\p{L}\\p{N}_]+").findAll(text).count()
         fun count(markers: List<String>) = markers.sumOf { marker -> Regex(Regex.escape(marker)).findAll(text).count() }
-        val clauses = Regex("[;\\\\n]|\\\\b(и|а также|одновременно|при этом|если|иначе|когда|который|которая)\\\\b").findAll(text).count()
-        val numbers = Regex("\\\\d+(?:[.,]\\\\d+)?").findAll(text).count()
+        val clauses = Regex("[;\\n]|\\b(и|а также|одновременно|при этом|если|иначе|когда|который|которая)\\b").findAll(text).count()
+        val numbers = Regex("\\d+(?:[.,]\\d+)?").findAll(text).count()
         val formulas = Regex("[=<>±×÷√∑∫^]").findAll(text).count()
         val features = linkedMapOf(
             "length" to (tokens / 220.0).coerceIn(0.0, 1.0),
