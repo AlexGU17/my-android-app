@@ -8,11 +8,9 @@ import com.horchestra.data.ProviderEntity
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Персистентность конфигурации провайдеров (§3, §4). Пока НЕ подключена к
- * [com.horchestra.providers.ProviderManager] (сейчас `InMemoryProviderManager`
- * хранит конфиги только в памяти процесса) — это DAO на будущее подключение,
- * чтобы список провайдеров/моделей переживал перезапуск приложения. API-ключи
- * сюда никогда не попадают (§25) — только метаданные подключения.
+ * Persisted provider metadata. ConfiguredProviderRegistry reads and writes this
+ * DAO so connection metadata survives process restarts. Credentials are never
+ * stored here; secret material is delegated to SecurityManager/Android Keystore.
  */
 @Dao
 interface ProviderDao {
