@@ -1,3 +1,2 @@
--dontwarn org.bouncycastle.**
--dontwarn org.conscrypt.**
--dontwarn org.openjsse.**
+# Правила ProGuard/R8 уточняются по мере подключения конкретных провайдеров и runtime
+# локальных embedding-моделей (ТЗ §36 — поставка известных ограничений).

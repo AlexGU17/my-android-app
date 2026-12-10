@@ -1,0 +1,153 @@
+package com.horchestra.application
+
+import com.horchestra.domain.ErrorCode
+import com.horchestra.domain.LogLevel
+import com.horchestra.domain.Thresholds
+import com.horchestra.logging.ErrorLogManager
+import com.horchestra.logging.ExceptionSanitizer
+import com.horchestra.logging.LogEntry
+import com.horchestra.providers.LLMRequest
+import com.horchestra.providers.LLMResponse
+import com.horchestra.providers.ProviderManager
+import com.horchestra.providers.ResponseStatus
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+/**
+ * ParallelExecutor — параллельное выполнение запросов к моделям (§12).
+ *
+ * Каждая модель получает собственный LLMRequest и индивидуальный тайм-аут —
+ * тайм-аут одной модели НЕ отменяет остальные. Сам тайм-аут и retry-политика HTTP
+ * реализованы внутри LLMProvider.sendRequest (BaseHttpLLMProvider, см. §4-адаптеры):
+ * ParallelExecutor не дублирует эту логику, а лишь ограничивает параллелизм
+ * (Semaphore, по умолчанию MAX_CONCURRENT_MODELS=5) и агрегирует результаты.
+ *
+ * При внешней отмене всей операции: уже завершённые ответы сохраняются сразу по
+ * готовности через [onResponseReady]; незавершённым задачам назначается статус
+ * CANCELLED; частичные результаты возвращаются; отмена пробрасывается дальше
+ * вызывающему коду (повторный throw CancellationException).
+ *
+ * Результаты агрегируются в исходном порядке задач (§12) — список на выходе
+ * соответствует порядку [requests], а не порядку завершения.
+ */
+interface ParallelExecutor {
+    suspend fun execute(
+        requests: List<LLMRequest>,
+        /** Вызывается сразу по готовности каждого ответа — для немедленного сохранения в Room (§12). */
+        onResponseReady: suspend (LLMResponse) -> Unit = {}
+    ): List<LLMResponse>
+}
+
+class DefaultParallelExecutor(
+    private val providerManager: ProviderManager,
+    private val errorLogManager: ErrorLogManager,
+    private val exceptionSanitizer: ExceptionSanitizer,
+    private val appVersion: String,
+    private val maxConcurrent: Int = Thresholds.Execution.MAX_CONCURRENT_MODELS
+) : ParallelExecutor {
+
+    override suspend fun execute(
+        requests: List<LLMRequest>,
+        onResponseReady: suspend (LLMResponse) -> Unit
+    ): List<LLMResponse> = coroutineScope {
+        val semaphore = Semaphore(maxConcurrent)
+        // null, пока задача не завершена — используется и для финальной агрегации,
+        // и чтобы при внешней отмене понять, какие задачи остались незавершёнными.
+        val results = arrayOfNulls<LLMResponse>(requests.size)
+
+        val jobs = requests.mapIndexed { index, request ->
+            launch {
+                // Semaphore.withPermit НЕ входит в latencyMs: latencyMs измеряется
+                // внутри sendRequest от начала HTTP-отправки (§22) — ожидание слота
+                // параллелизма сюда не попадает, что соответствует требованию §22.
+                val response = semaphore.withPermit { executeOne(request) }
+                results[index] = response
+                onResponseReady(response)
+            }
+        }
+
+        try {
+            jobs.forEach { it.join() }
+        } catch (e: CancellationException) {
+            // Внешняя отмена всей операции: завершённые результаты уже сохранены выше
+            // по готовности; незавершённым назначаем CANCELLED (§12) в NonCancellable
+            // контексте, чтобы успеть вызвать onResponseReady несмотря на отмену.
+            withContext(NonCancellable) {
+                requests.forEachIndexed { index, request ->
+                    if (results[index] == null) {
+                        val cancelled = LLMResponse(
+                            requestId = request.requestId,
+                            providerId = request.providerId,
+                            modelId = request.modelId,
+                            status = ResponseStatus.CANCELLED,
+                            errorCode = ErrorCode.CANCELLED
+                        )
+                        results[index] = cancelled
+                        onResponseReady(cancelled)
+                    }
+                }
+            }
+            throw e // отмена передаётся дальше (§12)
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        results.toList() as List<LLMResponse>
+    }
+
+    private suspend fun executeOne(request: LLMRequest): LLMResponse {
+        val provider = providerManager.get(request.providerId)
+        if (provider == null) {
+            log(request, ErrorCode.PROVIDER_UNAVAILABLE, "Провайдер ${request.providerId} не зарегистрирован")
+            return LLMResponse(
+                requestId = request.requestId,
+                providerId = request.providerId,
+                modelId = request.modelId,
+                status = ResponseStatus.ERROR,
+                errorCode = ErrorCode.PROVIDER_UNAVAILABLE
+            )
+        }
+
+        return try {
+            // Ошибка одного провайдера не должна останавливать всю систему (§29) —
+            // перехватываем даже непредвиденные исключения адаптера, чтобы они не
+            // отменили соседние coroutine-задачи в этом же coroutineScope.
+            provider.sendRequest(request)
+        } catch (e: CancellationException) {
+            throw e // собственная отмена этой задачи (например, тайм-аут) — не маскируем
+        } catch (e: Exception) {
+            log(request, ErrorCode.UNKNOWN_ERROR, e.message)
+            LLMResponse(
+                requestId = request.requestId,
+                providerId = request.providerId,
+                modelId = request.modelId,
+                status = ResponseStatus.ERROR,
+                errorCode = ErrorCode.UNKNOWN_ERROR
+            )
+        }
+    }
+
+    private fun log(request: LLMRequest, code: ErrorCode, message: String?) {
+        errorLogManager.log(
+            LogEntry(
+                id = UUID.randomUUID().toString(),
+                timestamp = System.currentTimeMillis(),
+                level = LogLevel.ERROR,
+                errorCode = code,
+                component = "ParallelExecutor",
+                providerId = request.providerId,
+                modelId = request.modelId,
+                requestId = request.requestId,
+                message = code.name,
+                sanitizedExceptionMessage = message?.let { exceptionSanitizer.sanitizeMessage(it, emptySet()) },
+                appVersion = appVersion,
+                relatedToUserOperation = true
+            )
+        )
+    }
+}
