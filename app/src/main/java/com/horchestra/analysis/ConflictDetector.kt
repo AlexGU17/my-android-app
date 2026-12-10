@@ -60,7 +60,7 @@ class DefaultConflictDetector(
                 numeric?.status == NumericStatus.AMBIGUOUS -> ConflictStatus.AMBIGUOUS
                 similarity == null -> ConflictStatus.NOT_CHECKED
                 similarity.status == ClaimSimilarityStatus.AMBIGUOUS -> ConflictStatus.AMBIGUOUS
-                similarity.similarity != null && similarity.value < possibleConflictSimilarityThreshold -> ConflictStatus.POSSIBLE_CONFLICT
+                similarity.similarity != null && similarity.similarity < possibleConflictSimilarityThreshold -> ConflictStatus.POSSIBLE_CONFLICT
                 else -> ConflictStatus.NO_CONFLICT
             }
 
