@@ -14,6 +14,7 @@ class DefaultExceptionSanitizer : ExceptionSanitizer {
             "$key=***"
         }
         knownSecrets.filter { it.isNotBlank() }.forEach { secret -> result = result.replace(secret, "***") }
+        result = opaqueTokenRegex.replace(result, "***")
         return result
     }
 
