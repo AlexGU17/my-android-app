@@ -86,6 +86,29 @@ class ProviderAdaptersSmokeTest {
         }
     }
 
+
+    @Test fun deepSeekStreamsIncrementalSseDeltas() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(200).setHeader("Content-Type", "text/event-stream")
+                .setBody(
+                    "data: {\\"choices\\":[{\\"delta\\":{\\"content\\":\\"Hello\\"}}]}\\n\\n" +
+                    "data: {\\"choices\\":[{\\"delta\\":{\\"content\\":\\" world\\"}}]}\\n\\n" +
+                    "data: [DONE]\\n\\n"
+                ))
+            val provider = DeepSeekProvider(config("deepseek", server.url("/").toString().trimEnd('/'), "deepseek-chat"),
+                OkHttpClient(), logs, sanitizer, "test") { "stream-key" }
+            val deltas = mutableListOf<String>()
+            val response = provider.sendRequestStreaming(
+                LLMRequest("stream-1", "deepseek", "deepseek-chat", "Say hello", timeoutMs = 10_000)
+            ) { deltas += it }
+            assertEquals(ResponseStatus.SUCCESS, response.status)
+            assertEquals(listOf("Hello", " world"), deltas)
+            assertEquals("Hello world", response.rawText)
+            val request = server.takeRequest()
+            assertTrue(request.body.readUtf8().contains("\\"stream\\":true"))
+        }
+    }
+
     private fun config(
         id: String,
         endpoint: String,
