@@ -1,6 +1,7 @@
 package com.horchestra.providers
 
 import android.app.Application
+import com.horchestra.BoundedTest
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -29,7 +30,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ProviderRegistryTestApplication::class)
-class ConfiguredProviderRegistryTest {
+class ConfiguredProviderRegistryTest : BoundedTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val security = FakeSecurityManager()
     private lateinit var db: AppDatabase
@@ -86,7 +87,7 @@ class ConfiguredProviderRegistryTest {
         registry.addDeepSeek("deepseekKey", listOf("deepseek-flash"))
         registry.addQwen("qwenKey", listOf("qwen-plus"), "https://workspace.example.test")
         registry.addGigaChat("base64GigaAuthorization", listOf("GigaChat"), "GIGACHAT_API_PERS")
-        registry.addYandexGpt("yandexKey", "folder-123", listOf("yandexgpt/latest"))
+        registry.addYandexGpt("yandexKey", "folder123", listOf("yandexgpt/latest"))
 
         assertNotNull(manager.get("deepseek"))
         assertNotNull(manager.get("qwen"))
