@@ -14,6 +14,8 @@ import java.net.URI
 import javax.inject.Inject
 import javax.inject.Singleton
 
+data class ProviderRestoreResult(val restored: Int, val missingCredentials: Int, val invalidEntries: Int)
+
 /** Persistent registry: metadata in Room, API keys only in Android Keystore. */
 @Singleton
 class ConfiguredProviderRegistry @Inject constructor(
