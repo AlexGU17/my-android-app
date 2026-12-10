@@ -52,7 +52,7 @@ class ConfiguredProviderRegistryTest {
 
     private fun registry() = ConfiguredProviderRegistry(
         db.providerDao(), db.modelDao(), manager, security, OkHttpClient(),
-        NoOpErrorLogManager, DefaultExceptionSanitizer(), "test"
+        NoOpErrorLogManager, DefaultExceptionSanitizer(), "test", com.horchestra.providers.gigachat.GigaChatCertificateStore(context)
     )
 
     @Test fun providerRestoresAfterDatabaseReopenAndRemovalDeletesCredential() = runBlocking {
