@@ -1,1 +1,25 @@
-sample_id,text,category,split,source_label,group_id
+sample_id,text,category,split,source_label,group_id,review_status
+tech-001,"Объясни, как работает тегирование VLAN на порту коммутатора.",TECHNICAL,TRAIN,assistant_seed_requires_human_review,seed-tech-001,pending
+tech-002,"Сравни SNMPv2c и SNMPv3 для мониторинга сетевого оборудования.",TECHNICAL,TRAIN,assistant_seed_requires_human_review,seed-tech-002,pending
+tech-003,"Составь последовательность диагностики потери пакетов в локальной сети.",TECHNICAL,TRAIN,assistant_seed_requires_human_review,seed-tech-003,pending
+prog-001,"Напиши Kotlin-функцию для безопасного разбора JSON с обработкой ошибок.",PROGRAMMING,TRAIN,assistant_seed_requires_human_review,seed-prog-001,pending
+prog-002,"Найди причину ошибки компиляции в этом фрагменте Kotlin-кода.",PROGRAMMING,TRAIN,assistant_seed_requires_human_review,seed-prog-002,pending
+prog-003,"Добавь unit-тесты для класса, который выполняет маршрутизацию запросов.",PROGRAMMING,TRAIN,assistant_seed_requires_human_review,seed-prog-003,pending
+sci-001,"Объясни физический смысл второго закона термодинамики.",SCIENCE,TRAIN,assistant_seed_requires_human_review,seed-sci-001,pending
+sci-002,"Сравни методы определения возраста геологических образцов.",SCIENCE,TRAIN,assistant_seed_requires_human_review,seed-sci-002,pending
+sci-003,"Выведи формулу периода математического маятника при малых колебаниях.",SCIENCE,TRAIN,assistant_seed_requires_human_review,seed-sci-003,pending
+legal-001,"Проанализируй формулировку пункта договора и укажи возможные неоднозначности.",LEGAL,TRAIN,assistant_seed_requires_human_review,seed-legal-001,pending
+legal-002,"Составь перечень вопросов для проверки соответствия проекта требованиям нормативного документа.",LEGAL,TRAIN,assistant_seed_requires_human_review,seed-legal-002,pending
+legal-003,"Сравни два варианта договорного условия по объёму обязательств сторон.",LEGAL,TRAIN,assistant_seed_requires_human_review,seed-legal-003,pending
+fin-001,"Рассчитай годовую эффективную ставку по заданной номинальной ставке и периодичности начисления.",FINANCE,TRAIN,assistant_seed_requires_human_review,seed-fin-001,pending
+fin-002,"Составь структуру бюджета проекта с капитальными и операционными затратами.",FINANCE,TRAIN,assistant_seed_requires_human_review,seed-fin-002,pending
+fin-003,"Сравни денежные потоки двух сценариев проекта и рассчитай срок окупаемости.",FINANCE,TRAIN,assistant_seed_requires_human_review,seed-fin-003,pending
+gen-001,"Объясни эту тему простыми словами и приведи понятный пример.",GENERAL,TRAIN,assistant_seed_requires_human_review,seed-gen-001,pending
+gen-002,"Составь краткий план действий для решения описанной бытовой задачи.",GENERAL,TRAIN,assistant_seed_requires_human_review,seed-gen-002,pending
+gen-003,"Переформулируй текст так, чтобы он был понятен человеку без специальной подготовки.",GENERAL,TRAIN,assistant_seed_requires_human_review,seed-gen-003,pending
+creative-001,"Напиши короткий рассказ в научно-фантастическом жанре о первой экспедиции на спутник.",CREATIVE,TRAIN,assistant_seed_requires_human_review,seed-creative-001,pending
+creative-002,"Предложи несколько оригинальных названий для приложения управления задачами.",CREATIVE,TRAIN,assistant_seed_requires_human_review,seed-creative-002,pending
+creative-003,"Создай диалог двух персонажей с разными взглядами на развитие технологий.",CREATIVE,TRAIN,assistant_seed_requires_human_review,seed-creative-003,pending
+anal-001,"Сравни три архитектурных варианта по стоимости, рискам и сопровождаемости.",ANALYTICAL,TRAIN,assistant_seed_requires_human_review,seed-anal-001,pending
+anal-002,"Найди закономерности в таблице измерений и сформулируй проверяемые гипотезы.",ANALYTICAL,TRAIN,assistant_seed_requires_human_review,seed-anal-002,pending
+anal-003,"Разложи проблему на причины, последствия и факторы, которые можно проверить.",ANALYTICAL,TRAIN,assistant_seed_requires_human_review,seed-anal-003,pending
