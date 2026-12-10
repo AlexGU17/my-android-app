@@ -6,7 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.horchestra.data.ModelEntity
 
-/** См. ProviderDao — тоже пока не подключена к ModelManager, на будущее. */
+/** Persisted model metadata used by ConfiguredProviderRegistry. */
 @Dao
 interface ModelDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
