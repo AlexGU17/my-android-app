@@ -182,9 +182,7 @@ class ChatWorkspaceViewModel @Inject constructor(
                 if (partial.isNotBlank()) {
                     withContext(NonCancellable) {
                         runCatching {
-                            conversations.appendMessage(id, null, "assistant", partial + "
-
-[Генерация отменена]", System.currentTimeMillis())
+                            conversations.appendMessage(id, null, "assistant", partial + "\n\n[Генерация отменена]", System.currentTimeMillis())
                         }
                     }
                 }
