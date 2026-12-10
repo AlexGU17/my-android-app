@@ -12,6 +12,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -21,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.horchestra.domain.RouteMode
 
 @Composable
 fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
@@ -29,11 +32,22 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
     val selectedId by viewModel.selectedId.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
     val sending by viewModel.sending.collectAsStateWithLifecycle()
+    val streamingText by viewModel.streamingText.collectAsStateWithLifecycle()
+    val models by viewModel.availableModels.collectAsStateWithLifecycle()
+    val providerId by viewModel.selectedProviderId.collectAsStateWithLifecycle()
+    val modelId by viewModel.selectedModelId.collectAsStateWithLifecycle()
+    val mode by viewModel.selectedMode.collectAsStateWithLifecycle()
     var draft by remember { mutableStateOf("") }
+    var providerMenu by remember { mutableStateOf(false) }
+    var modelMenu by remember { mutableStateOf(false) }
+    var modeMenu by remember { mutableStateOf(false) }
+
+    val providers = models.map { it.providerId }.distinct()
+    val providerModels = models.filter { it.providerId == providerId }
 
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Чаты", style = MaterialTheme.typography.headlineMedium)
@@ -42,33 +56,58 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
 
         if (conversations.isNotEmpty()) {
             LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(0.30f, fill = true),
+                modifier = Modifier.fillMaxWidth().weight(0.20f, fill = true),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 items(conversations, key = { it.id }) { conversation ->
                     val title = conversation.title?.takeIf { it.isNotBlank() } ?: "Диалог"
                     if (conversation.id == selectedId) {
-                        Button(
-                            onClick = { viewModel.selectConversation(conversation.id) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(title) }
+                        Button(onClick = { viewModel.selectConversation(conversation.id) }, modifier = Modifier.fillMaxWidth()) { Text(title) }
                     } else {
-                        OutlinedButton(
-                            onClick = { viewModel.selectConversation(conversation.id) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(title) }
+                        OutlinedButton(onClick = { viewModel.selectConversation(conversation.id) }, modifier = Modifier.fillMaxWidth()) { Text(title) }
                     }
                 }
             }
-        } else {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Пока нет диалогов")
-                    Spacer(Modifier.height(8.dp))
-                    Text("Создай новый чат, чтобы начать вести локальную историю.")
+        }
+
+        Text("Параметры запроса", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Провайдер", style = MaterialTheme.typography.labelSmall)
+                OutlinedButton(onClick = { providerMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text(providerId ?: "Не выбран")
+                }
+                DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
+                    providers.forEach { id ->
+                        DropdownMenuItem(text = { Text(id) }, onClick = { viewModel.selectProvider(id); providerMenu = false })
+                    }
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text("Модель", style = MaterialTheme.typography.labelSmall)
+                OutlinedButton(onClick = { modelMenu = true }, modifier = Modifier.fillMaxWidth(), enabled = providerModels.isNotEmpty()) {
+                    Text(modelId ?: "Не выбрана")
+                }
+                DropdownMenu(expanded = modelMenu, onDismissRequest = { modelMenu = false }) {
+                    providerModels.forEach { model ->
+                        DropdownMenuItem(text = { Text(model.displayName) }, onClick = { viewModel.selectModel(model.modelId); modelMenu = false })
+                    }
                 }
             }
         }
+        Text("Режим обработки", style = MaterialTheme.typography.labelSmall)
+        OutlinedButton(onClick = { modeMenu = true }, modifier = Modifier.fillMaxWidth()) {
+            Text(modeLabel(mode))
+        }
+        DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
+            RouteMode.values().forEach { item ->
+                DropdownMenuItem(text = { Text(modeLabel(item)) }, onClick = { viewModel.selectMode(item); modeMenu = false })
+            }
+        }
+        Text(
+            "В режимах с несколькими моделями выбранная модель запускается первой, остальные подключённые модели добавляются автоматически.",
+            style = MaterialTheme.typography.bodySmall
+        )
 
         Text("Сообщения", style = MaterialTheme.typography.titleMedium)
         LazyColumn(
@@ -78,13 +117,21 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
             items(messages, key = { it.id }) { message ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            if (message.role == "user") "Вы" else "H-Orchestra",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                        Text(if (message.role == "user") "Вы" else "H-Orchestra",
+                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         Spacer(Modifier.height(4.dp))
                         Text(message.content)
+                    }
+                }
+            }
+            if (sending && streamingText.isNotEmpty()) {
+                item(key = "live-stream") {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text("Ответ генерируется…", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.height(4.dp))
+                            Text(streamingText)
+                        }
                     }
                 }
             }
@@ -95,21 +142,28 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
         }
 
         OutlinedTextField(
-            value = draft,
-            onValueChange = { draft = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Сообщение") },
-            enabled = selectedId != null,
-            minLines = 2,
-            maxLines = 4
+            value = draft, onValueChange = { draft = it },
+            modifier = Modifier.fillMaxWidth(), label = { Text("Сообщение") },
+            enabled = selectedId != null && !sending, minLines = 2, maxLines = 4
         )
-        Button(
-            onClick = {
-                viewModel.sendMessage(draft)
-                draft = ""
-            },
-            enabled = selectedId != null && draft.isNotBlank() && !sending,
-            modifier = Modifier.fillMaxWidth()
-        ) { Text(if (sending) "Отправка…" else "Отправить") }
+        if (sending) {
+            Button(onClick = { viewModel.cancelGeneration() }, modifier = Modifier.fillMaxWidth()) {
+                Text("Отменить генерацию")
+            }
+        } else {
+            Button(
+                onClick = { viewModel.sendMessage(draft); draft = "" },
+                enabled = selectedId != null && draft.isNotBlank() && modelId != null,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Отправить") }
+        }
     }
+}
+
+private fun modeLabel(mode: RouteMode): String = when (mode) {
+    RouteMode.SINGLE_MODEL -> "Одна модель"
+    RouteMode.DUAL_MODEL -> "Две модели"
+    RouteMode.MULTI_MODEL -> "Несколько моделей"
+    RouteMode.MULTI_MODEL_JUDGE -> "Несколько моделей + арбитр"
+    RouteMode.EXPERT_MODE -> "Экспертный режим"
 }
