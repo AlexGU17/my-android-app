@@ -28,6 +28,7 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
     val messages by viewModel.messages.collectAsStateWithLifecycle()
     val selectedId by viewModel.selectedId.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
+    val sending by viewModel.sending.collectAsStateWithLifecycle()
     var draft by remember { mutableStateOf("") }
 
     Column(
@@ -104,11 +105,11 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
         )
         Button(
             onClick = {
-                viewModel.sendLocalMessage(draft)
+                viewModel.sendMessage(draft)
                 draft = ""
             },
-            enabled = selectedId != null && draft.isNotBlank(),
+            enabled = selectedId != null && draft.isNotBlank() && !sending,
             modifier = Modifier.fillMaxWidth()
-        ) { Text("Сохранить сообщение") }
+        ) { Text(if (sending) "Отправка…" else "Отправить") }
     }
 }
