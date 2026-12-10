@@ -183,16 +183,29 @@ class Orchestrator(
         query: String,
         embeddingConfig: EmbeddingConfig
     ): SemanticClassificationResult? {
-        if (!embeddingConfig.enabled || embeddingConfig.mode == com.horchestra.domain.EmbeddingMode.DISABLED) {
+        if (!embeddingConfig.enabled || embeddingConfig.mode != com.horchestra.domain.EmbeddingMode.LOCAL) {
             return null
         }
         val provider = embeddingProvider ?: return null
         val protoRepo = prototypeRepository ?: return null
 
         return try {
+            val modelInfo = provider.getModelInfo()
+            val installedPrototypes = protoRepo.loadPrototypes(modelInfo.embeddingModelId, modelInfo.modelVersion)
+                ?: return null
+            val prototypeSetVersion = installedPrototypes.values.flatten().firstOrNull()?.prototypeSetVersion
+                ?: return null
+            // Do not spend device CPU on semantic routing until matching calibration exists.
+            if (protoRepo.loadCalibration(modelInfo.embeddingModelId, modelInfo.modelVersion, prototypeSetVersion) == null) {
+                return null
+            }
             val embeddingResult = provider.generateEmbedding(query)
             if (embeddingResult.status != com.horchestra.domain.SemanticStatus.OK) {
                 log(requestId, ErrorCode.MODEL_LOAD_ERROR, LogLevel.WARNING, embeddingResult.status.name)
+                return null
+            }
+            if (embeddingResult.modelId != modelInfo.embeddingModelId || embeddingResult.modelVersion != modelInfo.modelVersion) {
+                log(requestId, ErrorCode.MODEL_INCOMPATIBLE, LogLevel.WARNING, "Идентичность активной embedding-модели изменилась во время запроса")
                 return null
             }
             val vector = embeddingResult.vector
