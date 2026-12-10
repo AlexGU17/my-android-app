@@ -45,8 +45,9 @@ class OpenAICompatibleProvider(
     override suspend fun getModels(): List<ModelInfo> =
         config.supportedModelIds.map { ModelInfo(providerId, it, it) }
 
-    override suspend fun buildHttpRequest(request: LLMRequest, accessToken: String?): Request {
+    override suspend fun buildHttpRequest(request: LLMRequest, accessToken: String?, streaming: Boolean): Request {
         val bodyJson = buildJsonObject {
+            put("stream", streaming)
             put("model", request.modelId)
             putJsonArray("messages") {
                 addJsonObject {
