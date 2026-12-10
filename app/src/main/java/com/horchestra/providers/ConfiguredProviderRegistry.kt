@@ -7,6 +7,7 @@ import com.horchestra.data.dao.ProviderDao
 import com.horchestra.logging.ErrorLogManager
 import com.horchestra.logging.ExceptionSanitizer
 import com.horchestra.providers.deepseek.DeepSeekProvider
+import com.horchestra.providers.gigachat.GigaChatCertificateStore
 import com.horchestra.providers.gigachat.GigaChatAuthenticationManager
 import com.horchestra.providers.gigachat.GigaChatHttpClientFactory
 import com.horchestra.providers.gigachat.GigaChatProvider
@@ -39,7 +40,8 @@ class ConfiguredProviderRegistry @Inject constructor(
     private val httpClient: OkHttpClient,
     private val errorLogManager: ErrorLogManager,
     private val exceptionSanitizer: ExceptionSanitizer,
-    private val appVersion: String
+    private val appVersion: String,
+    private val gigaChatCertificateStore: GigaChatCertificateStore
 ) {
     suspend fun addOpenAiCompatible(providerId: String, displayName: String, endpoint: String, modelId: String, apiKey: String) {
         validateCommon(providerId, endpoint, modelId, apiKey)
@@ -179,7 +181,7 @@ class ConfiguredProviderRegistry @Inject constructor(
             ManagedProviderType.GIGACHAT -> {
                 val scope = metadata?.let { Json.parseToJsonElement(it).jsonObject["scope"]?.jsonPrimitive?.content }
                     ?: "GIGACHAT_API_PERS"
-                val gigaClient = GigaChatHttpClientFactory.create(null)
+                val gigaClient = GigaChatHttpClientFactory.create(gigaChatCertificateStore.openInputStream())
                 val auth = GigaChatAuthenticationManager(
                     gigaClient,
                     "https://ngw.devices.sberbank.ru:9443/api/v2/oauth", scope, secret
