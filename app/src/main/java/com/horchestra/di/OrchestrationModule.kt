@@ -88,7 +88,7 @@ object OrchestrationModule {
     fun provideOrchestrator(
         lexicalRouter: LexicalRouter,
         complexityEstimator: ComplexityEstimator,
-        embeddingProvider: EmbeddingProvider?,
+        embeddingProvider: EmbeddingProvider,
         prototypeRepository: PrototypeRepository?,
         routeManager: RouteManager,
         parallelExecutor: ParallelExecutor,
