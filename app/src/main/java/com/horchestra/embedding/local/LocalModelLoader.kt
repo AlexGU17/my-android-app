@@ -36,7 +36,7 @@ fun interface RuntimeFactory {
 class DefaultLocalModelLoader(
     private val manifestFileName: String = "manifest.json",
     /** Имя файла весов модели внутри пакета, по которому считается SHA-256 (§36). */
-    private val modelFileName: String = "model.bin"
+    private val modelFileName: String = "model.onnx"
 ) : LocalModelLoader {
 
     override suspend fun validate(packageDir: File): LocalModelValidationResult {
@@ -56,8 +56,17 @@ class DefaultLocalModelLoader(
         }
 
         val modelFile = File(packageDir, modelFileName)
-        if (!modelFile.exists()) {
-            return LocalModelValidationResult.Invalid("В пакете отсутствует файл модели $modelFileName")
+        if (!modelFile.isFile || modelFile.canonicalFile.parentFile != packageDir.canonicalFile) {
+            return LocalModelValidationResult.Invalid("В пакете отсутствует корректный файл модели $modelFileName")
+        }
+
+        val vocabularyFile = File(packageDir, "vocab.txt")
+        if (!vocabularyFile.isFile || vocabularyFile.canonicalFile.parentFile != packageDir.canonicalFile) {
+            return LocalModelValidationResult.Invalid("В пакете отсутствует корректный токенизатор vocab.txt")
+        }
+        if (manifest.embeddingModelId.isBlank() || manifest.modelVersion.isBlank() ||
+            manifest.sha256.length != 64 || manifest.sha256.any { it !in "0123456789abcdefABCDEF" }) {
+            return LocalModelValidationResult.Invalid("Manifest содержит некорректную идентичность модели или SHA-256")
         }
 
         // SHA-256 — отклонение пакета с неверной контрольной суммой (§34, §36).
