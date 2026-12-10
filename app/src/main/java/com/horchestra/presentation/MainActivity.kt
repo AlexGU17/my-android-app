@@ -5,13 +5,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -23,50 +21,35 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.horchestra.hods.presentation.GitConnectionScreen
 import com.horchestra.presentation.chat.ChatWorkspaceScreen
+import com.horchestra.presentation.diagnostics.DiagnosticsScreen
 import com.horchestra.presentation.models.ProviderSetupScreen
 import dagger.hilt.android.AndroidEntryPoint
 
 private enum class MainDestination(val label: String) {
-    HOME("Главная"),
-    CHATS("Чаты"),
-    MODELS("Модели"),
-    DEVELOPMENT("Разработка"),
-    SETTINGS("Настройки")
+    HOME("Главная"), CHATS("Чаты"), MODELS("Модели"),
+    DEVELOPMENT("Разработка"), DIAGNOSTICS("Диагностика"), SETTINGS("Настройки")
 }
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    HOrchestraApp()
-                }
-            }
-        }
+        setContent { MaterialTheme { Surface(Modifier.fillMaxSize()) { HOrchestraApp() } } }
     }
 }
 
 @Composable
 private fun HOrchestraApp() {
     var destination by remember { mutableStateOf(MainDestination.HOME) }
-
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                MainDestination.values().forEach { item ->
-                    NavigationBarItem(
-                        selected = destination == item,
-                        onClick = { destination = item },
-                        icon = { Text(item.label.take(1)) },
-                        label = { Text(item.label) }
-                    )
-                }
+    Scaffold(bottomBar = {
+        NavigationBar {
+            MainDestination.values().forEach { item ->
+                NavigationBarItem(selected = destination == item, onClick = { destination = item },
+                    icon = { Text(item.label.take(1)) }, label = { Text(item.label) })
             }
         }
-    ) { padding ->
-        Surface(modifier = Modifier.fillMaxSize().padding(padding)) {
+    }) { padding ->
+        Surface(Modifier.fillMaxSize().padding(padding)) {
             when (destination) {
                 MainDestination.HOME -> HomeWorkspace(
                     onOpenChats = { destination = MainDestination.CHATS },
@@ -76,6 +59,7 @@ private fun HOrchestraApp() {
                 MainDestination.CHATS -> ChatWorkspaceScreen()
                 MainDestination.MODELS -> ProviderSetupScreen()
                 MainDestination.DEVELOPMENT -> GitConnectionScreen()
+                MainDestination.DIAGNOSTICS -> DiagnosticsScreen()
                 MainDestination.SETTINGS -> SettingsWorkspace()
             }
         }
@@ -83,64 +67,32 @@ private fun HOrchestraApp() {
 }
 
 @Composable
-private fun HomeWorkspace(
-    onOpenChats: () -> Unit,
-    onOpenModels: () -> Unit,
-    onOpenDevelopment: () -> Unit
-) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
+private fun HomeWorkspace(onOpenChats: () -> Unit, onOpenModels: () -> Unit, onOpenDevelopment: () -> Unit) {
+    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("H-Orchestra", style = MaterialTheme.typography.headlineLarge)
         Text("Рабочее пространство интеллектуального оркестратора", style = MaterialTheme.typography.bodyLarge)
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Диалоги", style = MaterialTheme.typography.titleMedium)
-                Text("Создавайте и продолжайте разговоры. История сохраняется локально на устройстве.")
-                Button(onClick = onOpenChats) { Text("Открыть чаты") }
-            }
-        }
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Модели и провайдеры", style = MaterialTheme.typography.titleMedium)
-                Text("Проверка состояния доступных языковых моделей.")
-                Button(onClick = onOpenModels) { Text("Открыть модели") }
-            }
-        }
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Разработка ПО", style = MaterialTheme.typography.titleMedium)
-                Text("Подключения GitHub, GitLab и Gitea.")
-                Button(onClick = onOpenDevelopment) { Text("Открыть разработку") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ModelsWorkspace() {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Text("Модели и провайдеры", style = MaterialTheme.typography.headlineMedium)
-        Text("Реестр провайдеров в текущей конфигурации приложения пуст.")
-        Text("Поддерживаемые адаптеры в кодовой базе: OpenAI, DeepSeek, Qwen, GigaChat и YandexGPT.")
-        Text("Экран добавления LLM-провайдеров и безопасного ввода API-ключей ещё предстоит подключить. Поэтому отправка запросов к моделям пока недоступна.")
+        Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Диалоги", style = MaterialTheme.typography.titleMedium)
+            Text("История сохраняется локально на устройстве.")
+            Button(onClick = onOpenChats) { Text("Открыть чаты") }
+        } }
+        Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Модели и провайдеры", style = MaterialTheme.typography.titleMedium)
+            Button(onClick = onOpenModels) { Text("Открыть модели") }
+        } }
+        Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Разработка ПО", style = MaterialTheme.typography.titleMedium)
+            Button(onClick = onOpenDevelopment) { Text("Открыть разработку") }
+        } }
     }
 }
 
 @Composable
 private fun SettingsWorkspace() {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
+    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Настройки", style = MaterialTheme.typography.headlineMedium)
         Text("H-Orchestra 2.7")
         Text("Локальная база диалогов: Room.")
         Text("Семантическая маршрутизация использует fallback на лексическую классификацию, если локальные эмбеддинги не настроены.")
-        Text("Настройки провайдеров, режимов оркестрации и безопасности будут добавлены отдельными экранами.")
     }
 }
