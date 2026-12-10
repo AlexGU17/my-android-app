@@ -70,8 +70,14 @@ class GigaChatAuthenticationManager(
                 val json = Json.parseToJsonElement(body).jsonObject
                 val token = json["access_token"]?.jsonPrimitive?.content
                     ?: throw AuthException(ErrorCode.AUTH_ERROR, "Ответ OAuth не содержит access_token")
-                val expiresAt = json["expires_at"]?.jsonPrimitive?.longOrNull
-                    ?: (System.currentTimeMillis() + 25 * 60 * 1000) // запасной TTL ~25 мин
+                val expiresAtRaw = json["expires_at"]?.jsonPrimitive?.longOrNull
+                // GigaChat API returns expires_at as Unix epoch seconds; tolerate millis
+                // as well so older/mock gateways cannot accidentally cache an expired token.
+                val expiresAt = when {
+                    expiresAtRaw == null -> System.currentTimeMillis() + 25 * 60 * 1000
+                    expiresAtRaw < 10_000_000_000L -> expiresAtRaw * 1000
+                    else -> expiresAtRaw
+                }
 
                 cachedToken = token
                 expiresAtEpochMs = expiresAt
