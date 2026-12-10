@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - build/h-orchestra-apk-2026-12-10
+      - integration/h-orchestra-unified-2026-12-10
   pull_request:
     branches:
       - build/h-orchestra-apk-2026-12-10
+      - integration/h-orchestra-unified-2026-12-10
   workflow_dispatch:
 
 permissions:
