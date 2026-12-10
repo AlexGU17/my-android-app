@@ -51,26 +51,11 @@ jobs:
       - name: Verify Gradle wrapper
         run: ./gradlew --version
 
-      - name: Run unit tests
+      - name: Run unit and Room persistence tests (Robolectric)
         run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
 
       - name: Run Android Lint
         run: ./gradlew lintDebug --no-daemon --stacktrace
-
-      - name: Run Room instrumentation tests (Android 35 emulator)
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          # GitHub-hosted Linux runners do not expose KVM. Explicitly enable
-          # QEMU TCG software CPU emulation instead of launching with -accel off.
-          ANDROID_I_WANT_MY_TCG: "yes"
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          disable-animations: true
-          script: ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace
 
       - name: Build debug APK
         run: ./gradlew assembleDebug --no-daemon --stacktrace
