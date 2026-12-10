@@ -166,9 +166,29 @@ abstract class BaseHttpLLMProvider(
     }
 
     override suspend fun testConnection(): ConnectionResult {
+        val modelId = config.supportedModelIds.firstOrNull()
+            ?: return ConnectionResult(providerId, false, ErrorCode.INVALID_REQUEST, "Не настроена модель")
         return try {
-            getModels()
-            ConnectionResult(providerId, success = true)
+            // Real smoke request: a registry-only check would report success even with a bad
+            // key or unreachable endpoint. This sends a tiny billable prompt to the selected API.
+            val response = sendRequest(
+                LLMRequest(
+                    requestId = "connection-test-${UUID.randomUUID()}",
+                    providerId = providerId,
+                    modelId = modelId,
+                    prompt = "Ответь одним словом: OK",
+                    temperature = 0.0,
+                    maxOutputTokens = 8,
+                    timeoutMs = 20_000
+                )
+            )
+            if (response.status == ResponseStatus.SUCCESS) {
+                ConnectionResult(providerId, success = true)
+            } else {
+                ConnectionResult(providerId, success = false,
+                    errorCode = response.errorCode ?: ErrorCode.PROVIDER_UNAVAILABLE,
+                    message = "Проверочный запрос завершился со статусом ${response.status}")
+            }
         } catch (e: Exception) {
             log(ErrorCode.PROVIDER_UNAVAILABLE, LogLevel.WARNING, null, e.message)
             ConnectionResult(providerId, success = false, errorCode = ErrorCode.PROVIDER_UNAVAILABLE, message = "Провайдер недоступен")
