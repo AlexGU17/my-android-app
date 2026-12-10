@@ -35,7 +35,7 @@ class EmbeddingModelImportViewModel @Inject constructor(
             mutableState.value = EmbeddingModelImportState(busy = true, message = "Копирование и проверка пакета…")
             try {
                 val packageDir = withContext(Dispatchers.IO) { copyPackage(uri) }
-                val result = manager.importLocalModel(packageDir, runtimeFactory)
+                val result = withContext(Dispatchers.IO) { manager.importLocalModel(packageDir, runtimeFactory) }
                 when (result) {
                     is ImportResult.Success -> {
                         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_ACTIVE_PACKAGE, packageDir.absolutePath).apply()
