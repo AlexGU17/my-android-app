@@ -39,13 +39,38 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
 
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val file = pending
-        if (uri != null && file != null) {
-            runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(file.bytes) } }
-                .onSuccess { pending = null }
+        if (uri == null) {
+            viewModel.reportExportFailure("Операция отменена пользователем.")
+            pending = null
+        } else if (file != null) {
+            runCatching {
+                val stream = context.contentResolver.openOutputStream(uri)
+                    ?: throw java.io.IOException("Системный диалог не предоставил поток записи.")
+                stream.use { it.write(file.bytes); it.flush() }
+            }.onSuccess {
+                viewModel.reportExportSaved(file.fileName)
+            }.onFailure {
+                viewModel.reportExportFailure(it::class.simpleName ?: "ошибка записи")
+            }
+            pending = null
         }
     }
 
     fun saveFile(file: DiagnosticsExport) { pending = file; saveLauncher.launch(file.fileName) }
+    fun prepareExport(format: ExportFormat) {
+        scope.launch {
+            runCatching { viewModel.export(format) }
+                .onSuccess { saveFile(it) }
+                .onFailure { viewModel.reportExportFailure(it::class.simpleName ?: "ошибка формирования") }
+        }
+    }
+    fun prepareDiagnosticZip() {
+        scope.launch {
+            runCatching { viewModel.diagnosticZip() }
+                .onSuccess { saveFile(it) }
+                .onFailure { viewModel.reportExportFailure(it::class.simpleName ?: "ошибка формирования ZIP") }
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Диагностика и журналы", style = MaterialTheme.typography.headlineSmall)
@@ -80,9 +105,9 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = { scope.launch { saveFile(viewModel.export(ExportFormat.JSON)) } }) { Text("JSON") }
-            OutlinedButton(onClick = { scope.launch { saveFile(viewModel.export(ExportFormat.TXT)) } }) { Text("TXT") }
-            Button(onClick = { scope.launch { saveFile(viewModel.diagnosticZip()) } }) { Text("Диагностический ZIP") }
+            OutlinedButton(onClick = { prepareExport(ExportFormat.JSON) }) { Text("JSON") }
+            OutlinedButton(onClick = { prepareExport(ExportFormat.TXT) }) { Text("TXT") }
+            Button(onClick = { prepareDiagnosticZip() }) { Text("Диагностический ZIP") }
         }
         Text("Хранение журнала", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
