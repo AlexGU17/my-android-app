@@ -66,6 +66,43 @@ class ProviderSetupViewModel @Inject constructor(
         }
     }
 
+
+    fun addDeepSeek(apiKey: String, models: String, endpoint: String) = saveProvider("DeepSeek") {
+        registry.addDeepSeek(apiKey, parseModels(models), endpoint)
+    }
+
+    fun addQwen(apiKey: String, models: String, endpoint: String) = saveProvider("Qwen") {
+        registry.addQwen(apiKey, parseModels(models), endpoint)
+    }
+
+    fun addGigaChat(authorizationKey: String, models: String, scope: String, endpoint: String) = saveProvider("GigaChat") {
+        registry.addGigaChat(authorizationKey, parseModels(models), scope, endpoint)
+    }
+
+    fun addYandexGpt(apiKey: String, folderId: String, models: String, endpoint: String) = saveProvider("YandexGPT") {
+        registry.addYandexGpt(apiKey, folderId, parseModels(models), endpoint)
+    }
+
+    private fun parseModels(value: String): List<String> =
+        value.split(',', ';', '\\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+    private fun saveProvider(label: String, action: suspend () -> Unit) {
+        if (_saving.value) return
+        viewModelScope.launch {
+            _saving.value = true
+            try {
+                action()
+                refresh()
+                _status.value = "$label подключён. Секрет сохранён в Android Keystore."
+            } catch (error: Exception) {
+                logFailure(error)
+                _status.value = "Не удалось подключить $label: ${error::class.simpleName}"
+            } finally {
+                _saving.value = false
+            }
+        }
+    }
+
     fun testConnection(providerId: String) { viewModelScope.launch {
         _testing.value = providerId
         runCatching { registry.testConnection(providerId) }
