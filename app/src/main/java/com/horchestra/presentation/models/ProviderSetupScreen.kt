@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-private val providerChoices = listOf("DeepSeek", "Qwen", "GigaChat", "YandexGPT", "OpenAI-compatible")
+private val providerChoices = listOf("DeepSeek", "Qwen", "GigaChat-2-Max", "YandexGPT", "OpenAI-compatible")
 
 @Composable
 fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
@@ -49,7 +49,7 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
             "DeepSeek" -> "https://api.deepseek.com"
             "Qwen" -> "https://{WorkspaceId}.ap-southeast-1.maas.aliyuncs.com"
             "GigaChat" -> "https://api.giga.chat"
-            "YandexGPT" -> "https://llm.api.cloud.yandex.net"
+            "YandexGPT" -> "https://ai.api.cloud.yandex.net"
             else -> "https://api.openai.com"
         }
         models = when (selected) {
