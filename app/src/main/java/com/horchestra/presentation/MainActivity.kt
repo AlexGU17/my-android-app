@@ -5,23 +5,27 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
-import androidx.compose.material3.Switch
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.horchestra.hods.presentation.GitConnectionScreen
 import com.horchestra.presentation.chat.ChatWorkspaceScreen
@@ -93,10 +97,49 @@ private fun HomeWorkspace(onOpenChats: () -> Unit, onOpenModels: () -> Unit, onO
 
 @Composable
 private fun SettingsWorkspace() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("orchestration_settings", 0) }
+    val profiles = listOf("ECONOMY", "BALANCED", "HIGH_QUALITY", "EXPERT")
+    var profile by rememberSaveable { mutableStateOf(prefs.getString("route_profile", "ECONOMY")?.takeIf { it in profiles } ?: "ECONOMY") }
+    var timeout by rememberSaveable { mutableStateOf(prefs.getInt("model_timeout_seconds", 30).toString()) }
+    var status by rememberSaveable { mutableStateOf("Параметры применяются к новым запросам.") }
+
     Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Настройки", style = MaterialTheme.typography.headlineMedium)
         Text("H-Orchestra 2.7")
-        Text("Локальная база диалогов: Room.")
-        Text("Семантическая маршрутизация использует fallback на лексическую классификацию, если локальные эмбеддинги не настроены.")
+        Text("Профиль маршрутизации", style = MaterialTheme.typography.titleMedium)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            profiles.forEachIndexed { index, value ->
+                SegmentedButton(
+                    selected = profile == value,
+                    onClick = { profile = value },
+                    shape = SegmentedButtonDefaults.itemShape(index, profiles.size)
+                ) { Text(when (value) {
+                    "ECONOMY" -> "Экономный"
+                    "BALANCED" -> "Сбаланс."
+                    "HIGH_QUALITY" -> "Качество"
+                    else -> "Эксперт"
+                }) }
+            }
+        }
+        OutlinedTextField(
+            value = timeout,
+            onValueChange = { timeout = it.filter(Char::isDigit).take(3) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Тайм-аут одной модели, секунд (5–300)") },
+            singleLine = true
+        )
+        Text("Семантическая маршрутизация использует лексический fallback, пока локальные эмбеддинги не настроены и не откалиброваны.")
+        Text("Диалоги и метаданные провайдеров хранятся в Room. API-ключи хранятся отдельно в зашифрованном хранилище Android Keystore.")
+        Button(onClick = {
+            val seconds = timeout.toIntOrNull()?.coerceIn(5, 300) ?: 30
+            timeout = seconds.toString()
+            prefs.edit()
+                .putString("route_profile", profile)
+                .putInt("model_timeout_seconds", seconds)
+                .apply()
+            status = "Сохранено. Профиль и тайм-аут применяются к новым запросам."
+        }) { Text("Сохранить настройки") }
+        Text(status, style = MaterialTheme.typography.bodySmall)
     }
 }
