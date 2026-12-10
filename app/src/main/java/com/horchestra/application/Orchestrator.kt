@@ -191,6 +191,10 @@ class Orchestrator(
 
         return try {
             val embeddingResult = provider.generateEmbedding(query)
+            if (embeddingResult.status != com.horchestra.domain.SemanticStatus.OK) {
+                log(requestId, ErrorCode.MODEL_LOAD_ERROR, LogLevel.WARNING, embeddingResult.status.name)
+                return null
+            }
             val vector = embeddingResult.vector
             if (vector == null || !embeddingResult.normalized) {
                 log(requestId, ErrorCode.INVALID_VECTOR, LogLevel.WARNING, "Эмбеддинг запроса невалиден/ненормализован")
@@ -198,6 +202,8 @@ class Orchestrator(
             }
             val router = SemanticRouter(protoRepo, embeddingResult.modelId, embeddingResult.modelVersion)
             router.classify(vector)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             log(requestId, ErrorCode.UNKNOWN_ERROR, LogLevel.WARNING, e.message)
             null // fallback на лексику — обрабатывается HybridRouter (§9.6)
