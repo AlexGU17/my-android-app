@@ -22,6 +22,11 @@ interface LocalModelLoader {
 
     /** Создаёт runtime из УЖЕ провалидированного пакета (вызывать только после Valid). */
     suspend fun load(packageDir: File, manifest: LocalModelManifest, runtimeFactory: RuntimeFactory): EmbeddingRuntime
+    companion object {
+        private const val MAX_MANIFEST_BYTES = 64L * 1024
+        private const val MAX_MODEL_BYTES = 512L * 1024 * 1024
+        private const val MAX_VOCAB_BYTES = 32L * 1024 * 1024
+    }
 }
 
 /**
@@ -49,6 +54,10 @@ class DefaultLocalModelLoader(
             return LocalModelValidationResult.Invalid("В пакете отсутствует $manifestFileName")
         }
 
+        if (manifestFile.length() !in 1..MAX_MANIFEST_BYTES) {
+            return LocalModelValidationResult.Invalid("Размер manifest.json недопустим")
+        }
+
         val manifest = try {
             parseManifest(manifestFile.readText())
         } catch (e: Exception) {
@@ -60,8 +69,11 @@ class DefaultLocalModelLoader(
             return LocalModelValidationResult.Invalid("В пакете отсутствует корректный файл модели $modelFileName")
         }
 
+        if (modelFile.length() !in 1..MAX_MODEL_BYTES) {
+            return LocalModelValidationResult.Invalid("Размер model.onnx превышает допустимый предел")
+        }
         val vocabularyFile = File(packageDir, "vocab.txt")
-        if (!vocabularyFile.isFile || vocabularyFile.canonicalFile.parentFile != packageDir.canonicalFile) {
+        if (!vocabularyFile.isFile || vocabularyFile.canonicalFile.parentFile != packageDir.canonicalFile || vocabularyFile.length() !in 1..MAX_VOCAB_BYTES) {
             return LocalModelValidationResult.Invalid("В пакете отсутствует корректный токенизатор vocab.txt")
         }
         if (manifest.embeddingModelId.isBlank() || manifest.modelVersion.isBlank() ||
