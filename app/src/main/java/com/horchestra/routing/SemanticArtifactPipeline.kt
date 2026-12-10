@@ -5,6 +5,7 @@ import com.horchestra.domain.SemanticStatus
 import com.horchestra.embedding.api.EmbeddingProvider
 import com.horchestra.embedding.processing.VectorSimilarity
 import java.io.File
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
