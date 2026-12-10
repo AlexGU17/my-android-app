@@ -35,7 +35,15 @@ class ProviderSetupViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             runCatching { registry.restoreSavedProviders() }
-                .onSuccess { refresh(); _status.value = if (_providers.value.isEmpty()) "Провайдеры ещё не добавлены." else "Подключения восстановлены." }
+                .onSuccess { result ->
+                    refresh()
+                    _status.value = when {
+                        result.missingCredentials > 0 -> "Восстановлено: ${result.restored}. Для ${result.missingCredentials} подключений требуется повторно ввести ключ."
+                        result.invalidEntries > 0 -> "Восстановлено: ${result.restored}. Пропущено некорректных записей: ${result.invalidEntries}."
+                        result.restored == 0 -> "Провайдеры ещё не добавлены."
+                        else -> "Восстановлено подключений: ${result.restored}."
+                    }
+                }
                 .onFailure { logFailure(it); _status.value = "Не удалось восстановить подключения: " + it::class.simpleName }
         }
     }
