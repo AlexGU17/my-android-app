@@ -1,6 +1,8 @@
 package com.horchestra.embedding
 
+import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.horchestra.BoundedTest
 import com.horchestra.embedding.local.DefaultLocalModelLoader
 import com.horchestra.embedding.local.LocalModelValidationResult
 import org.junit.Assert.*
@@ -12,8 +14,8 @@ import java.io.File
 import java.security.MessageDigest
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
-class LocalModelLoaderTest {
+@Config(sdk = [35], application = LocalModelLoaderTestApplication::class)
+class LocalModelLoaderTest : BoundedTest {
     private fun packageDir(includeVocab: Boolean = true, validHash: Boolean = true): File {
         val context = ApplicationProvider.getApplicationContext<android.app.Application>()
         val dir = File(context.cacheDir, "embedding-package-${System.nanoTime()}").apply { mkdirs() }
@@ -42,3 +44,6 @@ class LocalModelLoaderTest {
         assertTrue(result is LocalModelValidationResult.Invalid)
     }
 }
+
+/** Avoids production startup side effects (notably WorkManager) in file-validation tests. */
+class LocalModelLoaderTestApplication : Application()
