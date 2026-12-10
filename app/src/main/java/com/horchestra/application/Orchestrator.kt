@@ -75,7 +75,8 @@ class Orchestrator(
         profile: RouteProfile,
         availableModels: List<ModelInfo>,
         manualRouteOverride: RouteSelection? = null,
-        modelTimeoutMs: Long = defaultModelTimeoutMs
+        modelTimeoutMs: Long = defaultModelTimeoutMs,
+        onStreamDelta: suspend (ModelInfo, String) -> Unit = { _, _ -> }
     ): OrchestrationResult {
         val requestId = UUID.randomUUID().toString()
         val context = OrchestrationContext(requestId, conversationId, query, System.currentTimeMillis())
@@ -124,10 +125,19 @@ class Orchestrator(
         }
 
         val responses = try {
-            parallelExecutor.execute(llmRequests) { response ->
-                // "уже завершённые ответы сохраняются в Room сразу после получения" (§12).
-                repository.saveModelResponse(requestId, response)
-            }
+            parallelExecutor.executeStreaming(
+                requests = llmRequests,
+                onDelta = { request, delta ->
+                    val model = route.selectedModels.firstOrNull {
+                        it.providerId == request.providerId && it.modelId == request.modelId
+                    }
+                    if (model != null) onStreamDelta(model, delta)
+                },
+                onResponseReady = { response ->
+                    // Persist each model as soon as its stream completes.
+                    repository.saveModelResponse(requestId, response)
+                }
+            )
         } catch (e: kotlinx.coroutines.CancellationException) {
             log(requestId, ErrorCode.CANCELLED, LogLevel.WARNING, "Операция отменена пользователем")
             throw e // внешняя отмена передаётся дальше (§12)
