@@ -29,6 +29,8 @@ class ProviderSetupViewModel @Inject constructor(
     val providers: StateFlow<List<String>> = _providers.asStateFlow()
     private val _saving = MutableStateFlow(false)
     val saving: StateFlow<Boolean> = _saving.asStateFlow()
+    private val _testing = MutableStateFlow<String?>(null)
+    val testing: StateFlow<String?> = _testing.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -56,7 +58,25 @@ class ProviderSetupViewModel @Inject constructor(
         }
     }
 
-    private fun refresh() { _providers.value = providerManager.listConfigs().map { it.displayName + " — " + it.supportedModelIds.joinToString() } }
+    fun testConnection(providerId: String) { viewModelScope.launch {
+        _testing.value = providerId
+        runCatching { registry.testConnection(providerId) }
+            .onSuccess { result -> _status.value = when {
+                result == null -> "Провайдер не зарегистрирован или ключ не восстановлен."
+                result.success -> "Проверка подключения успешна: $providerId"
+                else -> "Проверка не пройдена: ${result.message ?: "ошибка провайдера"}"
+            } }
+            .onFailure { logFailure(it); _status.value = "Ошибка проверки: ${it::class.simpleName}" }
+        _testing.value = null
+    } }
+
+    fun removeProvider(providerId: String) { viewModelScope.launch {
+        runCatching { registry.removeProvider(providerId) }
+            .onSuccess { refresh(); _status.value = "Подключение удалено вместе с зашифрованным ключом." }
+            .onFailure { logFailure(it); _status.value = "Не удалось удалить подключение." }
+    } }
+
+    private fun refresh() { _providers.value = providerManager.listConfigs().map { it.providerId + "|" + it.displayName + " — " + it.supportedModelIds.joinToString() } }
 
     private fun logFailure(error: Throwable) {
         errorLogs.log(LogEntry(
