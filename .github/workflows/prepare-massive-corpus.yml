@@ -7,6 +7,7 @@ on:
       - integration/h-orchestra-unified-2026-12-10
     paths:
       - 'tools/semantic-assets/build_massive_corpus.py'
+      - 'tools/semantic-assets/requirements-corpus.txt'
       - 'tools/semantic-assets/massive-category-map.json'
       - 'tools/semantic-assets/h-orchestra-curated.csv'
       - '.github/workflows/prepare-massive-corpus.yml'
