@@ -79,3 +79,5 @@ jobs:
           retention-days: 14
 
 # CI trigger: validate the unpacked H-Orchestra project on the current branch.
+
+# CI trigger: SDK bootstrap uses the maintained setup-android action.
