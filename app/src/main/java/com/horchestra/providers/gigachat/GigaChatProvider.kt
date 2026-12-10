@@ -56,7 +56,7 @@ class GigaChatProvider(
         }
 
         return Request.Builder()
-            .url("${config.endpoint}/v1/chat/completions")
+            .url("${config.endpoint}/api/v1/chat/completions")
             .addHeader("Authorization", "Bearer $token")
             .addHeader("Content-Type", "application/json")
             .post(bodyJson.toString().toRequestBody("application/json".toMediaType()))
