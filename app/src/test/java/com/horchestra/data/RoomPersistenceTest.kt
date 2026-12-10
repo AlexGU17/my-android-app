@@ -1,5 +1,6 @@
 package com.horchestra.data
 
+import android.app.Application
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -24,7 +25,7 @@ import org.robolectric.annotation.Config
  * without depending on a booted Android emulator in CI.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], application = RoomTestApplication::class)
 class RoomPersistenceTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val databaseName = "room-persistence-test.db"
@@ -123,3 +124,7 @@ class RoomPersistenceTest {
         assertEquals(listOf("model-a"), models.map { it.modelId })
     }
 }
+
+
+/** Isolated test Application: production WorkManager scheduling is not part of Room DAO tests. */
+class RoomTestApplication : Application()
