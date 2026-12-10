@@ -10,7 +10,7 @@ class DefaultExceptionSanitizer : ExceptionSanitizer {
     private val opaqueTokenRegex = Regex("""(?<![A-Za-z0-9])[A-Za-z0-9_-]{28,}(?![A-Za-z0-9])""")
 
     override fun sanitizeMessage(raw: String, knownSecrets: Set<String>): String {
-        var result = urlQueryRegex.replace(raw) { "\${it.groupValues[1]}***" }
+        var result = urlQueryRegex.replace(raw) { it.groupValues[1] + "***" }
         result = credentialRegex.replace(result) { match ->
             val key = match.value.substringBefore(':').substringBefore('=').trim().trim('"')
             "$key=***"
