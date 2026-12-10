@@ -25,7 +25,8 @@ from huggingface_hub import snapshot_download
 from transformers import AutoModel, AutoTokenizer
 
 MODEL_ID = "cointegrated/rubert-tiny2"
-MODEL_VERSION = "1.0.0"
+MODEL_REVISION = "2ce1adccbe025d151d8ea9e0b7b7dae79237db28"
+MODEL_VERSION = "2ce1adc"
 EXPECTED_DIMENSIONS = 312
 MAX_LENGTH = 256
 
@@ -100,7 +101,7 @@ def main() -> None:
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
 
-    source = Path(snapshot_download(repo_id=MODEL_ID))
+    source = Path(snapshot_download(repo_id=MODEL_ID, revision=MODEL_REVISION))
     tokenizer = AutoTokenizer.from_pretrained(source, use_fast=False)
     model = AutoModel.from_pretrained(source).cpu().eval()
     dimensions = int(model.config.hidden_size)
@@ -185,6 +186,7 @@ def main() -> None:
     manifest = {
         "embeddingModelId": MODEL_ID,
         "modelVersion": MODEL_VERSION,
+        "sourceRevision": MODEL_REVISION,
         "dimensions": EXPECTED_DIMENSIONS,
         "maxInputTokens": MAX_LENGTH,
         "sha256": sha256(onnx_path),
