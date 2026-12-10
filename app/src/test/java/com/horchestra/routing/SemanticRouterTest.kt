@@ -34,7 +34,7 @@ class SemanticRouterTest {
             Category.LEGAL to listOf(prototype(Category.LEGAL, "p2", floatArrayOf(0f, 1f)))
         ))
         val result = SemanticRouter(repo, "m", "1").classify(floatArrayOf(0.99f, 0.01f).let {
-            val n = kotlin.math.sqrt(it.sumOf { v -> v * v }); FloatArray(it.size) { i -> it[i] / n }
+            val n = kotlin.math.sqrt(it.sumOf { v -> v * v }); FloatArray(it.size) { i -> (it[i] / n).toFloat() }
         })
         assertEquals(SemanticStatus.OK, result.status)
         assertEquals(Category.PROGRAMMING, result.primaryCategory)
