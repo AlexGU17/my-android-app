@@ -7,7 +7,8 @@
 - Базовая ветка: `build/h-orchestra-apk-2026-12-10`.
 - Ветка `main` не изменяется.
 - Android `applicationId = app.horchestra` — неизменяемое требование.
-- `namespace = app.horchestra` сохраняется для Android-компонентов целевого приложения.
+- `namespace = com.horchestra` сохраняется, поскольку ему соответствуют текущие Kotlin-пакеты и относительные имена компонентов Manifest.
+- `applicationId = app.horchestra` задаёт идентификатор устанавливаемого приложения; namespace и applicationId намеренно различаются.
 - Целевая платформа: Android 15+, compileSdk/targetSdk 35 на начальном этапе.
 - Kotlin/JVM target 17.
 - Существующий Jetpack Compose UI целевого приложения сохраняется.
@@ -137,7 +138,7 @@ docs/
 ## 5. Конфигурация Android
 
 В целевом `app/build.gradle.kts` сохраняются:
-- `namespace = "app.horchestra"`
+- `namespace = "com.horchestra"`
 - `applicationId = "app.horchestra"`
 - `minSdk = 35`
 - `targetSdk = 35`
