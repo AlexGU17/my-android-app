@@ -36,47 +36,36 @@ class LocalEmbeddingProvider(
     private var runtime: EmbeddingRuntime? = initialRuntime
 
     override suspend fun generateEmbedding(text: String): EmbeddingResult {
-        val rt = mutex.withLock { runtime } ?: return unavailable()
-
-        if (text.isBlank()) {
-            // Проверка пустого ввода — §37.
-            return invalid(rt, "Пустой запрос")
-        }
-
-        val preprocessed = EmbeddingPreprocessor.preprocess(text, rt.maxInputTokens())
-        if (preprocessed.chunks.isEmpty()) return invalid(rt, "Нормализованный текст пуст")
-
-        val start = System.currentTimeMillis()
-        return try {
-            val chunkVectors = preprocessed.chunks.map { chunk -> rt.embed(chunk.text) }
-            val aggregated = VectorSimilarity.meanNormalizeChunks(chunkVectors)
-                ?: return invalid(rt, "Нулевая/нечисловая норма при агрегации чанков")
-
-            EmbeddingResult(
-                vector = aggregated,
-                modelId = rt.modelId(),
-                modelVersion = rt.modelVersion(),
-                dimensions = aggregated.size,
-                normalized = true,
-                processingTimeMs = System.currentTimeMillis() - start,
-                status = SemanticStatus.OK
-            )
-        } catch (e: CancellationException) {
-            throw e // собственная отмена — не маскируем (§9.6)
-        } catch (e: Exception) {
-            log(ErrorCode.MODEL_LOAD_ERROR, "Ошибка вычисления локального эмбеддинга: ${e.message}")
-            EmbeddingResult(
-                vector = null,
-                modelId = rt.modelId(),
-                modelVersion = rt.modelVersion(),
-                dimensions = rt.dimensions(),
-                normalized = false,
-                processingTimeMs = System.currentTimeMillis() - start,
-                status = SemanticStatus.MODEL_LOAD_ERROR
-            )
+        mutex.lock()
+        try {
+            val rt = runtime ?: return unavailable()
+            if (text.isBlank()) return invalid(rt, "Пустой запрос")
+            val preprocessed = EmbeddingPreprocessor.preprocess(text, rt.maxInputTokens())
+            if (preprocessed.chunks.isEmpty()) return invalid(rt, "Нормализованный текст пуст")
+            val start = System.currentTimeMillis()
+            return try {
+                val chunkVectors = preprocessed.chunks.map { chunk -> rt.embed(chunk.text) }
+                val aggregated = VectorSimilarity.meanNormalizeChunks(chunkVectors)
+                    ?: return invalid(rt, "Нулевая/нечисловая норма при агрегации чанков")
+                EmbeddingResult(
+                    vector = aggregated, modelId = rt.modelId(), modelVersion = rt.modelVersion(),
+                    dimensions = aggregated.size, normalized = true,
+                    processingTimeMs = System.currentTimeMillis() - start, status = SemanticStatus.OK
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log(ErrorCode.MODEL_LOAD_ERROR, "Ошибка вычисления локального эмбеддинга: ${e.javaClass.simpleName}")
+                EmbeddingResult(
+                    vector = null, modelId = rt.modelId(), modelVersion = rt.modelVersion(),
+                    dimensions = rt.dimensions(), normalized = false,
+                    processingTimeMs = System.currentTimeMillis() - start, status = SemanticStatus.MODEL_LOAD_ERROR
+                )
+            }
+        } finally {
+            mutex.unlock()
         }
     }
-
     private fun log(code: ErrorCode, message: String) {
         errorLogManager?.log(
             LogEntry(
