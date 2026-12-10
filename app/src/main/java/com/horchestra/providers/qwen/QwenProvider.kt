@@ -53,7 +53,13 @@ class QwenProvider(
         }
 
         return Request.Builder()
-            .url("${config.endpoint}/compatible-mode/v1/chat/completions")
+            .url(
+                if (config.endpoint.trimEnd('/').endsWith("/compatible-mode/v1")) {
+                    "${config.endpoint.trimEnd('/')}/chat/completions"
+                } else {
+                    "${config.endpoint.trimEnd('/')}/compatible-mode/v1/chat/completions"
+                }
+            )
             .addHeader("Authorization", "Bearer $apiKey")
             .addHeader("Content-Type", "application/json")
             .post(bodyJson.toString().toRequestBody("application/json".toMediaType()))
