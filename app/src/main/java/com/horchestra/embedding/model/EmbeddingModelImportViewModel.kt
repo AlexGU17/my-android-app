@@ -11,6 +11,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,6 +43,8 @@ class EmbeddingModelImportViewModel @Inject constructor(
                     }
                     is ImportResult.Rejected -> mutableState.value = EmbeddingModelImportState(message = "Импорт отклонён. Предыдущая модель не изменена. ${result.reason}")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 mutableState.value = EmbeddingModelImportState(message = "Не удалось импортировать пакет: ${e.javaClass.simpleName}. Предыдущая модель не изменена.")
             }
