@@ -66,7 +66,7 @@ class GitHubProvider(
             // реализована в этом проходе (§7.2 честно: список будет неполным
             // для аккаунтов с >100 репозиториями), см. README.
             val body = get(connection, "/user/repos?per_page=100&sort=updated") ?: return@safeCall emptyList()
-            body.jsonArray.map { it.toGitRepository() }
+            body.jsonArray.map { it.jsonObject.toGitRepository() }
         }
 
     override suspend fun getRepository(connection: GitConnectionConfig, ref: GitRepositoryRef): GitOperationResult<GitRepository> =
