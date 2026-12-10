@@ -13,9 +13,6 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.io.ByteArrayOutputStream
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import org.json.JSONObject
 
 data class DiagnosticsExport(val fileName: String, val mimeType: String, val bytes: ByteArray)
@@ -78,6 +75,10 @@ class DiagnosticsViewModel @Inject constructor(
         _status.value = "Параметры хранения сохранены."
     }
 
+    fun reportExportSaved(fileName: String) { _status.value = "Файл сохранён: $fileName" }
+
+    fun reportExportFailure(reason: String) { _status.value = "Не удалось сохранить файл. Проверьте доступ к выбранному месту и свободное место. $reason" }
+
     suspend fun export(format: ExportFormat): DiagnosticsExport {
         val result = logs.export(from, to, selectedLevels, format, true, component, provider)
         return DiagnosticsExport(result.fileName, if (format == ExportFormat.JSON) "application/json" else "text/plain", result.content)
@@ -104,14 +105,7 @@ class DiagnosticsViewModel @Inject constructor(
             put("subsystems", subsystemState)
             put("diagnosticScope", "No chat content, API keys, OAuth secrets, request prompts or response bodies")
         }.toString(2)
-        val bytes = ByteArrayOutputStream()
-        ZipOutputStream(bytes).use { zip ->
-            zip.putNextEntry(ZipEntry("error-log.json")); zip.write(log.content); zip.closeEntry()
-            zip.putNextEntry(ZipEntry("environment.json")); zip.write(metadata.toByteArray(Charsets.UTF_8)); zip.closeEntry()
-            zip.putNextEntry(ZipEntry("README.txt"))
-            zip.write("H-Orchestra diagnostic package. Contains sanitised error log and non-secret environment metadata only.".toByteArray())
-            zip.closeEntry()
-        }
-        return DiagnosticsExport("h-orchestra_diagnostics_${System.currentTimeMillis()}.zip", "application/zip", bytes.toByteArray())
+        val bytes = DiagnosticArchiveBuilder.build(log.content, metadata.toByteArray(Charsets.UTF_8))
+        return DiagnosticsExport("h-orchestra_diagnostics_${System.currentTimeMillis()}.zip", "application/zip", bytes)
     }
 }
