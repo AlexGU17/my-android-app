@@ -13,6 +13,11 @@ import com.horchestra.providers.gigachat.GigaChatProvider
 import com.horchestra.providers.qwen.QwenProvider
 import com.horchestra.providers.yandexgpt.YandexGptProvider
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -106,6 +111,40 @@ class ProviderAdaptersSmokeTest {
             assertEquals("Hello world", response.rawText)
             val request = server.takeRequest()
             assertTrue(request.body.readUtf8().contains("\\"stream\\":true"))
+        }
+    }
+
+
+    @Test fun streamMapsUnauthorizedHttpResponseToAuthError() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(401).setBody("{\\"error\\":\\"unauthorized\\"}"))
+            val provider = DeepSeekProvider(config("deepseek", server.url("/").toString().trimEnd('/'), "deepseek-chat"),
+                OkHttpClient(), logs, sanitizer, "test") { "bad-key" }
+            val response = provider.sendRequestStreaming(
+                LLMRequest("stream-401", "deepseek", "deepseek-chat", "Hello", timeoutMs = 5_000)
+            ) {}
+            assertEquals(ResponseStatus.ERROR, response.status)
+            assertEquals(com.horchestra.domain.ErrorCode.AUTH_ERROR, response.errorCode)
+        }
+    }
+
+    @Test fun cancellingStreamCancelsProviderCoroutine() = runBlocking {
+        MockWebServer().use { server ->
+            val firstChunk = CompletableDeferred<Unit>()
+            val body = "data: {\\"choices\\":[{\\"delta\\":{\\"content\\":\\"A\\"}}]}\\n\\n" +
+                "data: {\\"choices\\":[{\\"delta\\":{\\"content\\":\\"B\\"}}]}\\n\\n"
+            server.enqueue(MockResponse().setResponseCode(200).setHeader("Content-Type", "text/event-stream")
+                .setBody(body).throttleBody(1, 200, java.util.concurrent.TimeUnit.MILLISECONDS))
+            val provider = DeepSeekProvider(config("deepseek", server.url("/").toString().trimEnd('/'), "deepseek-chat"),
+                OkHttpClient(), logs, sanitizer, "test") { "stream-key" }
+            val job = async {
+                provider.sendRequestStreaming(
+                    LLMRequest("stream-cancel", "deepseek", "deepseek-chat", "Hello", timeoutMs = 20_000)
+                ) { firstChunk.complete(Unit) }
+            }
+            firstChunk.await()
+            job.cancelAndJoin()
+            assertTrue(job.isCancelled)
         }
     }
 
