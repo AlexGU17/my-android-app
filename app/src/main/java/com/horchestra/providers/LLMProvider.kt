@@ -15,6 +15,13 @@ interface LLMProvider {
     /** Каждый запрос должен содержать индивидуальные providerId и modelId (§4). */
     suspend fun sendRequest(request: LLMRequest): LLMResponse
 
+    /** Emits provider-native streaming deltas as they arrive. Non-streaming adapters retain a safe fallback. */
+    suspend fun sendRequestStreaming(request: LLMRequest, onDelta: suspend (String) -> Unit): LLMResponse {
+        val response = sendRequest(request)
+        if (response.status == ResponseStatus.SUCCESS) response.rawText?.let { onDelta(it) }
+        return response
+    }
+
     suspend fun testConnection(): ConnectionResult
 }
 
