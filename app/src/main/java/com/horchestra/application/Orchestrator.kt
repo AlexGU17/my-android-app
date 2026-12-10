@@ -74,7 +74,8 @@ class Orchestrator(
         embeddingConfig: EmbeddingConfig,
         profile: RouteProfile,
         availableModels: List<ModelInfo>,
-        manualRouteOverride: RouteSelection? = null
+        manualRouteOverride: RouteSelection? = null,
+        modelTimeoutMs: Long = defaultModelTimeoutMs
     ): OrchestrationResult {
         val requestId = UUID.randomUUID().toString()
         val context = OrchestrationContext(requestId, conversationId, query, System.currentTimeMillis())
@@ -118,7 +119,7 @@ class Orchestrator(
                 providerId = model.providerId,
                 modelId = model.modelId,
                 prompt = query,
-                timeoutMs = defaultModelTimeoutMs
+                timeoutMs = modelTimeoutMs.coerceIn(5_000L, 300_000L)
             )
         }
 
