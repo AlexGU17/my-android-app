@@ -1,5 +1,6 @@
 package com.horchestra.providers
 
+import com.horchestra.BoundedTest
 import com.horchestra.domain.LogLevel
 import com.horchestra.logging.DefaultExceptionSanitizer
 import com.horchestra.logging.ErrorLogManager
@@ -25,7 +26,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ProviderAdaptersSmokeTest {
+class ProviderAdaptersSmokeTest : BoundedTest {
     private val logs = TestErrorLogManager()
     private val sanitizer = DefaultExceptionSanitizer()
 
