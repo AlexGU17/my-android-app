@@ -110,6 +110,8 @@ class ChatWorkspaceViewModel @Inject constructor(
                     val failures = result.responses.joinToString { it.providerId + ": " + it.status.name + (it.errorCode?.let { code -> " (" + code.name + ")" } ?: "") }
                     _status.value = "Модель не вернула ответ. " + failures
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 logFailure("ChatWorkspace", ErrorCode.UNKNOWN_ERROR, e)
                 _status.value = "Ошибка отправки: " + (e::class.simpleName ?: "неизвестная ошибка")
