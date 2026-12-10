@@ -55,7 +55,7 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
             }
         }
         Text("Уровни")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             LogLevel.values().forEach { level ->
                 FilterChip(selected = level in levels, onClick = {
                     levels = if (level in levels) levels - level else levels + level
