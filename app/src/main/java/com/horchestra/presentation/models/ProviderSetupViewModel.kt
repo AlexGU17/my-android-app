@@ -88,7 +88,7 @@ class ProviderSetupViewModel @Inject constructor(
     }
 
     private fun parseModels(value: String): List<String> =
-        value.split(',', ';', '\\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        value.split(',', ';', '\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
 
     private fun saveProvider(label: String, action: suspend () -> Unit) {
         if (_saving.value) return
