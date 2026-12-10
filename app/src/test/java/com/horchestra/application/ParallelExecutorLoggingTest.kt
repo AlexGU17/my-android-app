@@ -22,7 +22,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ParallelExecutorLoggingTest : BoundedTest {
+class ParallelExecutorLoggingTest : BoundedTest() {
     @Test fun missingProviderIsReturnedAsErrorAndLogged() = runBlocking {
         val logs = RecordingErrorLogManager()
         val executor = DefaultParallelExecutor(EmptyProviderManager, logs, DefaultExceptionSanitizer(), "test")
