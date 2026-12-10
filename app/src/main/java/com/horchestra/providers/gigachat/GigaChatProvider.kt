@@ -38,11 +38,12 @@ class GigaChatProvider(
     override suspend fun getModels(): List<ModelInfo> =
         config.supportedModelIds.map { ModelInfo(providerId, it, it) }
 
-    override suspend fun buildHttpRequest(request: LLMRequest, accessToken: String?): Request {
+    override suspend fun buildHttpRequest(request: LLMRequest, accessToken: String?, streaming: Boolean): Request {
         val token = accessToken
             ?: (authenticationManager as GigaChatAuthenticationManager).refreshAccessToken(providerId)
 
         val bodyJson = buildJsonObject {
+            put("stream", streaming)
             put("model", request.modelId)
             putJsonArray("messages") {
                 addJsonObject {
