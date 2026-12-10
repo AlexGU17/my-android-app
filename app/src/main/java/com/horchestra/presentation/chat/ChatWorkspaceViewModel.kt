@@ -8,6 +8,7 @@ import com.horchestra.data.repository.ConversationRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +29,7 @@ class ChatWorkspaceViewModel @Inject constructor(
     val selectedId: StateFlow<String?> = _selectedId.asStateFlow()
 
     private val _status = MutableStateFlow<String?>(null)
+    private var messagesJob: Job? = null
     val status: StateFlow<String?> = _status.asStateFlow()
 
     init {
@@ -49,7 +51,8 @@ class ChatWorkspaceViewModel @Inject constructor(
 
     fun selectConversation(id: String) {
         _selectedId.value = id
-        viewModelScope.launch {
+        messagesJob?.cancel()
+        messagesJob = viewModelScope.launch {
             conversations.observeMessages(id).collect { _messages.value = it }
         }
     }
