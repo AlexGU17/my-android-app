@@ -1,6 +1,7 @@
 package com.horchestra.logging
 
 import android.app.Application
+import com.horchestra.BoundedTest
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -22,7 +23,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ErrorLogTestApplication::class)
-class RoomErrorLogManagerTest {
+class RoomErrorLogManagerTest : BoundedTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private lateinit var db: AppDatabase
     private lateinit var manager: RoomErrorLogManager
