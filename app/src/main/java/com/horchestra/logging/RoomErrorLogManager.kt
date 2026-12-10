@@ -28,7 +28,7 @@ class RoomErrorLogManager(
                 )
                 errorLogDao.insert(safe.toEntity())
             } catch (e: Exception) {
-                android.util.Log.e("RoomErrorLogManager", "Не удалось записать запись журнала", e)
+                android.util.Log.e("RoomErrorLogManager", "Не удалось записать запись журнала (${e::class.simpleName})")
             }
         }
     }
