@@ -5,7 +5,7 @@ import com.horchestra.routing.DefaultLexicalRouter
 import com.horchestra.routing.DefaultRouteManager
 import com.horchestra.routing.LexicalRouter
 import com.horchestra.routing.RouteManager
-import com.horchestra.routing.SimpleComplexityFeatureExtractor
+import com.horchestra.routing.StructuredComplexityFeatureExtractor
 import com.horchestra.routing.VersionedFeatureScorer
 import dagger.Module
 import dagger.Provides
@@ -30,7 +30,7 @@ object RoutingModule {
 
     @Provides
     @Singleton
-    fun provideComplexityEstimator(): ComplexityEstimator = ComplexityEstimator(SimpleComplexityFeatureExtractor())
+    fun provideComplexityEstimator(): ComplexityEstimator = ComplexityEstimator(StructuredComplexityFeatureExtractor())
 
     @Provides
     @Singleton
