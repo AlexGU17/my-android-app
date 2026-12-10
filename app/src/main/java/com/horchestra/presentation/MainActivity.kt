@@ -9,12 +9,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Chat
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
@@ -64,18 +58,7 @@ private fun HOrchestraApp() {
                     NavigationBarItem(
                         selected = destination == item,
                         onClick = { destination = item },
-                        icon = {
-                            Icon(
-                                imageVector = when (item) {
-                                    MainDestination.HOME -> Icons.Filled.Home
-                                    MainDestination.CHATS -> Icons.Filled.Chat
-                                    MainDestination.MODELS -> Icons.Filled.SmartToy
-                                    MainDestination.DEVELOPMENT -> Icons.Filled.Code
-                                    MainDestination.SETTINGS -> Icons.Filled.Settings
-                                },
-                                contentDescription = item.label
-                            )
-                        },
+                        icon = { Text(item.label.take(1)) },
                         label = { Text(item.label) }
                     )
                 }
