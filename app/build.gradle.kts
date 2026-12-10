@@ -44,6 +44,11 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // Run Room/SQLite persistence tests on the JVM through Robolectric.
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
 }
 
 // Keep Room schema snapshots under version control for reproducible migrations.
@@ -84,6 +89,8 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("org.robolectric:robolectric:4.14.1")
     androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
