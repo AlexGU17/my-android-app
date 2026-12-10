@@ -37,6 +37,12 @@ import java.util.UUID
  * соответствует порядку [requests], а не порядку завершения.
  */
 interface ParallelExecutor {
+    suspend fun executeStreaming(
+        requests: List<LLMRequest>,
+        onDelta: suspend (LLMRequest, String) -> Unit,
+        onResponseReady: suspend (LLMResponse) -> Unit = {}
+    ): List<LLMResponse> = execute(requests, onResponseReady)
+
     suspend fun execute(
         requests: List<LLMRequest>,
         /** Вызывается сразу по готовности каждого ответа — для немедленного сохранения в Room (§12). */
@@ -51,6 +57,53 @@ class DefaultParallelExecutor(
     private val appVersion: String,
     private val maxConcurrent: Int = Thresholds.Execution.MAX_CONCURRENT_MODELS
 ) : ParallelExecutor {
+
+    override suspend fun executeStreaming(
+        requests: List<LLMRequest>,
+        onDelta: suspend (LLMRequest, String) -> Unit,
+        onResponseReady: suspend (LLMResponse) -> Unit
+    ): List<LLMResponse> = coroutineScope {
+        val semaphore = Semaphore(maxConcurrent)
+        val results = arrayOfNulls<LLMResponse>(requests.size)
+        val jobs = requests.mapIndexed { index, request ->
+            launch {
+                val response = semaphore.withPermit {
+                    val provider = providerManager.get(request.providerId)
+                    if (provider == null) {
+                        LLMResponse(request.requestId, request.providerId, request.modelId,
+                            ResponseStatus.ERROR, errorCode = ErrorCode.PROVIDER_UNAVAILABLE)
+                    } else {
+                        try {
+                            provider.sendRequestStreaming(request) { delta -> onDelta(request, delta) }
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) {
+                            log(request, ErrorCode.UNKNOWN_ERROR, e.message)
+                            LLMResponse(request.requestId, request.providerId, request.modelId,
+                                ResponseStatus.ERROR, errorCode = ErrorCode.UNKNOWN_ERROR)
+                        }
+                    }
+                }
+                results[index] = response
+                onResponseReady(response)
+            }
+        }
+        try { jobs.forEach { it.join() } }
+        catch (e: CancellationException) {
+            withContext(NonCancellable) {
+                requests.forEachIndexed { index, request ->
+                    if (results[index] == null) {
+                        val cancelled = LLMResponse(request.requestId, request.providerId, request.modelId,
+                            ResponseStatus.CANCELLED, errorCode = ErrorCode.CANCELLED)
+                        results[index] = cancelled
+                        onResponseReady(cancelled)
+                    }
+                }
+            }
+            throw e
+        }
+        @Suppress("UNCHECKED_CAST")
+        results.toList() as List<LLMResponse>
+    }
 
     override suspend fun execute(
         requests: List<LLMRequest>,
