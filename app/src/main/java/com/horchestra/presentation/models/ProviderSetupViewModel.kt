@@ -72,7 +72,7 @@ class ProviderSetupViewModel @Inject constructor(
             .onSuccess { result -> _status.value = when {
                 result == null -> "Провайдер не зарегистрирован или ключ не восстановлен."
                 result.success -> "Проверка подключения успешна: $providerId"
-                else -> "Проверка не пройдена: ${result.message ?: "ошибка провайдера"}"
+                else -> "Проверка не пройдена: ${result.errorCode?.name ?: "ошибка провайдера"}"
             } }
             .onFailure { logFailure(it); _status.value = "Ошибка проверки: ${it::class.simpleName}" }
         _testing.value = null
