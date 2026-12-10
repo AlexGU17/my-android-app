@@ -39,7 +39,8 @@ data class ProviderEntity(
     @ColumnInfo(name = "display_name") val displayName: String,
     val endpoint: String,
     @ColumnInfo(name = "auth_type") val authType: String,
-    @ColumnInfo(name = "connection_state") val connectionState: String
+    @ColumnInfo(name = "connection_state") val connectionState: String,
+    @ColumnInfo(name = "metadata_json") val metadataJson: String? = null
     // API-ключи хранятся отдельно через SecurityManager/Keystore, не в этой таблице (§25).
 )
 
