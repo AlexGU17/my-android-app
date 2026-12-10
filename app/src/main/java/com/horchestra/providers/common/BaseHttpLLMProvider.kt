@@ -10,7 +10,6 @@ import com.horchestra.security.ProviderSecrets
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
@@ -75,8 +74,7 @@ abstract class BaseHttpLLMProvider(
             val started = System.nanoTime()
             val text = withTimeout(validated.timeoutMs) {
                 kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    runInterruptible {
-                        activeCall.execute().use { response ->
+                    activeCall.execute().use { response ->
                             if (!response.isSuccessful) throw StreamingHttpException(response.code, response.body?.string().orEmpty())
                             val source = response.body?.source() ?: throw IOException("Empty stream body")
                             val output = StringBuilder()
@@ -102,7 +100,6 @@ abstract class BaseHttpLLMProvider(
                                 if (!delta.isNullOrEmpty()) { output.append(delta); onDelta(delta) }
                             }
                             output.toString()
-                        }
                     }
                 }
             }
