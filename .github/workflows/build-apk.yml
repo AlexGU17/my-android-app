@@ -22,7 +22,7 @@ jobs:
   build:
     name: Verify and build APK
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - name: Checkout source
@@ -49,16 +49,19 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Verify Gradle wrapper
-        run: ./gradlew --version
+        run: ./gradlew --version --console=plain
 
       - name: Run unit and Room persistence tests (Robolectric)
-        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+        timeout-minutes: 30
+        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace --console=plain --info
 
       - name: Run Android Lint
-        run: ./gradlew lintDebug --no-daemon --stacktrace
+        timeout-minutes: 15
+        run: ./gradlew lintDebug --no-daemon --stacktrace --console=plain
 
       - name: Build debug APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        timeout-minutes: 15
+        run: ./gradlew assembleDebug --no-daemon --stacktrace --console=plain
 
       - name: Upload APK
         if: always()
