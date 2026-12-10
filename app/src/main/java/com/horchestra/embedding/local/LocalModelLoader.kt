@@ -22,11 +22,6 @@ interface LocalModelLoader {
 
     /** Создаёт runtime из УЖЕ провалидированного пакета (вызывать только после Valid). */
     suspend fun load(packageDir: File, manifest: LocalModelManifest, runtimeFactory: RuntimeFactory): EmbeddingRuntime
-    companion object {
-        private const val MAX_MANIFEST_BYTES = 64L * 1024
-        private const val MAX_MODEL_BYTES = 512L * 1024 * 1024
-        private const val MAX_VOCAB_BYTES = 32L * 1024 * 1024
-    }
 }
 
 /**
@@ -74,15 +69,6 @@ class DefaultLocalModelLoader(
         }
         val vocabularyFile = File(packageDir, "vocab.txt")
         if (!vocabularyFile.isFile || vocabularyFile.canonicalFile.parentFile != packageDir.canonicalFile || vocabularyFile.length() !in 1..MAX_VOCAB_BYTES) {
-            return LocalModelValidationResult.Invalid("В пакете отсутствует корректный токенизатор vocab.txt")
-        }
-        if (manifest.embeddingModelId.isBlank() || manifest.modelVersion.isBlank() ||
-            manifest.sha256.length != 64 || manifest.sha256.any { it !in "0123456789abcdefABCDEF" }) {
-            return LocalModelValidationResult.Invalid("Manifest содержит некорректную идентичность модели или SHA-256")
-        }
-
-        val vocabularyFile = File(packageDir, "vocab.txt")
-        if (!vocabularyFile.isFile || vocabularyFile.canonicalFile.parentFile != packageDir.canonicalFile) {
             return LocalModelValidationResult.Invalid("В пакете отсутствует корректный токенизатор vocab.txt")
         }
         if (manifest.embeddingModelId.isBlank() || manifest.modelVersion.isBlank() ||
@@ -153,5 +139,11 @@ class DefaultLocalModelLoader(
             license = obj["license"]?.jsonPrimitive?.content,
             preparedAtIso8601 = obj["preparedAt"]?.jsonPrimitive?.content
         )
+    }
+
+    companion object {
+        private const val MAX_MANIFEST_BYTES = 64L * 1024
+        private const val MAX_MODEL_BYTES = 512L * 1024 * 1024
+        private const val MAX_VOCAB_BYTES = 32L * 1024 * 1024
     }
 }
