@@ -34,7 +34,7 @@ jobs:
           test -f "$ARCHIVE" || { echo "::error::Archive $ARCHIVE not found in repository root"; exit 1; }
           mkdir -p "$RUNNER_TEMP/h-orchestra-unpack"
           python3 - "$ARCHIVE" "$RUNNER_TEMP/h-orchestra-unpack" <<'PY'
-          import os, stat, sys, zipfile
+          import stat, sys, zipfile
           archive, destination = sys.argv[1:3]
           with zipfile.ZipFile(archive) as z:
               infos = z.infolist()
@@ -71,6 +71,9 @@ jobs:
           SOURCE="${{ steps.extract.outputs.project_root }}"
           WORKFLOW_BACKUP="$RUNNER_TEMP/unpack-archive.yml"
           cp .github/workflows/unpack-archive.yml "$WORKFLOW_BACKUP"
+          # Keep the active extraction workflow; avoid pushing archive-provided workflows
+          # because the repository integration token is not granted workflow-file write access.
+          rm -rf "$SOURCE/.github/workflows"
           cp -a "$SOURCE"/. "$GITHUB_WORKSPACE"/
           mkdir -p .github/workflows
           cp "$WORKFLOW_BACKUP" .github/workflows/unpack-archive.yml
