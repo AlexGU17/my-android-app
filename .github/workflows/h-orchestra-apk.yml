@@ -48,6 +48,7 @@ jobs:
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
       - name: Build debug APK
+        id: build
         working-directory: ${{ runner.temp }}/h-orchestra-source/h-orchestra
         run: |
           chmod +x ./gradlew
@@ -64,7 +65,7 @@ jobs:
         run: ./gradlew --no-daemon :app:lintDebug
 
       - name: Upload debug APK
-        if: success()
+        if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: H-Orchestra-debug-APK
