@@ -132,13 +132,14 @@ class ChatWorkspaceViewModel @Inject constructor(
                     _status.value = "Нет подключённых LLM-провайдеров. Открой раздел «Модели» и добавь подключение."
                     return@launch
                 }
-                targetModel = models.firstOrNull {
+                val chosenTarget = models.firstOrNull {
                     it.providerId == _selectedProviderId.value && it.modelId == _selectedModelId.value
                 } ?: models.first()
+                targetModel = chosenTarget
                 val mode = _selectedMode.value
                 val chosenModels = when (mode) {
-                    RouteMode.SINGLE_MODEL -> listOf(targetModel)
-                    RouteMode.DUAL_MODEL -> (listOf(targetModel) + models.filter { it != targetModel }).take(2)
+                    RouteMode.SINGLE_MODEL -> listOf(chosenTarget)
+                    RouteMode.DUAL_MODEL -> (listOf(chosenTarget) + models.filter { it != chosenTarget }).take(2)
                     RouteMode.MULTI_MODEL -> (listOf(targetModel) + models.filter { it != targetModel }).take(3)
                     RouteMode.MULTI_MODEL_JUDGE, RouteMode.EXPERT_MODE ->
                         (listOf(targetModel) + models.filter { it != targetModel }).take(5)
@@ -151,7 +152,7 @@ class ChatWorkspaceViewModel @Inject constructor(
                         models.firstOrNull { it !in chosenModels } ?: chosenModels.lastOrNull() else null,
                     usedExtendedRoute = mode != RouteMode.SINGLE_MODEL
                 )
-                _status.value = "Потоковая генерация: ${targetModel.providerId} / ${targetModel.modelId}"
+                _status.value = "Потоковая генерация: ${chosenTarget.providerId} / ${chosenTarget.modelId}"
                 val result = orchestrator.processQuery(
                     conversationId = id,
                     query = clean,
@@ -162,7 +163,7 @@ class ChatWorkspaceViewModel @Inject constructor(
                     manualRouteOverride = manualRoute,
                     modelTimeoutMs = userSettings.modelTimeoutMs(),
                     onStreamDelta = { model, delta ->
-                        if (model == targetModel) _streamingText.value += delta
+                        if (model == chosenTarget) _streamingText.value += delta
                     }
                 )
                 val answer = result.report.finalResponse
