@@ -25,6 +25,9 @@ interface ProviderDao {
     @Query("SELECT * FROM providers")
     fun observeAll(): Flow<List<ProviderEntity>>
 
+    @Query("SELECT * FROM providers")
+    suspend fun getAllForRegistry(): List<ProviderEntity>
+
     @Query("UPDATE providers SET connection_state = :state WHERE provider_id = :providerId")
     suspend fun updateConnectionState(providerId: String, state: String)
 
