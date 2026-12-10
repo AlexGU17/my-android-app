@@ -40,13 +40,13 @@ class YandexGptProvider(
     override suspend fun getModels(): List<ModelInfo> =
         config.supportedModelIds.map { ModelInfo(providerId, it, it) }
 
-    override suspend fun buildHttpRequest(request: LLMRequest, accessToken: String?): Request {
+    override suspend fun buildHttpRequest(request: LLMRequest, accessToken: String?, streaming: Boolean): Request {
         val apiKey = apiKeyProvider()
 
         val bodyJson = buildJsonObject {
             put("modelUri", "gpt://$folderId/${request.modelId}")
             putJsonObject("completionOptions") {
-                put("stream", false)
+                put("stream", streaming)
                 put("temperature", request.temperature ?: 0.6)
                 request.maxOutputTokens?.let { put("maxTokens", it.toString()) }
             }
@@ -65,6 +65,14 @@ class YandexGptProvider(
             .addHeader("Content-Type", "application/json")
             .post(bodyJson.toString().toRequestBody("application/json".toMediaType()))
             .build()
+    }
+
+    override fun extractStreamDelta(data: String): String? {
+        return runCatching {
+            val root = Json.parseToJsonElement(data).jsonObject
+            root["result"]?.jsonObject?.get("alternatives")?.jsonArray?.firstOrNull()
+                ?.jsonObject?.get("message")?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+        }.getOrNull()
     }
 
     override fun parseResponseBody(rawBody: String): ParsedBody {
