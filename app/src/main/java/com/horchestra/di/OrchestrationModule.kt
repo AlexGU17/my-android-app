@@ -17,6 +17,7 @@ import com.horchestra.embedding.api.EmbeddingProvider
 import com.horchestra.logging.ErrorLogManager
 import com.horchestra.logging.ExceptionSanitizer
 import com.horchestra.providers.ProviderManager
+import com.horchestra.routing.FilePrototypeRepository
 import com.horchestra.routing.ComplexityEstimator
 import com.horchestra.routing.LexicalRouter
 import com.horchestra.routing.PrototypeRepository
@@ -38,7 +39,7 @@ object OrchestrationModule {
      */
     @Provides
     @Singleton
-    fun provideOptionalPrototypeRepository(): PrototypeRepository? = null
+    fun providePrototypeRepository(repository: FilePrototypeRepository): PrototypeRepository = repository
 
     @Provides
     @Singleton
@@ -89,7 +90,7 @@ object OrchestrationModule {
         lexicalRouter: LexicalRouter,
         complexityEstimator: ComplexityEstimator,
         embeddingProvider: EmbeddingProvider,
-        prototypeRepository: PrototypeRepository?,
+        prototypeRepository: PrototypeRepository,
         routeManager: RouteManager,
         parallelExecutor: ParallelExecutor,
         repository: OrchestrationRepository,
