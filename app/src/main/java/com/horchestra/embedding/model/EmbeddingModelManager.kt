@@ -3,6 +3,7 @@ package com.horchestra.embedding.model
 import com.horchestra.domain.ErrorCode
 import com.horchestra.domain.LogLevel
 import com.horchestra.embedding.api.EmbeddingModelDescriptor
+import com.horchestra.embedding.local.EmbeddingRuntime
 import com.horchestra.embedding.local.LocalEmbeddingProvider
 import com.horchestra.embedding.local.LocalModelLoader
 import com.horchestra.embedding.local.LocalModelManifest
@@ -56,16 +57,20 @@ class DefaultEmbeddingModelManager(
             }
 
             is LocalModelValidationResult.Valid -> {
+                var candidate: EmbeddingRuntime? = null
                 try {
-                    val runtime = loader.load(packageDir, validation.manifest, runtimeFactory)
+                    candidate = loader.load(packageDir, validation.manifest, runtimeFactory)
                     // Инициализация (прогрев) ДО переключения — чтобы переключать только
                     // полностью готовый runtime, а не создавать окно с нерабочей моделью.
-                    runtime.warmUp()
-                    provider.switchRuntime(runtime)
+                    candidate.warmUp()
+                    provider.switchRuntime(candidate)
+                    candidate = null // ownership transferred to provider
                     ImportResult.Success(validation.manifest)
                 } catch (e: CancellationException) {
+                    candidate?.release()
                     throw e
                 } catch (e: Exception) {
+                    candidate?.release()
                     log(ErrorCode.MODEL_LOAD_ERROR, "Инициализация runtime не удалась: ${e.message}")
                     ImportResult.Rejected("Инициализация модели не удалась — предыдущая модель сохранена")
                 }
