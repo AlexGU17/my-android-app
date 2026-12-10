@@ -47,13 +47,13 @@ class ConfiguredProviderRegistry @Inject constructor(
     }
 
     suspend fun addDeepSeek(apiKey: String, models: List<String>, endpoint: String = DEEPSEEK_ENDPOINT) {
-        addApiKeyProvider(DEEPSEEK_ID, "DeepSeek", endpoint, models, ProviderSecrets.DEEPSEEK_API_KEY) { cfg, key ->
+        addApiKeyProvider(DEEPSEEK_ID, "DeepSeek", endpoint, models, apiKey, ProviderSecrets.DEEPSEEK_API_KEY) { cfg, key ->
             DeepSeekProvider(cfg, httpClient, errorLogManager, exceptionSanitizer, appVersion, key)
         }
     }
 
     suspend fun addQwen(apiKey: String, models: List<String>, endpoint: String) {
-        addApiKeyProvider(QWEN_ID, "Qwen / DashScope", endpoint, models, ProviderSecrets.QWEN_API_KEY) { cfg, key ->
+        addApiKeyProvider(QWEN_ID, "Qwen / DashScope", endpoint, models, apiKey, ProviderSecrets.QWEN_API_KEY) { cfg, key ->
             QwenProvider(cfg, httpClient, errorLogManager, exceptionSanitizer, appVersion, key)
         }
     }
@@ -105,7 +105,7 @@ class ConfiguredProviderRegistry @Inject constructor(
     }
 
     private suspend fun addApiKeyProvider(
-        id: String, name: String, endpoint: String, models: List<String>, secretId: String,
+        id: String, name: String, endpoint: String, models: List<String>, apiKey: String, secretId: String,
         factory: (ProviderConfig, suspend () -> String) -> LLMProvider
     ) {
         val normalized = validateEndpoint(endpoint)
@@ -116,7 +116,7 @@ class ConfiguredProviderRegistry @Inject constructor(
         val keyProvider: suspend () -> String = { securityManager.getSecret(secretId)
             ?: throw ProviderSecrets.SecretNotConfiguredException(secretId) }
         val providerFactory = { factory(cfg, keyProvider) }
-        persistProvider(id, name, normalized, AuthType.API_KEY, models, secretId, null, providerFactory)
+        persistProvider(id, name, normalized, AuthType.API_KEY, models, secretId, apiKey, providerFactory)
     }
 
     private suspend fun persistProvider(
