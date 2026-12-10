@@ -7,6 +7,8 @@ class DefaultExceptionSanitizer : ExceptionSanitizer {
         """(?i)(authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|bearer|cookie|rquid)\s*["']?\s*[:=]\s*["']?[^,\s}"']+"""
     )
 
+    private val opaqueTokenRegex = Regex("""(?<![A-Za-z0-9])[A-Za-z0-9_\\-]{28,}(?![A-Za-z0-9])""")
+
     override fun sanitizeMessage(raw: String, knownSecrets: Set<String>): String {
         var result = urlQueryRegex.replace(raw) { "${it.groupValues[1]}***" }
         result = credentialRegex.replace(result) { match ->
