@@ -3,13 +3,13 @@ package com.horchestra.presentation.chat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.horchestra.application.Orchestrator
+import com.horchestra.application.UserSettingsRepository
 import com.horchestra.data.ConversationEntity
 import com.horchestra.data.ConversationMessageEntity
 import com.horchestra.data.repository.ConversationRepository
 import com.horchestra.domain.EmbeddingMode
 import com.horchestra.domain.ErrorCode
 import com.horchestra.domain.LogLevel
-import com.horchestra.domain.RouteProfile
 import com.horchestra.embedding.api.EmbeddingConfig
 import com.horchestra.logging.ErrorLogManager
 import com.horchestra.logging.LogEntry
@@ -33,7 +33,8 @@ class ChatWorkspaceViewModel @Inject constructor(
     private val providerRegistry: ConfiguredProviderRegistry,
     private val providerManager: ProviderManager,
     private val errorLogs: ErrorLogManager,
-    private val appVersion: String
+    private val appVersion: String,
+    private val userSettings: UserSettingsRepository
 ) : ViewModel() {
     private val _conversationList = MutableStateFlow<List<ConversationEntity>>(emptyList())
     val conversationList: StateFlow<List<ConversationEntity>> = _conversationList.asStateFlow()
@@ -95,7 +96,8 @@ class ChatWorkspaceViewModel @Inject constructor(
                     conversationId = id, query = clean,
                     embeddingConfig = EmbeddingConfig(enabled = false, mode = EmbeddingMode.DISABLED,
                         localModelId = null, remoteProviderId = null, remoteModelId = null),
-                    profile = RouteProfile.ECONOMY, availableModels = models
+                    profile = userSettings.routeProfile(), availableModels = models,
+                    modelTimeoutMs = userSettings.modelTimeoutMs()
                 )
                 val answer = result.report.finalResponse
                     ?: result.responses.firstOrNull { it.status.name == "SUCCESS" }?.rawText
