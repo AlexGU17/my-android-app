@@ -12,6 +12,7 @@ import com.horchestra.analysis.ResponseNormalizer
 import com.horchestra.analysis.ConflictDetector as AnalysisConflictDetector
 import com.horchestra.embedding.analysis.DefaultSemanticSimilarityAnalyzer
 import com.horchestra.embedding.analysis.SemanticSimilarityAnalyzer
+import com.horchestra.embedding.api.EmbeddingProvider
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -42,5 +43,8 @@ object AnalysisModule {
     @Singleton
     fun provideConflictDetector(): AnalysisConflictDetector = DefaultConflictDetector()
 
-
+    @Provides
+    @Singleton
+    fun provideSemanticSimilarityAnalyzer(provider: EmbeddingProvider): SemanticSimilarityAnalyzer =
+        DefaultSemanticSimilarityAnalyzer(provider)
 }
