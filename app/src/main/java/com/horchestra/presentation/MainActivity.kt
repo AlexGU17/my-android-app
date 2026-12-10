@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.horchestra.hods.presentation.GitConnectionScreen
 import com.horchestra.presentation.chat.ChatWorkspaceScreen
+import com.horchestra.presentation.models.ProviderSetupScreen
 import dagger.hilt.android.AndroidEntryPoint
 
 private enum class MainDestination(val label: String) {
@@ -73,7 +74,7 @@ private fun HOrchestraApp() {
                     onOpenDevelopment = { destination = MainDestination.DEVELOPMENT }
                 )
                 MainDestination.CHATS -> ChatWorkspaceScreen()
-                MainDestination.MODELS -> ModelsWorkspace()
+                MainDestination.MODELS -> ProviderSetupScreen()
                 MainDestination.DEVELOPMENT -> GitConnectionScreen()
                 MainDestination.SETTINGS -> SettingsWorkspace()
             }
