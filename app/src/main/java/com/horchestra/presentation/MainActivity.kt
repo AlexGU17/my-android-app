@@ -30,11 +30,12 @@ import androidx.compose.ui.unit.dp
 import com.horchestra.hods.presentation.GitConnectionScreen
 import com.horchestra.presentation.chat.ChatWorkspaceScreen
 import com.horchestra.presentation.diagnostics.DiagnosticsScreen
+import com.horchestra.presentation.embedding.EmbeddingModelSetupScreen
 import com.horchestra.presentation.models.ProviderSetupScreen
 import dagger.hilt.android.AndroidEntryPoint
 
 private enum class MainDestination(val label: String) {
-    HOME("Главная"), CHATS("Чаты"), MODELS("Модели"),
+    HOME("Главная"), CHATS("Чаты"), MODELS("Модели"), EMBEDDINGS("Эмбеддинги"),
     DEVELOPMENT("Разработка"), DIAGNOSTICS("Диагностика"), SETTINGS("Настройки")
 }
 
@@ -62,10 +63,12 @@ private fun HOrchestraApp() {
                 MainDestination.HOME -> HomeWorkspace(
                     onOpenChats = { destination = MainDestination.CHATS },
                     onOpenModels = { destination = MainDestination.MODELS },
-                    onOpenDevelopment = { destination = MainDestination.DEVELOPMENT }
+                    onOpenDevelopment = { destination = MainDestination.DEVELOPMENT },
+                    onOpenEmbeddings = { destination = MainDestination.EMBEDDINGS }
                 )
                 MainDestination.CHATS -> ChatWorkspaceScreen()
                 MainDestination.MODELS -> ProviderSetupScreen()
+                MainDestination.EMBEDDINGS -> EmbeddingModelSetupScreen()
                 MainDestination.DEVELOPMENT -> GitConnectionScreen()
                 MainDestination.DIAGNOSTICS -> DiagnosticsScreen()
                 MainDestination.SETTINGS -> SettingsWorkspace()
@@ -75,7 +78,7 @@ private fun HOrchestraApp() {
 }
 
 @Composable
-private fun HomeWorkspace(onOpenChats: () -> Unit, onOpenModels: () -> Unit, onOpenDevelopment: () -> Unit) {
+private fun HomeWorkspace(onOpenChats: () -> Unit, onOpenModels: () -> Unit, onOpenDevelopment: () -> Unit, onOpenEmbeddings: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("H-Orchestra", style = MaterialTheme.typography.headlineLarge)
         Text("Рабочее пространство интеллектуального оркестратора", style = MaterialTheme.typography.bodyLarge)
@@ -89,6 +92,9 @@ private fun HomeWorkspace(onOpenChats: () -> Unit, onOpenModels: () -> Unit, onO
             Button(onClick = onOpenModels) { Text("Открыть модели") }
         } }
         Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Локальная семантическая модель", style = MaterialTheme.typography.titleMedium)
+            Text("Импорт ONNX-модели эмбеддингов и проверка её пакета.")
+            Button(onClick = onOpenEmbeddings) { Text("Настроить эмбеддинги") }
             Text("Разработка ПО", style = MaterialTheme.typography.titleMedium)
             Button(onClick = onOpenDevelopment) { Text("Открыть разработку") }
         } }
