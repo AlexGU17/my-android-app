@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "dataset": "AmazonScience/massive",
+  "config": "ru-RU",
+  "mappingVersion": "h-orchestra-category-map-0.1",
+  "status": "REQUIRES_REVIEW",
+  "description": "Map MASSIVE intent labels to the actual H-Orchestra Category enum. Empty by design: no intent-to-category mapping is approved yet.",
+  "allowedCategories": [
+    "TECHNICAL",
+    "PROGRAMMING",
+    "SCIENCE",
+    "LEGAL",
+    "FINANCE",
+    "GENERAL",
+    "CREATIVE",
+    "ANALYTICAL"
+  ],
+  "intents": {}
+}
