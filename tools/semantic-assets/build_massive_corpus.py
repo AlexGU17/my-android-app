@@ -49,7 +49,7 @@ def main() -> None:
     if invalid:
         raise SystemExit(f"Invalid Category mapping values: {invalid}")
 
-    dataset = load_dataset("AmazonScience/massive", "ru-RU")
+    dataset = load_dataset("AmazonScience/massive", "ru-RU", trust_remote_code=True)
     rows = []
     raw_labels = Counter()
     for upstream_split, split_name in SPLITS.items():
