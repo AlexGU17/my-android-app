@@ -14,6 +14,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -26,6 +29,8 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
     val status by viewModel.status.collectAsStateWithLifecycle()
     val providers by viewModel.providers.collectAsStateWithLifecycle()
     val saving by viewModel.saving.collectAsStateWithLifecycle()
+    val testing by viewModel.testing.collectAsStateWithLifecycle()
+    var removeId by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("OpenAI-compatible") }
     var endpoint by remember { mutableStateOf("https://api.openai.com") }
     var model by remember { mutableStateOf("gpt-4o-mini") }
@@ -60,7 +65,19 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
         if (providers.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             Text("Сохранённые подключения", style = MaterialTheme.typography.titleMedium)
-            providers.forEach { Text("• " + it) }
+            providers.forEach { item ->
+                val parts = item.split("|", limit = 2)
+                val id = parts.first()
+                Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Text(parts.getOrElse(1) { id }, style = MaterialTheme.typography.bodyMedium)
+                    androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { viewModel.testConnection(id) }, enabled = testing == null) {
+                            Text(if (testing == id) "Проверка…" else "Проверить")
+                        }
+                        OutlinedButton(onClick = { removeId = id }) { Text("Удалить") }
+                    }
+                }
+            }
         }
         Text(
             "Безопасность: ключ хранится зашифрованным Android Keystore и не записывается в таблицы Room. Для внешних API используется HTTPS; HTTP допускается только для локального сервера.",
@@ -69,6 +86,15 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
         Text(
             "Важно: этот экран пока добавляет OpenAI-совместимый протокол. Для GigaChat OAuth и YandexGPT нужны отдельные настройки и авторизация; они будут добавлены отдельными адаптерами.",
             style = MaterialTheme.typography.bodySmall
+        )
+    }
+    removeId?.let { id ->
+        AlertDialog(
+            onDismissRequest = { removeId = null },
+            title = { Text("Удалить провайдера?") },
+            text = { Text("Будут удалены конфигурация, модели и сохранённый зашифрованный ключ.") },
+            confirmButton = { TextButton(onClick = { viewModel.removeProvider(id); removeId = null }) { Text("Удалить") } },
+            dismissButton = { TextButton(onClick = { removeId = null }) { Text("Отмена") } }
         )
     }
 }
