@@ -96,9 +96,9 @@ class ProviderAdaptersSmokeTest {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(200).setHeader("Content-Type", "text/event-stream")
                 .setBody(
-                    "data: {\\"choices\\":[{\\"delta\\":{\\"content\\":\\"Hello\\"}}]}\\n\\n" +
-                    "data: {\\"choices\\":[{\\"delta\\":{\\"content\\":\\" world\\"}}]}\\n\\n" +
-                    "data: [DONE]\\n\\n"
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n\n" +
+                    "data: {\"choices\":[{\"delta\":{\"content\":\" world\"}}]}\n\n" +
+                    "data: [DONE]\n\n"
                 ))
             val provider = DeepSeekProvider(config("deepseek", server.url("/").toString().trimEnd('/'), "deepseek-chat"),
                 OkHttpClient(), logs, sanitizer, "test") { "stream-key" }
@@ -110,14 +110,14 @@ class ProviderAdaptersSmokeTest {
             assertEquals(listOf("Hello", " world"), deltas)
             assertEquals("Hello world", response.rawText)
             val request = server.takeRequest()
-            assertTrue(request.body.readUtf8().contains("\\"stream\\":true"))
+            assertTrue(request.body.readUtf8().contains("\"stream\":true"))
         }
     }
 
 
     @Test fun streamMapsUnauthorizedHttpResponseToAuthError() = runBlocking {
         MockWebServer().use { server ->
-            server.enqueue(MockResponse().setResponseCode(401).setBody("{\\"error\\":\\"unauthorized\\"}"))
+            server.enqueue(MockResponse().setResponseCode(401).setBody("{\"error\":\"unauthorized\"}"))
             val provider = DeepSeekProvider(config("deepseek", server.url("/").toString().trimEnd('/'), "deepseek-chat"),
                 OkHttpClient(), logs, sanitizer, "test") { "bad-key" }
             val response = provider.sendRequestStreaming(
@@ -131,8 +131,8 @@ class ProviderAdaptersSmokeTest {
     @Test fun cancellingStreamCancelsProviderCoroutine() = runBlocking {
         MockWebServer().use { server ->
             val firstChunk = CompletableDeferred<Unit>()
-            val body = "data: {\\"choices\\":[{\\"delta\\":{\\"content\\":\\"A\\"}}]}\\n\\n" +
-                "data: {\\"choices\\":[{\\"delta\\":{\\"content\\":\\"B\\"}}]}\\n\\n"
+            val body = "data: {\"choices\":[{\"delta\":{\"content\":\"A\"}}]}\n\n" +
+                "data: {\"choices\":[{\"delta\":{\"content\":\"B\"}}]}\n\n"
             server.enqueue(MockResponse().setResponseCode(200).setHeader("Content-Type", "text/event-stream")
                 .setBody(body).throttleBody(1, 200, java.util.concurrent.TimeUnit.MILLISECONDS))
             val provider = DeepSeekProvider(config("deepseek", server.url("/").toString().trimEnd('/'), "deepseek-chat"),
