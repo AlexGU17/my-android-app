@@ -17,7 +17,7 @@ import kotlinx.serialization.json.putJsonObject
 data class LabeledEmbeddingExample(val sampleId: String, val text: String, val category: Category, val split: DatasetSplit)
 data class SemanticArtifactBuildResult(val prototypeCount: Int, val calibration: CalibrationTrainingResult, val embeddingModelId: String, val modelVersion: String, val prototypeSetVersion: String)
 
-/** Builds train-only exemplars, scores all splits against them, fits calibration on TRAIN, reports VALIDATION/TEST. */
+/** Builds train-only exemplars, scores all splits against them, fits calibration on VALIDATION, reports VALIDATION/TEST. */
 class SemanticArtifactPipeline(private val provider: EmbeddingProvider) {
     suspend fun build(
         examples: List<LabeledEmbeddingExample>,
