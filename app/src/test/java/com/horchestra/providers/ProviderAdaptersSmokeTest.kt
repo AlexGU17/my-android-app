@@ -26,7 +26,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ProviderAdaptersSmokeTest : BoundedTest {
+class ProviderAdaptersSmokeTest : BoundedTest() {
     private val logs = TestErrorLogManager()
     private val sanitizer = DefaultExceptionSanitizer()
 
