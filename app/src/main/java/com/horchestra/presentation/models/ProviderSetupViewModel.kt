@@ -110,15 +110,22 @@ class ProviderSetupViewModel @Inject constructor(
 
     fun importGigaChatCertificate(bytes: ByteArray) {
         viewModelScope.launch {
-            runCatching { gigaChatCertificateStore.install(bytes) }
-                .onSuccess { _certificateStatus.value = "Корневой сертификат GigaChat проверен и сохранён. Новые подключения используют его." }
+            runCatching {
+                gigaChatCertificateStore.install(bytes)
+                registry.restoreSavedProviders() // Rebuilds the GigaChat client with the newly imported CA.
+                refresh()
+            }
+                .onSuccess { _certificateStatus.value = "Корневой сертификат GigaChat проверен и сохранён. Сохранённое подключение перезапущено с новым TLS-хранилищем." }
                 .onFailure { _certificateStatus.value = "Сертификат не принят: ${it.message ?: it::class.simpleName}" }
         }
     }
 
     fun removeGigaChatCertificate() {
-        runCatching { gigaChatCertificateStore.remove() }
-            .onSuccess { _certificateStatus.value = "Дополнительный сертификат удалён. Будет использоваться системное хранилище Android." }
+        runCatching {
+            gigaChatCertificateStore.remove()
+            viewModelScope.launch { registry.restoreSavedProviders(); refresh() }
+        }
+            .onSuccess { _certificateStatus.value = "Дополнительный сертификат удалён. GigaChat будет использовать системное хранилище Android." }
             .onFailure { _certificateStatus.value = "Не удалось удалить сертификат." }
     }
 
