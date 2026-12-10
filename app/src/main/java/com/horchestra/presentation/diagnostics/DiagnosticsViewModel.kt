@@ -91,8 +91,17 @@ class DiagnosticsViewModel @Inject constructor(
             put("appId", app.packageName); put("appVersion", packageInfo.versionName ?: "unknown")
             put("versionCode", packageInfo.longVersionCode); put("androidSdk", android.os.Build.VERSION.SDK_INT)
             put("deviceManufacturer", android.os.Build.MANUFACTURER); put("deviceModel", android.os.Build.MODEL)
+            val sqlite = database.openHelper.readableDatabase
+            val subsystemState = JSONObject()
+            listOf("conversations", "providers", "models", "error_logs", "requests").forEach { table ->
+                val exists = sqlite.query("SELECT name FROM sqlite_master WHERE type='table' AND name=?", arrayOf(table)).use { it.moveToFirst() }
+                if (exists) {
+                    val count = sqlite.query("SELECT COUNT(*) FROM ${table}").use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else 0L }
+                    subsystemState.put(table, JSONObject().put("status", "available").put("records", count))
+                } else subsystemState.put(table, JSONObject().put("status", "not_installed"))
+            }
             put("database", "Room / h-orchestra.db")
-            put("providersConfigured", database.providerDao().let { "metadata stored in Room; secrets excluded" })
+            put("subsystems", subsystemState)
             put("diagnosticScope", "No chat content, API keys, OAuth secrets, request prompts or response bodies")
         }.toString(2)
         val bytes = ByteArrayOutputStream()
