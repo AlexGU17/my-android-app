@@ -30,7 +30,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ProviderRegistryTestApplication::class)
-class ConfiguredProviderRegistryTest : BoundedTest {
+class ConfiguredProviderRegistryTest : BoundedTest() {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val security = FakeSecurityManager()
     private lateinit var db: AppDatabase
