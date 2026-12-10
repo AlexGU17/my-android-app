@@ -140,11 +140,17 @@ def main() -> None:
     if len(ids) != len(set(ids)):
         raise SystemExit("Duplicate sample_id across MASSIVE and curated corpus")
     norm_splits = defaultdict(set)
+    group_splits = defaultdict(set)
     for row in combined:
         norm_splits[normalize(row["text"])].add(row["split"])
+        group_splits[row["group_id"]].add(row["split"])
     leakage_after_merge = [t for t, splits in norm_splits.items() if t and len(splits) > 1]
-    if leakage_after_merge:
-        raise SystemExit(f"Cross-split duplicate leakage after merge: {len(leakage_after_merge)} texts")
+    group_leakage = [group for group, splits in group_splits.items() if len(splits) > 1]
+    if leakage_after_merge or group_leakage:
+        raise SystemExit(
+            f"Cross-split leakage after merge: {len(leakage_after_merge)} duplicate texts, "
+            f"{len(group_leakage)} shared groups"
+        )
 
     combined_path = args.output / "h-orchestra-labeled-corpus.csv"
     with combined_path.open("w", encoding="utf-8-sig", newline="") as stream:
