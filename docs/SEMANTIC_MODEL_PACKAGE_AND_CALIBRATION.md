@@ -18,18 +18,18 @@
 
 ```json
 {
-  "embeddingModelId": "ru-sentence-encoder",
+  "embeddingModelId": "cointegrated/rubert-tiny2",
   "modelVersion": "1.0.0",
-  "dimensions": 384,
+  "dimensions": 312,
   "maxInputTokens": 256,
   "sha256": "<64 hex chars: SHA-256 of model.onnx>",
   "minApiLevel": 35,
-  "license": "License identifier and local license file reference",
+  "license": "MIT",
   "preparedAt": "2026-12-10T00:00:00Z"
 }
 ```
 
-ONNX input signature: `input_ids` (int64), `attention_mask` (int64), optional `token_type_ids` (int64). Output must be either `[1, hidden]` or `[1, sequence, hidden]`; the latter is mean-pooled using attention mask. Output dimension must equal `dimensions`.
+ONNX input signature: `input_ids` (int64), `attention_mask` (int64), optional `token_type_ids` (int64). For RuBERT-tiny2 the exported graph returns CLS pooling as `[1, 312]` directly. Output dimension must equal `dimensions`. The upstream tokenizer is cased (`do_lower_case=false`), so the Android tokenizer must preserve case; the runtime was corrected accordingly.
 
 Текущая реализация токенизатора — базовый WordPiece по `vocab.txt`. Модель с SentencePiece, BPE, byte-level tokenizer, special prefix/suffix conventions, position inputs, multiple outputs or nonstandard pooling is not compatible without a dedicated tokenizer/adapter. Such package must be rejected rather than silently produce invalid vectors.
 
