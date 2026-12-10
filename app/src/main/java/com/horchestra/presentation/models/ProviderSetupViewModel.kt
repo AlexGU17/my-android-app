@@ -8,6 +8,7 @@ import com.horchestra.logging.ErrorLogManager
 import com.horchestra.logging.LogEntry
 import com.horchestra.providers.ConfiguredProviderRegistry
 import com.horchestra.providers.ProviderManager
+import com.horchestra.providers.gigachat.GigaChatCertificateStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
@@ -21,7 +22,8 @@ class ProviderSetupViewModel @Inject constructor(
     private val registry: ConfiguredProviderRegistry,
     private val providerManager: ProviderManager,
     private val errorLogs: ErrorLogManager,
-    private val appVersion: String
+    private val appVersion: String,
+    private val gigaChatCertificateStore: GigaChatCertificateStore
 ) : ViewModel() {
     private val _status = MutableStateFlow("Загружаю сохранённые подключения…")
     val status: StateFlow<String> = _status.asStateFlow()
@@ -31,6 +33,8 @@ class ProviderSetupViewModel @Inject constructor(
     val saving: StateFlow<Boolean> = _saving.asStateFlow()
     private val _testing = MutableStateFlow<String?>(null)
     val testing: StateFlow<String?> = _testing.asStateFlow()
+    private val _certificateStatus = MutableStateFlow(if (gigaChatCertificateStore.isInstalled()) "Корневой сертификат GigaChat установлен." else "Корневой сертификат GigaChat не импортирован.")
+    val certificateStatus: StateFlow<String> = _certificateStatus.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -101,6 +105,21 @@ class ProviderSetupViewModel @Inject constructor(
                 _saving.value = false
             }
         }
+    }
+
+
+    fun importGigaChatCertificate(bytes: ByteArray) {
+        viewModelScope.launch {
+            runCatching { gigaChatCertificateStore.install(bytes) }
+                .onSuccess { _certificateStatus.value = "Корневой сертификат GigaChat проверен и сохранён. Новые подключения используют его." }
+                .onFailure { _certificateStatus.value = "Сертификат не принят: ${it.message ?: it::class.simpleName}" }
+        }
+    }
+
+    fun removeGigaChatCertificate() {
+        runCatching { gigaChatCertificateStore.remove() }
+            .onSuccess { _certificateStatus.value = "Дополнительный сертификат удалён. Будет использоваться системное хранилище Android." }
+            .onFailure { _certificateStatus.value = "Не удалось удалить сертификат." }
     }
 
     fun testConnection(providerId: String) { viewModelScope.launch {
