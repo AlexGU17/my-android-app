@@ -19,6 +19,8 @@ object ProviderSecrets {
     const val QWEN_API_KEY = "provider_secret.qwen.api_key"
     const val YANDEXGPT_API_KEY = "provider_secret.yandexgpt.api_key"
     const val GIGACHAT_AUTHORIZATION_KEY = "provider_secret.gigachat.authorization_key" // Base64(client_id:client_secret)
+    const val GIGACHAT_SCOPE = "provider_secret.gigachat.scope"
+    const val YANDEXGPT_FOLDER_ID = "provider_secret.yandexgpt.folder_id"
 
     /** Секрет пользователем ещё не введён — UI (экран "Управление провайдерами", §27) должен запросить ввод. */
     class SecretNotConfiguredException(val secretId: String) :
