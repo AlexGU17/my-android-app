@@ -20,7 +20,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -34,6 +37,14 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
     val providers by viewModel.providers.collectAsStateWithLifecycle()
     val saving by viewModel.saving.collectAsStateWithLifecycle()
     val testing by viewModel.testing.collectAsStateWithLifecycle()
+    val certificateStatus by viewModel.certificateStatus.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val certificatePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }
+                .onSuccess { bytes -> if (bytes != null) viewModel.importGigaChatCertificate(bytes) }
+        }
+    }
     var removeId by remember { mutableStateOf<String?>(null) }
     var selected by rememberSaveable { mutableStateOf("DeepSeek") }
 
@@ -113,7 +124,14 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
                 saveButton(saving, apiKey.isNotBlank() && models.isNotBlank()) {
                     viewModel.addGigaChat(apiKey, models, scope, endpoint); apiKey = ""
                 }
-                Text("TLS: проверка сертификатов не отключается. Если Android не доверяет сертификату API, потребуется добавить официальный корневой сертификат НУЦ Минцифры в сборку.")
+                Text("TLS: проверка сертификатов не отключается. Если системное хранилище Android не доверяет сертификату GigaChat, импортируй официальный корневой сертификат НУЦ Минцифры (.cer/.pem).")
+                Text(certificateStatus, style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { certificatePicker.launch(arrayOf("application/x-x509-ca-cert", "application/pkix-cert", "application/octet-stream", "application/x-pem-file", "*/*")) }) {
+                        Text("Импортировать CA-сертификат")
+                    }
+                    OutlinedButton(onClick = { viewModel.removeGigaChatCertificate() }) { Text("Удалить CA") }
+                }
             }
             "YandexGPT" -> {
                 Text("Yandex Cloud Foundation Models API. Нужны API Key сервисного аккаунта и Folder ID каталога.")
