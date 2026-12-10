@@ -71,6 +71,8 @@ def main() -> None:
         raise SystemExit("This Android package requires a WordPiece vocab.txt.")
     if tokenizer.pad_token_id is None or tokenizer.cls_token_id is None or tokenizer.sep_token_id is None:
         raise SystemExit("Tokenizer is missing required BERT special tokens.")
+    if getattr(tokenizer, "do_lower_case", None) is not False:
+        raise SystemExit("Android runtime is configured for cased WordPiece; tokenizer do_lower_case must be false.")
 
     for name in ("vocab.txt", "tokenizer_config.json", "special_tokens_map.json", "config.json"):
         candidate = source / name
