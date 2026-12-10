@@ -94,7 +94,7 @@ class OnnxEmbeddingRuntime(
     private fun tokenize(text: String): LongArray {
         val pieces = mutableListOf<Int>()
         pieces += vocabulary.getValue("[CLS]")
-        val basicTokens = Regex("[\\\\p{L}\\\\p{N}]+|[^\\\\s\\\\p{L}\\\\p{N}]").findAll(text.lowercase()).map { it.value }
+        val basicTokens = Regex("[\\\\p{L}\\\\p{N}]+|[^\\\\s\\\\p{L}\\\\p{N}]").findAll(text).map { it.value }
         for (token in basicTokens) {
             if (pieces.size >= minOf(maxSequenceLength, manifest.maxInputTokens) - 1) break
             val ids = wordPiece(token)
