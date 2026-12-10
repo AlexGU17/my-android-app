@@ -9,6 +9,11 @@ import com.horchestra.providers.*
 import com.horchestra.security.ProviderSecrets
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import okhttp3.OkHttpClient
 import java.io.IOException
 import java.util.UUID
@@ -39,8 +44,90 @@ abstract class BaseHttpLLMProvider(
     /** Строит платформо-специфичный HTTP-запрос (эндпоинт, заголовки, тело) под конкретный API. */
     protected abstract suspend fun buildHttpRequest(
         request: LLMRequest,
-        accessToken: String?
+        accessToken: String?,
+        streaming: Boolean = false
     ): okhttp3.Request
+
+    protected open fun extractStreamDelta(data: String): String? {
+        if (data == "[DONE]") return null
+        return runCatching {
+            val root = kotlinx.serialization.json.Json.parseToJsonElement(data).jsonObject
+            root["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+                ?.get("delta")?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull
+        }.getOrNull()
+    }
+
+    override suspend fun sendRequestStreaming(request: LLMRequest, onDelta: suspend (String) -> Unit): LLMResponse {
+        val validated = try { ParameterValidator.validate(request, config.supportedParameterRanges) }
+        catch (e: ParameterValidationException) {
+            log(ErrorCode.INVALID_REQUEST, LogLevel.WARNING, request.requestId, e.message)
+            return LLMResponse(request.requestId, providerId, request.modelId, ResponseStatus.ERROR, errorCode = ErrorCode.INVALID_REQUEST)
+        }
+        var call: okhttp3.Call? = null
+        val cancellationHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+            if (cause is CancellationException) call?.cancel()
+        }
+        try {
+            val token = authenticationManager?.takeIf { it.supports(providerId) }?.getCachedAccessToken(providerId)
+            val httpRequest = buildHttpRequest(validated, token, streaming = true)
+            call = httpClient.newCall(httpRequest)
+            val activeCall = call!!
+            val started = System.nanoTime()
+            val text = withTimeout(validated.timeoutMs) {
+                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    runInterruptible {
+                        activeCall.execute().use { response ->
+                            if (!response.isSuccessful) throw StreamingHttpException(response.code, response.body?.string().orEmpty())
+                            val source = response.body?.source() ?: throw IOException("Empty stream body")
+                            val output = StringBuilder()
+                            var data = StringBuilder()
+                            while (!source.exhausted()) {
+                                val line = source.readUtf8Line() ?: break
+                                if (line.isEmpty()) {
+                                    val event = data.toString().trim()
+                                    if (event == "[DONE]") break
+                                    if (event.isNotEmpty()) {
+                                        val delta = extractStreamDelta(event)
+                                        if (!delta.isNullOrEmpty()) { output.append(delta); onDelta(delta) }
+                                    }
+                                    data = StringBuilder()
+                                } else if (line.startsWith("data:")) {
+                                    if (data.isNotEmpty()) data.append('\n')
+                                    data.append(line.removePrefix("data:").trimStart())
+                                }
+                            }
+                            val tail = data.toString().trim()
+                            if (tail.isNotEmpty() && tail != "[DONE]") {
+                                val delta = extractStreamDelta(tail)
+                                if (!delta.isNullOrEmpty()) { output.append(delta); onDelta(delta) }
+                            }
+                            output.toString()
+                        }
+                    }
+                }
+            }
+            return LLMResponse(validated.requestId, providerId, validated.modelId, ResponseStatus.SUCCESS,
+                rawText = text, latencyMs = (System.nanoTime() - started) / 1_000_000)
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            call?.cancel()
+            log(ErrorCode.TIMEOUT, LogLevel.WARNING, validated.requestId, "Streaming timeout")
+            return LLMResponse(validated.requestId, providerId, validated.modelId, ResponseStatus.TIMEOUT, errorCode = ErrorCode.TIMEOUT)
+        } catch (e: CancellationException) {
+            call?.cancel()
+            throw e
+        } catch (e: StreamingHttpException) {
+            val code = when (e.statusCode) { 401, 403 -> ErrorCode.AUTH_ERROR; 429 -> ErrorCode.RATE_LIMITED; else -> ErrorCode.PROVIDER_UNAVAILABLE }
+            log(code, LogLevel.ERROR, validated.requestId, "HTTP ${e.statusCode}")
+            return LLMResponse(validated.requestId, providerId, validated.modelId,
+                if (e.statusCode == 429) ResponseStatus.RATE_LIMITED else ResponseStatus.ERROR, errorCode = code)
+        } catch (e: Exception) {
+            call?.cancel()
+            log(ErrorCode.NETWORK_ERROR, LogLevel.ERROR, validated.requestId, e.message)
+            return LLMResponse(validated.requestId, providerId, validated.modelId, ResponseStatus.ERROR, errorCode = ErrorCode.NETWORK_ERROR)
+        } finally { cancellationHandle?.dispose() }
+    }
+
+    private class StreamingHttpException(val statusCode: Int, message: String) : IOException(message)
 
     /** Парсит тело ответа в normalized text + token usage, специфично для формата провайдера. */
     protected abstract fun parseResponseBody(rawBody: String): ParsedBody
