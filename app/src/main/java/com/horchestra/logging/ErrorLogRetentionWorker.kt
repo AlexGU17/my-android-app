@@ -1,13 +1,13 @@
 package com.horchestra.logging
 
 import android.content.Context
+import androidx.room.Room
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import androidx.room.Room
 import com.horchestra.data.AppDatabase
 import com.horchestra.domain.LogLevel
 
-/** Daily maintenance. Defaults: 30 days and 10 MiB; user settings are stored in app preferences. */
+/** Daily maintenance; defaults are 30 days and 10 MiB. */
 class ErrorLogRetentionWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
         val prefs = applicationContext.getSharedPreferences("diagnostics", Context.MODE_PRIVATE)
@@ -18,14 +18,12 @@ class ErrorLogRetentionWorker(context: Context, params: WorkerParameters) : Coro
             val dao = db.errorLogDao()
             dao.deleteOlderThan(System.currentTimeMillis() - days * 86_400_000L)
             var size = dao.estimatedTotalBytes()
-            if (size > maxBytes) {
-                val lowPriority = listOf(LogLevel.DEBUG.name, LogLevel.INFO.name, LogLevel.WARNING.name)
-                while (size > maxBytes) {
-                    val ids = dao.getOldestIdsByLevels(lowPriority, 100)
-                    if (ids.isEmpty()) break
-                    dao.deleteByIds(ids)
-                    size = dao.estimatedTotalBytes()
-                }
+            val priority = listOf(LogLevel.DEBUG, LogLevel.INFO, LogLevel.WARNING, LogLevel.ERROR, LogLevel.CRITICAL).map { it.name }
+            var index = 0
+            while (size > maxBytes && index < priority.size) {
+                val ids = dao.getOldestIdsByLevels(listOf(priority[index]), 100)
+                if (ids.isEmpty()) index++ else dao.deleteByIds(ids)
+                size = dao.estimatedTotalBytes()
             }
         } finally { db.close() }
         Result.success()
