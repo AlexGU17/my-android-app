@@ -72,4 +72,28 @@ object VectorSimilarity {
         return if (best != null) SimilarityResult(best, SimilarityStatus.OK)
         else SimilarityResult(null, SimilarityStatus.AMBIGUOUS)
     }
+
+    /**
+     * Усредняет эмбеддинги фрагментов покомпонентно и L2-нормализует результат.
+     * Возвращает null для пустого списка, несовпадающих размерностей,
+     * нечисловых значений или нулевой итоговой нормы.
+     */
+    fun meanNormalizeChunks(chunks: List<FloatArray>): FloatArray? {
+        if (chunks.isEmpty()) return null
+        val dimensions = chunks.first().size
+        if (dimensions == 0 || chunks.any { it.size != dimensions }) return null
+
+        val mean = DoubleArray(dimensions)
+        for (vector in chunks) {
+            for (i in vector.indices) {
+                val value = vector[i]
+                if (!value.isFinite()) return null
+                mean[i] += value.toDouble()
+            }
+        }
+        val count = chunks.size.toDouble()
+        val averaged = FloatArray(dimensions) { i -> (mean[i] / count).toFloat() }
+        return l2Normalize(averaged)
+    }
+
 }
