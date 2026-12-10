@@ -24,6 +24,29 @@ class CalibrationTrainingTest {
         assertTrue(result.independentTest.expectedCalibrationError.isFinite())
     }
 
+    @Test fun `calibration parameters depend on VALIDATION and not TRAIN labels`() {
+        val validationAndTest = listOf(
+            CalibrationObservation("va1", "v1", 0.75, true, DatasetSplit.VALIDATION),
+            CalibrationObservation("va2", "v2", -0.45, false, DatasetSplit.VALIDATION),
+            CalibrationObservation("te1", "t1", 0.65, true, DatasetSplit.TEST),
+            CalibrationObservation("te2", "t2", -0.55, false, DatasetSplit.TEST)
+        )
+        val trainA = listOf(
+            CalibrationObservation("a1", "a1", 0.9, true, DatasetSplit.TRAIN),
+            CalibrationObservation("a2", "a2", -0.8, false, DatasetSplit.TRAIN)
+        )
+        val trainB = listOf(
+            CalibrationObservation("b1", "b1", -0.95, false, DatasetSplit.TRAIN),
+            CalibrationObservation("b2", "b2", 0.95, true, DatasetSplit.TRAIN)
+        )
+        val first = PlattCalibrationTrainer.train(trainA + validationAndTest, "cal-1", "embed", "1", "proto-1")
+        val second = PlattCalibrationTrainer.train(trainB + validationAndTest, "cal-1", "embed", "1", "proto-1")
+        val firstPlatt = first.function as PlattCalibrationFunction
+        val secondPlatt = second.function as PlattCalibrationFunction
+        assertEquals(firstPlatt.slope, secondPlatt.slope, 1e-12)
+        assertEquals(firstPlatt.intercept, secondPlatt.intercept, 1e-12)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `group leakage across splits is rejected`() {
         PlattCalibrationTrainer.train(listOf(
