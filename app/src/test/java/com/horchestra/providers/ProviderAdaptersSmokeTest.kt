@@ -1,0 +1,119 @@
+package com.horchestra.providers
+
+import com.horchestra.domain.LogLevel
+import com.horchestra.logging.DefaultExceptionSanitizer
+import com.horchestra.logging.ErrorLogManager
+import com.horchestra.logging.ExportFormat
+import com.horchestra.logging.ExportResult
+import com.horchestra.logging.LogEntry
+import com.horchestra.providers.deepseek.DeepSeekProvider
+import com.horchestra.providers.gigachat.GigaChatAuthenticationManager
+import com.horchestra.providers.gigachat.GigaChatHttpClientFactory
+import com.horchestra.providers.gigachat.GigaChatProvider
+import com.horchestra.providers.qwen.QwenProvider
+import com.horchestra.providers.yandexgpt.YandexGptProvider
+import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProviderAdaptersSmokeTest {
+    private val logs = TestErrorLogManager()
+    private val sanitizer = DefaultExceptionSanitizer()
+
+    @Test fun deepSeekSendsAuthenticatedChatCompletion() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(jsonResponse(OPENAI_RESPONSE))
+            val provider = DeepSeekProvider(config("deepseek", server.url("/").toString().trimEnd('/'), "deepseek-flash"),
+                OkHttpClient(), logs, sanitizer, "test") { "deepseek-test-key" }
+            assertTrue(provider.testConnection().success)
+            val request = server.takeRequest()
+            assertEquals("/chat/completions", request.path)
+            assertEquals("Bearer deepseek-test-key", request.getHeader("Authorization"))
+        }
+    }
+
+    @Test fun qwenUsesDashScopeCompatibleEndpoint() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(jsonResponse(OPENAI_RESPONSE))
+            val provider = QwenProvider(config("qwen", server.url("/").toString().trimEnd('/'), "qwen-plus"),
+                OkHttpClient(), logs, sanitizer, "test") { "dashscope-test-key" }
+            assertTrue(provider.testConnection().success)
+            val request = server.takeRequest()
+            assertEquals("/compatible-mode/v1/chat/completions", request.path)
+            assertEquals("Bearer dashscope-test-key", request.getHeader("Authorization"))
+        }
+    }
+
+    @Test fun yandexGptUsesFolderScopedFoundationModelsApi() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(jsonResponse(YANDEX_RESPONSE))
+            val provider = YandexGptProvider(
+                config("yandexgpt", server.url("/").toString().trimEnd('/'), "yandexgpt/latest",
+                    YandexGptProvider.defaultParameterRanges()),
+                OkHttpClient(), logs, sanitizer, "test", "folder-test"
+            ) { "yandex-test-key" }
+            assertTrue(provider.testConnection().success)
+            val request = server.takeRequest()
+            assertEquals("/foundationModels/v1/completion", request.path)
+            assertEquals("Api-Key yandex-test-key", request.getHeader("Authorization"))
+            assertEquals("folder-test", request.getHeader("x-folder-id"))
+        }
+    }
+
+    @Test fun gigaChatPerformsOAuthThenChatCompletion() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(jsonResponse("""{"access_token":"mock-access-token","expires_at":4102444800}"""))
+            server.enqueue(jsonResponse(OPENAI_RESPONSE))
+            val client = GigaChatHttpClientFactory.create(null)
+            val auth = GigaChatAuthenticationManager(client, server.url("/api/v2/oauth").toString(),
+                "GIGACHAT_API_PERS") { "base64-authorization-key" }
+            val provider = GigaChatProvider(
+                config("gigachat", server.url("/").toString().trimEnd('/'), "GigaChat",
+                    GigaChatProvider.defaultParameterRanges()),
+                client, auth, logs, sanitizer, "test"
+            )
+            assertTrue(provider.testConnection().success)
+            val oauth = server.takeRequest()
+            assertEquals("/api/v2/oauth", oauth.path)
+            assertEquals("Basic base64-authorization-key", oauth.getHeader("Authorization"))
+            val chat = server.takeRequest()
+            assertEquals("/api/v1/chat/completions", chat.path)
+            assertEquals("Bearer mock-access-token", chat.getHeader("Authorization"))
+        }
+    }
+
+    private fun config(
+        id: String,
+        endpoint: String,
+        model: String,
+        ranges: SupportedParameterRanges = SupportedParameterRanges(
+            temperatureRange = 0.0..2.0, topPRange = 0.0..1.0,
+            maxOutputTokensRange = 1..8192, supportsStopSequences = true
+        )
+    ) = ProviderConfig(id, id, endpoint, AuthType.API_KEY, listOf(model), ConnectionState.UNKNOWN, ranges)
+
+    private fun jsonResponse(body: String) = MockResponse()
+        .setResponseCode(200)
+        .setHeader("Content-Type", "application/json")
+        .setBody(body)
+
+    private class TestErrorLogManager : ErrorLogManager {
+        override fun log(entry: LogEntry) = Unit
+        override suspend fun query(from: Long, to: Long, levels: Set<LogLevel>, component: String?, providerId: String?) = emptyList<LogEntry>()
+        override suspend fun components() = emptyList<String>()
+        override suspend fun providers() = emptyList<String>()
+        override suspend fun clear() = 0
+        override suspend fun export(from: Long, to: Long, levels: Set<LogLevel>, format: ExportFormat,
+                                    includeDebugAndTechnicalContext: Boolean, component: String?, providerId: String?) =
+            ExportResult("empty", "1", "test", "1970-01-01T00:00:00Z", ByteArray(0))
+    }
+
+    companion object {
+        private const val OPENAI_RESPONSE = """{"choices":[{"message":{"content":"OK"}}],"usage":{"prompt_tokens":4,"completion_tokens":1}}"""
+        private const val YANDEX_RESPONSE = """{"result":{"alternatives":[{"message":{"text":"OK"}}],"usage":{"inputTextTokens":"4","completionTokens":"1"}}}"""
+    }
+}
