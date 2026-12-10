@@ -39,32 +39,57 @@ class ConfiguredProviderRegistry @Inject constructor(
 
         val secretId = ProviderSecrets.openAiCompatibleSecretId(providerId)
         securityManager.storeSecret(secretId, apiKey.trim())
-        val config = defaultConfig(providerId, displayName, normalizedEndpoint, listOf(modelId.trim()))
-        providerDao.upsert(ProviderEntity(providerId, config.displayName, normalizedEndpoint, config.authType.name, config.connectionState.name))
-        modelDao.deleteForProvider(providerId)
-        modelDao.upsertAll(listOf(ModelEntity(providerId + ":" + modelId.trim(), providerId, modelId.trim(), modelId.trim())))
-        register(config, secretId)
+        try {
+            val config = defaultConfig(providerId, displayName, normalizedEndpoint, listOf(modelId.trim()))
+            providerDao.upsert(ProviderEntity(providerId, config.displayName, normalizedEndpoint, config.authType.name, config.connectionState.name))
+            modelDao.deleteForProvider(providerId)
+            modelDao.upsertAll(listOf(ModelEntity(providerId + ":" + modelId.trim(), providerId, modelId.trim(), modelId.trim())))
+            register(config, secretId)
+        } catch (error: Exception) {
+            providerManager.unregister(providerId)
+            runCatching { modelDao.deleteForProvider(providerId) }
+            runCatching { providerDao.delete(providerId) }
+            runCatching { securityManager.deleteSecret(secretId) }
+            throw error
+        }
     }
 
-    suspend fun restoreSavedProviders() {
+    suspend fun restoreSavedProviders(): ProviderRestoreResult {
+        var restored = 0
+        var missingCredentials = 0
+        var invalidEntries = 0
         providerDao.getAllForRegistry().forEach { entity ->
-            val models = modelDao.getForProvider(entity.providerId).map { it.modelId }
-            if (models.isEmpty()) return@forEach
-            val secretId = ProviderSecrets.openAiCompatibleSecretId(entity.providerId)
-            if (!securityManager.hasSecret(secretId)) return@forEach
-            val config = defaultConfig(entity.providerId, entity.displayName, entity.endpoint, models)
-            register(config, secretId)
+            try {
+                val models = modelDao.getForProvider(entity.providerId).map { it.modelId }
+                if (models.isEmpty()) {
+                    invalidEntries++
+                    return@forEach
+                }
+                val secretId = ProviderSecrets.openAiCompatibleSecretId(entity.providerId)
+                // hasSecret only checks ciphertext presence; getSecret also verifies that
+                // the Keystore key is still available and the value can be decrypted.
+                if (securityManager.getSecret(secretId).isNullOrBlank()) {
+                    missingCredentials++
+                    return@forEach
+                }
+                val config = defaultConfig(entity.providerId, entity.displayName, entity.endpoint, models)
+                register(config, secretId)
+                restored++
+            } catch (_: Exception) {
+                invalidEntries++
+            }
         }
+        return ProviderRestoreResult(restored, missingCredentials, invalidEntries)
     }
 
     suspend fun testConnection(providerId: String): ConnectionResult? = providerManager.testConnection(providerId)
 
     /** Removes runtime registration, persisted metadata and the encrypted credential. */
     suspend fun removeProvider(providerId: String) {
-        providerManager.unregister(providerId)
         modelDao.deleteForProvider(providerId)
         providerDao.delete(providerId)
         securityManager.deleteSecret(ProviderSecrets.openAiCompatibleSecretId(providerId))
+        providerManager.unregister(providerId)
     }
 
     private fun defaultConfig(providerId: String, displayName: String, endpoint: String, models: List<String>) = ProviderConfig(
