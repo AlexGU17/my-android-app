@@ -15,7 +15,7 @@ import java.security.MessageDigest
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = LocalModelLoaderTestApplication::class)
-class LocalModelLoaderTest : BoundedTest {
+class LocalModelLoaderTest : BoundedTest() {
     private fun packageDir(includeVocab: Boolean = true, validHash: Boolean = true): File {
         val context = ApplicationProvider.getApplicationContext<android.app.Application>()
         val dir = File(context.cacheDir, "embedding-package-${System.nanoTime()}").apply { mkdirs() }
