@@ -1,0 +1,52 @@
+name: Prepare MASSIVE Russian corpus
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - integration/h-orchestra-unified-2026-12-10
+    paths:
+      - 'tools/semantic-assets/build_massive_corpus.py'
+      - 'tools/semantic-assets/massive-category-map.json'
+      - 'tools/semantic-assets/h-orchestra-curated.csv'
+      - '.github/workflows/prepare-massive-corpus.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: massive-corpus-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: tools/semantic-assets/requirements-corpus.txt
+
+      - name: Install corpus dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -r tools/semantic-assets/requirements-corpus.txt
+
+      - name: Download MASSIVE Russian and build reviewed corpus
+        run: |
+          python tools/semantic-assets/build_massive_corpus.py \
+            --mapping tools/semantic-assets/massive-category-map.json \
+            --curated tools/semantic-assets/h-orchestra-curated.csv \
+            --output build/semantic-corpus
+
+      - name: Upload corpus report and generated CSV files
+        uses: actions/upload-artifact@v4
+        with:
+          name: massive-russian-corpus-review
+          path: build/semantic-corpus/
+          if-no-files-found: error
+          retention-days: 30
