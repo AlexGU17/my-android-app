@@ -43,43 +43,43 @@ class ConfiguredProviderRegistry @Inject constructor(
 ) {
     suspend fun addOpenAiCompatible(providerId: String, displayName: String, endpoint: String, modelId: String, apiKey: String) {
         validateCommon(providerId, endpoint, modelId, apiKey)
-        saveAndRegister(providerId, displayName, endpoint.trim().trimEnd('/'), modelId.trim(),
+        saveAndRegister(providerId, displayName, endpoint.trim().trimEnd('/'), listOf(modelId.trim()),
             ProviderSecrets.openAiCompatibleSecretId(providerId), apiKey, ManagedProviderType.OPENAI_COMPATIBLE, null)
     }
 
-    suspend fun addDeepSeek(apiKey: String, modelId: String = "deepseek-flash") {
-        addApiKeyProvider("deepseek", "DeepSeek", "https://api.deepseek.com", modelId, apiKey,
+    suspend fun addDeepSeek(apiKey: String, modelIds: List<String>, endpoint: String = "https://api.deepseek.com") {
+        addApiKeyProvider("deepseek", "DeepSeek", endpoint, modelIds, apiKey,
             ProviderSecrets.DEEPSEEK_API_KEY, ManagedProviderType.DEEPSEEK)
     }
 
-    suspend fun addQwen(apiKey: String, modelId: String, endpoint: String = "https://dashscope.aliyuncs.com") {
-        addApiKeyProvider("qwen", "Qwen / Alibaba Model Studio", endpoint, modelId, apiKey,
+    suspend fun addQwen(apiKey: String, modelIds: List<String>, endpoint: String = "https://dashscope.aliyuncs.com") {
+        addApiKeyProvider("qwen", "Qwen / Alibaba Model Studio", endpoint, modelIds, apiKey,
             ProviderSecrets.QWEN_API_KEY, ManagedProviderType.QWEN)
     }
 
-    suspend fun addGigaChat(authorizationKey: String, modelId: String, scope: String = "GIGACHAT_API_PERS") {
+    suspend fun addGigaChat(authorizationKey: String, modelIds: List<String>, scope: String = "GIGACHAT_API_PERS", endpoint: String = "https://api.giga.chat") {
         require(scope in setOf("GIGACHAT_API_PERS", "GIGACHAT_API_B2B", "GIGACHAT_API_CORP")) { "Недопустимый scope GigaChat." }
-        require(modelId.isNotBlank()) { "Укажи идентификатор модели GigaChat." }
-        require(authorizationKey.isNotBlank()) { "Укажи Authorization key GigaChat." }
+        validateCommon("gigachat", endpoint, modelIds.firstOrNull().orEmpty(), authorizationKey)
         val metadata = buildJsonObject { put("type", ManagedProviderType.GIGACHAT.name); put("scope", scope) }.toString()
-        saveAndRegister("gigachat", "GigaChat", "https://api.giga.chat", modelId.trim(),
+        saveAndRegister("gigachat", "GigaChat", endpoint.trim().trimEnd('/'), modelIds, 
             ProviderSecrets.GIGACHAT_AUTHORIZATION_KEY, authorizationKey.trim(), ManagedProviderType.GIGACHAT, metadata)
     }
 
-    suspend fun addYandexGpt(apiKey: String, folderId: String, modelId: String = "yandexgpt/latest") {
+    suspend fun addYandexGpt(apiKey: String, folderId: String, modelIds: List<String>, endpoint: String = "https://ai.api.cloud.yandex.net") {
         require(folderId.matches(Regex("[a-z0-9]{5,64}"))) { "Проверь ID каталога Yandex Cloud." }
-        require(modelId.isNotBlank()) { "Укажи модель YandexGPT." }
+        validateCommon("yandexgpt", endpoint, modelIds.firstOrNull().orEmpty(), apiKey)
         val metadata = buildJsonObject { put("type", ManagedProviderType.YANDEXGPT.name); put("folderId", folderId) }.toString()
-        saveAndRegister("yandexgpt", "YandexGPT", "https://ai.api.cloud.yandex.net", modelId.trim(),
-            ProviderSecrets.YANDEXGPT_API_KEY, apiKey, ManagedProviderType.YANDEXGPT, metadata, folderId)
+        saveAndRegister("yandexgpt", "YandexGPT", endpoint.trim().trimEnd('/'), modelIds,
+            ProviderSecrets.YANDEXGPT_API_KEY, apiKey.trim(), ManagedProviderType.YANDEXGPT, metadata, folderId)
     }
 
     private suspend fun addApiKeyProvider(
-        id: String, name: String, endpoint: String, model: String, key: String, secretId: String, type: ManagedProviderType
+        id: String, name: String, endpoint: String, models: List<String>, key: String, secretId: String, type: ManagedProviderType
     ) {
-        validateCommon(id, endpoint, model, key)
+        require(models.isNotEmpty()) { "Укажи хотя бы одну модель." }
+        validateCommon(id, endpoint, models.first(), key)
         val metadata = buildJsonObject { put("type", type.name) }.toString()
-        saveAndRegister(id, name, endpoint.trim().trimEnd('/'), model.trim(), secretId, key.trim(), type, metadata)
+        saveAndRegister(id, name, endpoint.trim().trimEnd('/'), models.map { it.trim() }.distinct(), secretId, key.trim(), type, metadata)
     }
 
     private fun validateCommon(id: String, endpoint: String, model: String, key: String) {
@@ -94,15 +94,16 @@ class ConfiguredProviderRegistry @Inject constructor(
     }
 
     private suspend fun saveAndRegister(
-        id: String, name: String, endpoint: String, model: String, secretId: String, secret: String,
+        id: String, name: String, endpoint: String, models: List<String>, secretId: String, secret: String,
         type: ManagedProviderType, metadata: String?, folderId: String? = null
     ) {
+        require(models.isNotEmpty() && models.all { it.isNotBlank() }) { "Укажи корректные ID моделей." }
         securityManager.storeSecret(secretId, secret)
         try {
-            val config = config(id, name, endpoint, listOf(model), type)
+            val config = config(id, name, endpoint, models, type)
             providerDao.upsert(ProviderEntity(id, name, endpoint, config.authType.name, config.connectionState.name, metadata))
             modelDao.deleteForProvider(id)
-            modelDao.upsertAll(listOf(ModelEntity("$id:$model", id, model, model)))
+            modelDao.upsertAll(models.distinct().map { ModelEntity("$id:$it", id, it, it) })
             register(config, secretId, type, metadata, folderId)
         } catch (error: Exception) {
             providerManager.unregister(id)
@@ -178,11 +179,12 @@ class ConfiguredProviderRegistry @Inject constructor(
             ManagedProviderType.GIGACHAT -> {
                 val scope = metadata?.let { Json.parseToJsonElement(it).jsonObject["scope"]?.jsonPrimitive?.content }
                     ?: "GIGACHAT_API_PERS"
+                val gigaClient = GigaChatHttpClientFactory.create(null)
                 val auth = GigaChatAuthenticationManager(
-                    GigaChatHttpClientFactory.create(null),
+                    gigaClient,
                     "https://ngw.devices.sberbank.ru:9443/api/v2/oauth", scope, secret
                 )
-                GigaChatProvider(config, GigaChatHttpClientFactory.create(null), auth, errorLogManager, exceptionSanitizer, appVersion)
+                GigaChatProvider(config, gigaClient, auth, errorLogManager, exceptionSanitizer, appVersion)
             }
             ManagedProviderType.YANDEXGPT -> YandexGptProvider(
                 config, httpClient, errorLogManager, exceptionSanitizer, appVersion,
