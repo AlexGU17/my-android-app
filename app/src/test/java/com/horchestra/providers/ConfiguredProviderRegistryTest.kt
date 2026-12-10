@@ -122,6 +122,37 @@ class ConfiguredProviderRegistryTest {
         assertTrue(!security.hasSecret(ProviderSecrets.YANDEXGPT_FOLDER_ID))
     }
 
+    @Test fun allFourBuiltInProvidersRegisterAndRestoreTheirModelsAndSettings() = runBlocking {
+        val registry = registry()
+        registry.addDeepSeek("deepseekTestKey", listOf("deepseek-flash", "deepseek-v4-pro"))
+        registry.addQwen("qwenTestKey", listOf("qwen-plus"), "https://workspace.ap-southeast-1.maas.aliyuncs.com")
+        registry.addGigaChat("base64AuthorizationKey", listOf("GigaChat-2-Max"), "GIGACHAT_API_PERS")
+        registry.addYandexGpt("yandexTestKey", "b1folderid12345", listOf("yandexgpt/latest"))
+
+        assertTrue(manager.get("deepseek") is com.horchestra.providers.deepseek.DeepSeekProvider)
+        assertTrue(manager.get("qwen") is com.horchestra.providers.qwen.QwenProvider)
+        assertTrue(manager.get("gigachat") is com.horchestra.providers.gigachat.GigaChatProvider)
+        assertTrue(manager.get("yandexgpt") is com.horchestra.providers.yandexgpt.YandexGptProvider)
+        assertEquals(listOf("deepseek-flash", "deepseek-v4-pro"), manager.getConfig("deepseek")?.supportedModelIds)
+        assertEquals("https://ai.api.cloud.yandex.net", db.providerDao().getById("yandexgpt")?.endpoint)
+        assertTrue(db.providerDao().getById("yandexgpt")?.metadataJson?.contains("b1folderid12345") == true)
+
+        db.close()
+        db = openDatabase()
+        manager = InMemoryProviderManager()
+        val restored = registry().restoreSavedProviders()
+        assertEquals(4, restored.restored)
+        assertTrue(manager.get("deepseek") is com.horchestra.providers.deepseek.DeepSeekProvider)
+        assertTrue(manager.get("qwen") is com.horchestra.providers.qwen.QwenProvider)
+        assertTrue(manager.get("gigachat") is com.horchestra.providers.gigachat.GigaChatProvider)
+        assertTrue(manager.get("yandexgpt") is com.horchestra.providers.yandexgpt.YandexGptProvider)
+        assertEquals(listOf("yandexgpt/latest"), manager.getConfig("yandexgpt")?.supportedModelIds)
+
+        registry().removeProvider("gigachat")
+        assertNull(manager.get("gigachat"))
+        assertTrue(!security.hasSecret(ProviderSecrets.GIGACHAT_AUTHORIZATION_KEY))
+    }
+
     @Test fun invalidExternalHttpEndpointIsRejectedBeforePersisting() = runBlocking {
         val error = runCatching {
             registry().addOpenAiCompatible("bad-provider", "Bad", "http://example.test", "model", "key")
