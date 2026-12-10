@@ -7,12 +7,17 @@ import com.horchestra.data.ConversationEntity
 import com.horchestra.data.ConversationMessageEntity
 import com.horchestra.data.repository.ConversationRepository
 import com.horchestra.domain.EmbeddingMode
+import com.horchestra.domain.ErrorCode
+import com.horchestra.domain.LogLevel
 import com.horchestra.domain.RouteProfile
 import com.horchestra.embedding.api.EmbeddingConfig
+import com.horchestra.logging.ErrorLogManager
+import com.horchestra.logging.LogEntry
 import com.horchestra.providers.ConfiguredProviderRegistry
 import com.horchestra.providers.ModelInfo
 import com.horchestra.providers.ProviderManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,7 +31,9 @@ class ChatWorkspaceViewModel @Inject constructor(
     private val conversations: ConversationRepository,
     private val orchestrator: Orchestrator,
     private val providerRegistry: ConfiguredProviderRegistry,
-    private val providerManager: ProviderManager
+    private val providerManager: ProviderManager,
+    private val errorLogs: ErrorLogManager,
+    private val appVersion: String
 ) : ViewModel() {
     private val _conversationList = MutableStateFlow<List<ConversationEntity>>(emptyList())
     val conversationList: StateFlow<List<ConversationEntity>> = _conversationList.asStateFlow()
@@ -43,6 +50,7 @@ class ChatWorkspaceViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             runCatching { providerRegistry.restoreSavedProviders() }
+                .onFailure { logFailure("ProviderRegistry", ErrorCode.STORAGE_ERROR, it) }
             conversations.observeActive().collect { list ->
                 _conversationList.value = list
                 if (_selectedId.value == null && list.isNotEmpty()) selectConversation(list.first().id)
@@ -52,9 +60,9 @@ class ChatWorkspaceViewModel @Inject constructor(
 
     fun createConversation() {
         viewModelScope.launch {
-            val created = conversations.createConversation("Новый диалог")
-            selectConversation(created.id)
-            _status.value = "Диалог создан."
+            runCatching { conversations.createConversation("Новый диалог") }
+                .onSuccess { selectConversation(it.id); _status.value = "Диалог создан." }
+                .onFailure { logFailure("ConversationRepository", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось создать диалог." }
         }
     }
 
@@ -82,20 +90,12 @@ class ChatWorkspaceViewModel @Inject constructor(
                     _status.value = "Нет подключённых LLM-провайдеров. Открой раздел «Модели», добавь API-адрес, модель и ключ, затем повтори отправку."
                     return@launch
                 }
-
                 _status.value = "Запрос отправлен через Orchestrator…"
                 val result = orchestrator.processQuery(
-                    conversationId = id,
-                    query = clean,
-                    embeddingConfig = EmbeddingConfig(
-                        enabled = false,
-                        mode = EmbeddingMode.DISABLED,
-                        localModelId = null,
-                        remoteProviderId = null,
-                        remoteModelId = null
-                    ),
-                    profile = RouteProfile.ECONOMY,
-                    availableModels = models
+                    conversationId = id, query = clean,
+                    embeddingConfig = EmbeddingConfig(enabled = false, mode = EmbeddingMode.DISABLED,
+                        localModelId = null, remoteProviderId = null, remoteModelId = null),
+                    profile = RouteProfile.ECONOMY, availableModels = models
                 )
                 val answer = result.report.finalResponse
                     ?: result.responses.firstOrNull { it.status.name == "SUCCESS" }?.rawText
@@ -109,10 +109,19 @@ class ChatWorkspaceViewModel @Inject constructor(
                     _status.value = "Модель не вернула ответ. " + failures
                 }
             } catch (e: Exception) {
+                logFailure("ChatWorkspace", ErrorCode.UNKNOWN_ERROR, e)
                 _status.value = "Ошибка отправки: " + (e.message ?: e::class.simpleName.orEmpty())
-            } finally {
-                _sending.value = false
-            }
+            } finally { _sending.value = false }
         }
+    }
+
+    private fun logFailure(component: String, code: ErrorCode, error: Throwable) {
+        errorLogs.log(LogEntry(
+            id = UUID.randomUUID().toString(), timestamp = System.currentTimeMillis(),
+            level = LogLevel.ERROR, errorCode = code, component = component,
+            message = code.name, exceptionClass = error::class.qualifiedName,
+            sanitizedExceptionMessage = error.message, appVersion = appVersion,
+            relatedToUserOperation = true
+        ))
     }
 }
