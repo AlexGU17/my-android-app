@@ -2,6 +2,7 @@ package com.horchestra.presentation.models
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,20 +10,23 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+private val providerChoices = listOf("DeepSeek", "Qwen", "GigaChat", "YandexGPT", "OpenAI-compatible")
 
 @Composable
 fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
@@ -31,36 +35,108 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
     val saving by viewModel.saving.collectAsStateWithLifecycle()
     val testing by viewModel.testing.collectAsStateWithLifecycle()
     var removeId by remember { mutableStateOf<String?>(null) }
-    var name by remember { mutableStateOf("OpenAI-compatible") }
-    var endpoint by remember { mutableStateOf("https://api.openai.com") }
-    var model by remember { mutableStateOf("gpt-4o-mini") }
-    var apiKey by remember { mutableStateOf("") }
+    var selected by rememberSaveable { mutableStateOf("DeepSeek") }
+
+    var endpoint by rememberSaveable { mutableStateOf("https://api.deepseek.com") }
+    var models by rememberSaveable { mutableStateOf("deepseek-flash") }
+    var apiKey by rememberSaveable { mutableStateOf("") }
+    var folderId by rememberSaveable { mutableStateOf("") }
+    var scope by rememberSaveable { mutableStateOf("GIGACHAT_API_PERS") }
+    var customName by rememberSaveable { mutableStateOf("OpenAI-compatible") }
+
+    LaunchedEffect(selected) {
+        endpoint = when (selected) {
+            "DeepSeek" -> "https://api.deepseek.com"
+            "Qwen" -> "https://{WorkspaceId}.ap-southeast-1.maas.aliyuncs.com"
+            "GigaChat" -> "https://api.giga.chat"
+            "YandexGPT" -> "https://llm.api.cloud.yandex.net"
+            else -> "https://api.openai.com"
+        }
+        models = when (selected) {
+            "DeepSeek" -> "deepseek-flash"
+            "Qwen" -> "qwen-plus"
+            "GigaChat" -> "GigaChat"
+            "YandexGPT" -> "yandexgpt/latest"
+            else -> "gpt-4o-mini"
+        }
+        apiKey = ""
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Модели и провайдеры", style = MaterialTheme.typography.headlineMedium)
-        Text("Добавь API, совместимый с OpenAI Chat Completions. Можно указать OpenAI, DeepSeek, Qwen-совместимый шлюз или локальный сервер.")
-        OutlinedTextField(name, { name = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Название подключения") }, singleLine = true)
-        OutlinedTextField(endpoint, { endpoint = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Базовый URL API") }, singleLine = true)
-        OutlinedTextField(model, { model = it }, modifier = Modifier.fillMaxWidth(), label = { Text("ID модели") }, singleLine = true)
-        OutlinedTextField(
-            apiKey, { apiKey = it }, modifier = Modifier.fillMaxWidth(),
-            label = { Text("API-ключ / токен") },
-            visualTransformation = PasswordVisualTransformation(),
-            singleLine = true
-        )
-        Button(
-            onClick = {
-                viewModel.addOpenAiCompatible(name, endpoint, model, apiKey)
-                apiKey = ""
-            },
-            enabled = !saving && name.isNotBlank() && endpoint.isNotBlank() && model.isNotBlank() && apiKey.isNotBlank(),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            if (saving) CircularProgressIndicator() else Text("Сохранить провайдера")
+        Text("Подключения сохраняются в Room, секреты — отдельно в Android Keystore. После перезапуска приложения провайдеры восстанавливаются автоматически.")
+
+        Text("Выбери провайдера", style = MaterialTheme.typography.titleMedium)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            providerChoices.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { choice ->
+                        OutlinedButton(
+                            onClick = { selected = choice },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (selected == choice) "✓ $choice" else choice)
+                        }
+                    }
+                    if (row.size < 3) repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
         }
+
+        when (selected) {
+            "DeepSeek" -> {
+                Text("DeepSeek API: OpenAI-совместимый Chat Completions endpoint.")
+                OutlinedTextField(endpoint, { endpoint = it }, Modifier.fillMaxWidth(), label = { Text("Базовый URL") }, singleLine = true)
+                OutlinedTextField(models, { models = it }, Modifier.fillMaxWidth(), label = { Text("Модели (через запятую)") })
+                secretField(apiKey, { apiKey = it }, "DeepSeek API Key")
+                saveButton(saving, apiKey.isNotBlank() && models.isNotBlank()) { viewModel.addDeepSeek(apiKey, models, endpoint); apiKey = "" }
+            }
+            "Qwen" -> {
+                Text("Qwen через Alibaba Cloud Model Studio / DashScope OpenAI-compatible API. Укажи региональный Workspace URL.")
+                OutlinedTextField(endpoint, { endpoint = it }, Modifier.fillMaxWidth(), label = { Text("Базовый URL Workspace") }, singleLine = true)
+                OutlinedTextField(models, { models = it }, Modifier.fillMaxWidth(), label = { Text("Модели (через запятую)") })
+                secretField(apiKey, { apiKey = it }, "DashScope API Key")
+                saveButton(saving, apiKey.isNotBlank() && models.isNotBlank() && !endpoint.contains("{WorkspaceId}")) {
+                    viewModel.addQwen(apiKey, models, endpoint); apiKey = ""
+                }
+            }
+            "GigaChat" -> {
+                Text("OAuth2 client_credentials: введи Authorization Key из проекта GigaChat API. Приложение само получает и обновляет access token.")
+                OutlinedTextField(endpoint, { endpoint = it }, Modifier.fillMaxWidth(), label = { Text("API Base URL") }, singleLine = true)
+                OutlinedTextField(models, { models = it }, Modifier.fillMaxWidth(), label = { Text("Модели (через запятую)") })
+                secretField(apiKey, { apiKey = it }, "Authorization Key (Base64)")
+                OutlinedTextField(scope, { scope = it }, Modifier.fillMaxWidth(), label = { Text("OAuth scope: PERS / B2B / CORP") }, singleLine = true)
+                Text("Допустимые значения: GIGACHAT_API_PERS, GIGACHAT_API_B2B, GIGACHAT_API_CORP.")
+                saveButton(saving, apiKey.isNotBlank() && models.isNotBlank()) {
+                    viewModel.addGigaChat(apiKey, models, scope, endpoint); apiKey = ""
+                }
+                Text("TLS: проверка сертификатов не отключается. Если Android не доверяет сертификату API, потребуется добавить официальный корневой сертификат НУЦ Минцифры в сборку.")
+            }
+            "YandexGPT" -> {
+                Text("Yandex Cloud Foundation Models API. Нужны API Key сервисного аккаунта и Folder ID каталога.")
+                OutlinedTextField(endpoint, { endpoint = it }, Modifier.fillMaxWidth(), label = { Text("API Base URL") }, singleLine = true)
+                OutlinedTextField(folderId, { folderId = it }, Modifier.fillMaxWidth(), label = { Text("Yandex Cloud Folder ID") }, singleLine = true)
+                OutlinedTextField(models, { models = it }, Modifier.fillMaxWidth(), label = { Text("Модели (например yandexgpt/latest)") })
+                secretField(apiKey, { apiKey = it }, "Yandex Cloud API Key")
+                saveButton(saving, apiKey.isNotBlank() && folderId.isNotBlank() && models.isNotBlank()) {
+                    viewModel.addYandexGpt(apiKey, folderId, models, endpoint); apiKey = ""
+                }
+            }
+            else -> {
+                Text("Для API, совместимого с OpenAI Chat Completions.")
+                OutlinedTextField(customName, { customName = it }, Modifier.fillMaxWidth(), label = { Text("Название подключения") }, singleLine = true)
+                OutlinedTextField(endpoint, { endpoint = it }, Modifier.fillMaxWidth(), label = { Text("Базовый URL API") }, singleLine = true)
+                OutlinedTextField(models, { models = it }, Modifier.fillMaxWidth(), label = { Text("ID модели") }, singleLine = true)
+                secretField(apiKey, { apiKey = it }, "API Key / Token")
+                saveButton(saving, customName.isNotBlank() && endpoint.isNotBlank() && models.isNotBlank() && apiKey.isNotBlank()) {
+                    viewModel.addOpenAiCompatible(customName, endpoint, models, apiKey); apiKey = ""
+                }
+            }
+        }
+
         Text(status, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.secondary)
         if (providers.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
@@ -70,9 +146,9 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
                 val id = parts.first()
                 Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                     Text(parts.getOrElse(1) { id }, style = MaterialTheme.typography.bodyMedium)
-                    androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { viewModel.testConnection(id) }, enabled = testing == null) {
-                            Text(if (testing == id) "Проверка…" else "Проверить")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { viewModel.testConnection(id) }, enabled = testing == null && !saving) {
+                            Text(if (testing == id) "Проверка…" else "Проверить API")
                         }
                         OutlinedButton(onClick = { removeId = id }) { Text("Удалить") }
                     }
@@ -80,21 +156,39 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
             }
         }
         Text(
-            "Безопасность: ключ хранится зашифрованным Android Keystore и не записывается в таблицы Room. Для внешних API используется HTTPS; HTTP допускается только для локального сервера.",
+            "Проверка API отправляет короткий тестовый запрос выбранной модели. Провайдер может тарифицировать его как обычный запрос.",
             style = MaterialTheme.typography.bodySmall
         )
         Text(
-            "Важно: этот экран пока добавляет OpenAI-совместимый протокол. Для GigaChat OAuth и YandexGPT нужны отдельные настройки и авторизация; они будут добавлены отдельными адаптерами.",
+            "Ключи и OAuth Authorization Key не сохраняются в Room и не включаются в диагностические экспорты. Для внешних API используется HTTPS.",
             style = MaterialTheme.typography.bodySmall
         )
     }
+
     removeId?.let { id ->
         AlertDialog(
             onDismissRequest = { removeId = null },
             title = { Text("Удалить провайдера?") },
-            text = { Text("Будут удалены конфигурация, модели и сохранённый зашифрованный ключ.") },
-            confirmButton = { TextButton(onClick = { viewModel.removeProvider(id); removeId = null }) { Text("Удалить") } },
+            text = { Text("Будут удалены конфигурация, модели и связанные зашифрованные секреты.") },
+            confirmButton = {
+                TextButton(onClick = { viewModel.removeProvider(id); removeId = null }) { Text("Удалить") }
+            },
             dismissButton = { TextButton(onClick = { removeId = null }) { Text("Отмена") } }
         )
+    }
+}
+
+@Composable
+private fun secretField(value: String, onValueChange: (String) -> Unit, label: String) {
+    OutlinedTextField(
+        value, onValueChange, modifier = Modifier.fillMaxWidth(),
+        label = { Text(label) }, visualTransformation = PasswordVisualTransformation(), singleLine = true
+    )
+}
+
+@Composable
+private fun saveButton(saving: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Button(onClick = onClick, enabled = !saving && enabled, modifier = Modifier.fillMaxWidth()) {
+        if (saving) CircularProgressIndicator() else Text("Сохранить и подключить")
     }
 }
