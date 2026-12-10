@@ -45,6 +45,45 @@ class ClsEncoder(torch.nn.Module):
         return output.last_hidden_state[:, 0, :]
 
 
+def android_basic_tokens(text: str) -> list[str]:
+    """Mirror the Android runtime's Unicode letter/digit + punctuation split."""
+    result: list[str] = []
+    current: list[str] = []
+    for char in text:
+        if char.isalpha() or char.isdigit():
+            current.append(char)
+        else:
+            if current:
+                result.append("".join(current))
+                current.clear()
+            if not char.isspace():
+                result.append(char)
+    if current:
+        result.append("".join(current))
+    return result
+
+
+def verify_tokenizer_parity(tokenizer) -> None:
+    probes = [
+        "Проверка русскоязычных эмбеддингов.",
+        "Как написать программу на Kotlin?",
+        "Какая разница между интегралом и производной?",
+        "HTTP/2 — протокол: version 2.0",
+        "Составь SQL-запрос для PostgreSQL 16.",
+    ]
+    for text in probes:
+        android_pieces = []
+        for token in android_basic_tokens(text):
+            android_pieces.extend(tokenizer.wordpiece_tokenizer.tokenize(token))
+        reference_pieces = tokenizer.tokenize(text)
+        if android_pieces != reference_pieces:
+            raise SystemExit(
+                "Android/Hugging Face tokenizer mismatch for "
+                + repr(text)
+                + f": android={android_pieces}, reference={reference_pieces}"
+            )
+
+
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -80,6 +119,7 @@ def main() -> None:
             shutil.copy2(candidate, output / name)
     shutil.copy2(source / "vocab.txt", output / "vocab.txt")
 
+    verify_tokenizer_parity(tokenizer)
     wrapper = ClsEncoder(model).eval()
     sample = tokenizer(
         ["Проверка русскоязычных эмбеддингов.", "Как написать программу на Kotlin?"],
