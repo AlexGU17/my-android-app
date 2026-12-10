@@ -12,6 +12,7 @@ import com.horchestra.logging.ErrorLogManager
 import com.horchestra.logging.LogEntry
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 
 sealed class ImportResult {
     data class Success(val manifest: LocalModelManifest) : ImportResult()
@@ -62,6 +63,8 @@ class DefaultEmbeddingModelManager(
                     runtime.warmUp()
                     provider.switchRuntime(runtime)
                     ImportResult.Success(validation.manifest)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     log(ErrorCode.MODEL_LOAD_ERROR, "Инициализация runtime не удалась: ${e.message}")
                     ImportResult.Rejected("Инициализация модели не удалась — предыдущая модель сохранена")
