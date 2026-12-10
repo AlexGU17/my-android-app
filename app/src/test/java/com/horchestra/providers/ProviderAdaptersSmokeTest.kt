@@ -135,7 +135,7 @@ class ProviderAdaptersSmokeTest : BoundedTest() {
             val body = "data: {\"choices\":[{\"delta\":{\"content\":\"A\"}}]}\n\n" +
                 "data: {\"choices\":[{\"delta\":{\"content\":\"B\"}}]}\n\n"
             server.enqueue(MockResponse().setResponseCode(200).setHeader("Content-Type", "text/event-stream")
-                .setBody(body).throttleBody(1, 200, java.util.concurrent.TimeUnit.MILLISECONDS))
+                .setBody(body).throttleBody(1, 20, java.util.concurrent.TimeUnit.MILLISECONDS))
             val provider = DeepSeekProvider(config("deepseek", server.url("/").toString().trimEnd('/'), "deepseek-chat"),
                 OkHttpClient(), logs, sanitizer, "test") { "stream-key" }
             val job = async {
