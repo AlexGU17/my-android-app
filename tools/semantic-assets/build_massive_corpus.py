@@ -71,6 +71,7 @@ def main() -> None:
                 "split": split_name,
                 "source": "MASSIVE:ru-RU",
                 "group_id": f"massive-ru-{split_name.lower()}-{index:06d}",
+                "review_status": "approved",
             })
 
     split_by_text = defaultdict(set)
@@ -99,7 +100,7 @@ def main() -> None:
     }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     mapped = [r for r in filtered if r["category"]]
-    fields = ["sample_id", "text", "category", "split", "source", "source_label", "group_id"]
+    fields = ["sample_id", "text", "category", "split", "source", "source_label", "group_id", "review_status"]
     massive_path = args.output / "massive-ru-mapped.csv"
     with massive_path.open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
@@ -107,6 +108,7 @@ def main() -> None:
         writer.writerows({k: r[k] for k in fields} for r in mapped)
 
     curated_rows = []
+    pending_curated_rows = 0
     if args.curated.exists():
         with args.curated.open(encoding="utf-8-sig", newline="") as stream:
             for row in csv.DictReader(stream):
@@ -114,6 +116,12 @@ def main() -> None:
                     continue
                 category = row.get("category", "").strip()
                 split = row.get("split", "").strip().upper()
+                review_status = row.get("review_status", "").strip().lower()
+                if review_status == "pending":
+                    pending_curated_rows += 1
+                    continue
+                if review_status != "approved":
+                    raise SystemExit(f"Curated row must have review_status=approved or pending: {row}")
                 if category not in ALLOWED or split not in set(SPLITS.values()):
                     raise SystemExit(f"Invalid curated row: {row}")
                 curated_rows.append({
@@ -124,6 +132,7 @@ def main() -> None:
                     "source": "H-ORCHESTRA-CURATED",
                     "source_label": row.get("source_label", "manual"),
                     "group_id": row.get("group_id", row["sample_id"]).strip(),
+                    "review_status": "approved",
                 })
 
     combined = mapped + curated_rows
@@ -152,6 +161,7 @@ def main() -> None:
         "crossSplitDuplicatesExcluded": len(leakage),
         "mappedMassiveRows": len(mapped),
         "curatedRows": len(curated_rows),
+        "pendingCuratedRows": pending_curated_rows,
         "combinedRows": len(combined),
         "splitCounts": dict(Counter(r["split"] for r in combined)),
         "unmappedIntents": sorted(set(raw_labels) - set(mapping)),
