@@ -59,6 +59,14 @@ class ConfiguredProviderRegistry @Inject constructor(
 
     suspend fun testConnection(providerId: String): ConnectionResult? = providerManager.testConnection(providerId)
 
+    /** Removes runtime registration, persisted metadata and the encrypted credential. */
+    suspend fun removeProvider(providerId: String) {
+        providerManager.unregister(providerId)
+        modelDao.deleteForProvider(providerId)
+        providerDao.delete(providerId)
+        securityManager.deleteSecret(ProviderSecrets.openAiCompatibleSecretId(providerId))
+    }
+
     private fun defaultConfig(providerId: String, displayName: String, endpoint: String, models: List<String>) = ProviderConfig(
         providerId = providerId,
         displayName = displayName.trim().ifBlank { providerId },
