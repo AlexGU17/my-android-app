@@ -23,7 +23,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = ErrorLogTestApplication::class)
-class RoomErrorLogManagerTest : BoundedTest {
+class RoomErrorLogManagerTest : BoundedTest() {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private lateinit var db: AppDatabase
     private lateinit var manager: RoomErrorLogManager
