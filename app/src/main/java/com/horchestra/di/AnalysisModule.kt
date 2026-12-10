@@ -12,7 +12,6 @@ import com.horchestra.analysis.ResponseNormalizer
 import com.horchestra.analysis.ConflictDetector as AnalysisConflictDetector
 import com.horchestra.embedding.analysis.DefaultSemanticSimilarityAnalyzer
 import com.horchestra.embedding.analysis.SemanticSimilarityAnalyzer
-import com.horchestra.embedding.api.EmbeddingProvider
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -43,17 +42,5 @@ object AnalysisModule {
     @Singleton
     fun provideConflictDetector(): AnalysisConflictDetector = DefaultConflictDetector()
 
-    /**
-     * EmbeddingProvider = null до подключения Этапа D (Embedding Engine, ONNX
-     * Runtime) — SemanticSimilarityAnalyzer сам корректно трактует null как
-     * "сравнение не запускалось" (NOT_CHECKED), а не как ошибку (§16).
-     */
-    @Provides
-    @Singleton
-    fun provideSemanticSimilarityAnalyzer(embeddingProvider: EmbeddingProvider?): SemanticSimilarityAnalyzer =
-        DefaultSemanticSimilarityAnalyzer(embeddingProvider)
 
-    @Provides
-    @Singleton
-    fun provideOptionalEmbeddingProvider(): EmbeddingProvider? = null
 }
