@@ -8,6 +8,8 @@ import com.horchestra.domain.LogLevel
 import com.horchestra.logging.LogEntry
 import com.horchestra.security.SecurityManager
 import kotlinx.serialization.json.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -284,13 +286,16 @@ class GitHubProvider(
             else -> error("Неподдерживаемый HTTP-метод: $method")
         }
 
-        httpClient.newCall(builder.build()).execute().use { response ->
-            val raw = response.body?.string().orEmpty()
-            if (!response.isSuccessful) {
-                throw IOException("GitHub API ${response.code} на $path: ${raw.take(300)}")
+        // OkHttp execute() is blocking. Run the complete network exchange on IO,
+        // never on Android's main thread (otherwise NetworkOnMainThreadException).
+        return withContext(Dispatchers.IO) {
+            httpClient.newCall(builder.build()).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    throw IOException("GitHub API ${response.code} на $path: ${raw.take(300)}")
+                }
+                if (raw.isBlank()) null else Json.parseToJsonElement(raw)
             }
-            if (raw.isBlank()) return null
-            return Json.parseToJsonElement(raw)
         }
     }
 
