@@ -2,9 +2,14 @@ package com.horchestra.presentation.models
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.horchestra.domain.ErrorCode
+import com.horchestra.domain.LogLevel
+import com.horchestra.logging.ErrorLogManager
+import com.horchestra.logging.LogEntry
 import com.horchestra.providers.ConfiguredProviderRegistry
 import com.horchestra.providers.ProviderManager
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -14,7 +19,9 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class ProviderSetupViewModel @Inject constructor(
     private val registry: ConfiguredProviderRegistry,
-    private val providerManager: ProviderManager
+    private val providerManager: ProviderManager,
+    private val errorLogs: ErrorLogManager,
+    private val appVersion: String
 ) : ViewModel() {
     private val _status = MutableStateFlow("Загружаю сохранённые подключения…")
     val status: StateFlow<String> = _status.asStateFlow()
@@ -27,7 +34,7 @@ class ProviderSetupViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { registry.restoreSavedProviders() }
                 .onSuccess { refresh(); _status.value = if (_providers.value.isEmpty()) "Провайдеры ещё не добавлены." else "Подключения восстановлены." }
-                .onFailure { _status.value = "Не удалось восстановить подключения: " + (it.message ?: "ошибка") }
+                .onFailure { logFailure(it); _status.value = "Не удалось восстановить подключения: " + it::class.simpleName }
         }
     }
 
@@ -42,13 +49,22 @@ class ProviderSetupViewModel @Inject constructor(
                 refresh()
                 _status.value = "Провайдер сохранён. API-ключ зашифрован Android Keystore. Можно отправить тестовое сообщение в разделе «Чаты»."
             }.onFailure {
-                _status.value = it.message ?: "Не удалось сохранить провайдера."
+                logFailure(it)
+                _status.value = "Не удалось сохранить провайдера: " + it::class.simpleName
             }
             _saving.value = false
         }
     }
 
-    private fun refresh() {
-        _providers.value = providerManager.listConfigs().map { it.displayName + " — " + it.supportedModelIds.joinToString() }
+    private fun refresh() { _providers.value = providerManager.listConfigs().map { it.displayName + " — " + it.supportedModelIds.joinToString() } }
+
+    private fun logFailure(error: Throwable) {
+        errorLogs.log(LogEntry(
+            id = UUID.randomUUID().toString(), timestamp = System.currentTimeMillis(),
+            level = LogLevel.ERROR, errorCode = ErrorCode.STORAGE_ERROR, component = "ProviderSetup",
+            message = ErrorCode.STORAGE_ERROR.name, exceptionClass = error::class.qualifiedName,
+            sanitizedExceptionMessage = error.message, appVersion = appVersion,
+            relatedToUserOperation = true
+        ))
     }
 }
