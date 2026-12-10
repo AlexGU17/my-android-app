@@ -3,6 +3,7 @@ package com.horchestra.embedding.analysis
 import com.horchestra.analysis.ModelClaim
 import com.horchestra.domain.Thresholds
 import com.horchestra.embedding.api.EmbeddingProvider
+import kotlinx.coroutines.CancellationException
 import com.horchestra.embedding.processing.SimilarityStatus
 import com.horchestra.embedding.processing.VectorSimilarity
 
@@ -57,6 +58,8 @@ class DefaultSemanticSimilarityAnalyzer(
         val embeddings = claims.associate { claim ->
             claim.id to try {
                 provider.generateEmbedding(claim.text)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 null
             }
