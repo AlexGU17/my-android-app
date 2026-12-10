@@ -59,11 +59,12 @@ class DefaultEmbeddingModelManager(
             is LocalModelValidationResult.Valid -> {
                 var candidate: EmbeddingRuntime? = null
                 try {
-                    candidate = loader.load(packageDir, validation.manifest, runtimeFactory)
+                    val loadedRuntime = loader.load(packageDir, validation.manifest, runtimeFactory)
+                    candidate = loadedRuntime
                     // Инициализация (прогрев) ДО переключения — чтобы переключать только
                     // полностью готовый runtime, а не создавать окно с нерабочей моделью.
-                    candidate.warmUp()
-                    provider.switchRuntime(candidate)
+                    loadedRuntime.warmUp()
+                    provider.switchRuntime(loadedRuntime)
                     candidate = null // ownership transferred to provider
                     ImportResult.Success(validation.manifest)
                 } catch (e: CancellationException) {
