@@ -123,7 +123,6 @@ class ChatWorkspaceViewModel @Inject constructor(
             _sending.value = true
             _streamingText.value = ""
             _status.value = "Подготовка запроса…"
-            var targetModel: ModelInfo? = null
             try {
                 providerRegistry.restoreSavedProviders()
                 refreshModels()
@@ -135,7 +134,6 @@ class ChatWorkspaceViewModel @Inject constructor(
                 val chosenTarget = models.firstOrNull {
                     it.providerId == _selectedProviderId.value && it.modelId == _selectedModelId.value
                 } ?: models.first()
-                targetModel = chosenTarget
                 val mode = _selectedMode.value
                 val chosenModels = when (mode) {
                     RouteMode.SINGLE_MODEL -> listOf(chosenTarget)
@@ -173,7 +171,7 @@ class ChatWorkspaceViewModel @Inject constructor(
                     if (result.report.finalResponse.isNullOrBlank()) {
                         conversations.appendMessage(id, result.requestId, "assistant", answer, System.currentTimeMillis())
                     }
-                    _status.value = "Ответ получен. Провайдер: ${targetModel.providerId}; модель: ${targetModel.modelId}; режим: ${result.route.mode.name}"
+                    _status.value = "Ответ получен. Провайдер: ${chosenTarget.providerId}; модель: ${chosenTarget.modelId}; режим: ${result.route.mode.name}"
                 } else {
                     val failures = result.responses.joinToString { it.providerId + ": " + it.status.name +
                         (it.errorCode?.let { code -> " (" + code.name + ")" } ?: "") }
