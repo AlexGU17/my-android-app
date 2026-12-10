@@ -1,0 +1,97 @@
+name: Unpack H-Orchestra source archive
+
+on:
+  push:
+    branches:
+      - build/h-orchestra-apk-2026-12-10
+    paths:
+      - .github/workflows/unpack-archive.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: unpack-h-orchestra-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout target branch
+        uses: actions/checkout@v5
+        with:
+          ref: build/h-orchestra-apk-2026-12-10
+          fetch-depth: 0
+
+      - name: Validate and extract ZIP safely
+        id: extract
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE="h-orchestra-skeleton.zip"
+          test -f "$ARCHIVE" || { echo "::error::Archive $ARCHIVE not found in repository root"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/h-orchestra-unpack"
+          python3 - "$ARCHIVE" "$RUNNER_TEMP/h-orchestra-unpack" <<'PY'
+          import os, stat, sys, zipfile
+          archive, destination = sys.argv[1:3]
+          with zipfile.ZipFile(archive) as z:
+              infos = z.infolist()
+              if not infos:
+                  raise SystemExit("ZIP archive is empty")
+              for item in infos:
+                  name = item.filename.replace("\\", "/")
+                  parts = name.split("/")
+                  mode = item.external_attr >> 16
+                  if name.startswith("/") or any(p == ".." for p in parts):
+                      raise SystemExit(f"Unsafe ZIP path: {item.filename}")
+                  if stat.S_ISLNK(mode):
+                      raise SystemExit(f"Symlinks are not accepted: {item.filename}")
+              z.extractall(destination)
+          PY
+          mapfile -t SETTINGS < <(find "$RUNNER_TEMP/h-orchestra-unpack" -type f \( -name settings.gradle.kts -o -name settings.gradle \) -not -path '*/.git/*')
+          if [ "${#SETTINGS[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one Gradle settings file, found ${#SETTINGS[@]}"
+            find "$RUNNER_TEMP/h-orchestra-unpack" -maxdepth 4 -type f | head -100
+            exit 1
+          fi
+          PROJECT_ROOT="$(dirname "${SETTINGS[0]}")"
+          test -f "$PROJECT_ROOT/app/build.gradle.kts" -o -f "$PROJECT_ROOT/app/build.gradle" || {
+            echo "::error::Gradle settings file found, but app/build.gradle(.kts) is missing"
+            exit 1
+          }
+          echo "project_root=$PROJECT_ROOT" >> "$GITHUB_OUTPUT"
+          echo "Validated project root: $PROJECT_ROOT"
+
+      - name: Copy project files into repository root
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE="${{ steps.extract.outputs.project_root }}"
+          WORKFLOW_BACKUP="$RUNNER_TEMP/unpack-archive.yml"
+          cp .github/workflows/unpack-archive.yml "$WORKFLOW_BACKUP"
+          cp -a "$SOURCE"/. "$GITHUB_WORKSPACE"/
+          mkdir -p .github/workflows
+          cp "$WORKFLOW_BACKUP" .github/workflows/unpack-archive.yml
+          rm -f h-orchestra-skeleton.zip
+          test -f settings.gradle.kts -o -f settings.gradle
+          test -f app/build.gradle.kts -o -f app/build.gradle
+          echo "Repository root after extraction:"
+          ls -la
+          echo "Gradle project files:"
+          find . -maxdepth 3 -type f \( -name 'settings.gradle*' -o -name 'build.gradle*' -o -name 'gradlew' \) -print
+
+      - name: Commit unpacked project to the same branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "chore: unpack H-Orchestra source archive"
+          git push origin HEAD:build/h-orchestra-apk-2026-12-10
