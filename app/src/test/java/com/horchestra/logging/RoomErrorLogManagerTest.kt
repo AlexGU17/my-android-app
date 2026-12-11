@@ -77,7 +77,7 @@ class RoomErrorLogManagerTest : BoundedTest() {
         ErrorLogEntity(
             id = id, timestamp = timestamp, level = LogLevel.ERROR.name,
             errorCode = "UNKNOWN_ERROR", component = component, providerId = provider,
-            modelId = null, requestId = null, message = message, exceptionClass = null,
+            modelId = null, requestId = null, message = message, exceptionClass = "java.io.IOException",
             exceptionMessage = null, stackSummary = null, appVersion = "test", relatedToUserOperation = true
         )
 }

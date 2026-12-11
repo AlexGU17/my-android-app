@@ -83,7 +83,7 @@ class ProviderAdaptersSmokeTest : BoundedTest() {
             server.enqueue(jsonResponse(OPENAI_RESPONSE))
             val client = GigaChatHttpClientFactory.create(null)
             val auth = GigaChatAuthenticationManager(client, server.url("/api/v2/oauth").toString(),
-                "GIGACHAT_API_PERS") { "base64-authorization-key" }
+                "GIGACHAT_API_PERS") { "Y2xpZW50LWlkOmNsaWVudC1zZWNyZXQ=" }
             val provider = GigaChatProvider(
                 config("gigachat", server.url("/").toString().trimEnd('/'), "GigaChat",
                     GigaChatProvider.defaultParameterRanges()),
@@ -92,7 +92,7 @@ class ProviderAdaptersSmokeTest : BoundedTest() {
             assertTrue(provider.testConnection().success)
             val oauth = server.takeRequest()
             assertEquals("/api/v2/oauth", oauth.path)
-            assertEquals("Basic base64-authorization-key", oauth.getHeader("Authorization"))
+            assertEquals("Basic Y2xpZW50LWlkOmNsaWVudC1zZWNyZXQ=", oauth.getHeader("Authorization"))
             val chat = server.takeRequest()
             assertEquals("/v1/chat/completions", chat.path)
             assertEquals("Bearer mock-access-token", chat.getHeader("Authorization"))
@@ -117,7 +117,7 @@ class ProviderAdaptersSmokeTest : BoundedTest() {
                     }.build()
                 val auth = GigaChatAuthenticationManager(
                     client, server.url("/oauth").toString(), "GIGACHAT_API_PERS"
-                ) { "test-only-authorization-key" }
+                ) { "Y2xpZW50LWlkOmNsaWVudC1zZWNyZXQ=" }
                 val giga = GigaChatProvider(
                     config("gigachat", server.url("/").toString().trimEnd('/'), "GigaChat",
                         GigaChatProvider.defaultParameterRanges()),
@@ -159,7 +159,7 @@ class ProviderAdaptersSmokeTest : BoundedTest() {
             server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"invalid_client","detail":"must-not-be-logged"}"""))
             val client = GigaChatHttpClientFactory.create(null)
             val auth = GigaChatAuthenticationManager(client, server.url("/oauth").toString(), "GIGACHAT_API_PERS") {
-                "test-only-client-credentials"
+                "Y2xpZW50LWlkOmNsaWVudC1zZWNyZXQ="
             }
             val provider = GigaChatProvider(
                 config("gigachat", server.url("/").toString().trimEnd('/'), "GigaChat",
@@ -186,7 +186,7 @@ class ProviderAdaptersSmokeTest : BoundedTest() {
                 .setBody("""{"code":7,"message":"scope from db not fully includes consumed scope","detail":"do-not-log-this"}"""))
             val client = GigaChatHttpClientFactory.create(null)
             val auth = GigaChatAuthenticationManager(client, server.url("/oauth").toString(), " gigachat_api_b2b ") {
-                "  Basic test-only-authorization-key  "
+                "  Basic Y2xpZW50LWlkOmNsaWVudC1zZWNyZXQ=  "
             }
             val provider = GigaChatProvider(
                 config("gigachat", server.url("/").toString().trimEnd('/'), "GigaChat",
