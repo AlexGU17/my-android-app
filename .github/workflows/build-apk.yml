@@ -68,10 +68,11 @@ jobs:
           set -euo pipefail
           APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
-          test "$(file -b "$APK" | grep -c 'Zip archive')" -eq 1
+          # Validate the APK as a ZIP archive; do not depend on `file` output wording.
           unzip -t "$APK"
-          echo "APK size:"
-          stat -c '%s bytes' "$APK"
+          APK_SIZE="$(stat -c '%s' "$APK")"
+          test "$APK_SIZE" -gt 0
+          echo "APK size: ${APK_SIZE} bytes"
           echo "APK SHA-256:"
           sha256sum "$APK"
 
