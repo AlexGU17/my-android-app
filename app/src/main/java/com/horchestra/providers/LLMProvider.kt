@@ -80,7 +80,9 @@ data class LLMRequest(
     val maxOutputTokens: Int? = null,
     val stopSequences: List<String>? = null,
     /** Индивидуальный тайм-аут этой модели — не отменяет остальные (§12). */
-    val timeoutMs: Long
+    val timeoutMs: Long,
+    /** Shared orchestration identifier; null preserves compatibility for direct adapter callers. */
+    val operationId: String? = null
 )
 
 enum class ResponseStatus { SUCCESS, RATE_LIMITED, TIMEOUT, CANCELLED, ERROR }
@@ -98,7 +100,9 @@ data class LLMResponse(
      * latencyMs: от начала отправки HTTP-запроса до полного чтения ответа;
      * подготовка маршрута и ожидание Semaphore НЕ включаются (§22).
      */
-    val latencyMs: Long? = null
+    val latencyMs: Long? = null,
+    /** Correlates this model attempt with its parent orchestration operation. */
+    val operationId: String? = null
 )
 
 data class ConnectionResult(
