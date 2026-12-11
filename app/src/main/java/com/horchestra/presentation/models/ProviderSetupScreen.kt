@@ -169,15 +169,21 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                     Text(parts.getOrElse(1) { id }, style = MaterialTheme.typography.bodyMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val checkColor = when (connectionChecks[id]) {
+                        val checkResult = connectionChecks[id]
+                        val checkContainer = when (checkResult) {
                             true -> Color(0xFF2E7D32)
-                            false -> MaterialTheme.colorScheme.error
+                            false -> Color(0xFFC62828)
                             null -> MaterialTheme.colorScheme.primary
                         }
-                        OutlinedButton(
+                        Button(
                             onClick = { viewModel.testConnection(id) },
                             enabled = testing == null && !saving,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = checkColor)
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = checkContainer,
+                                contentColor = Color.White,
+                                disabledContainerColor = checkContainer.copy(alpha = 0.45f),
+                                disabledContentColor = Color.White.copy(alpha = 0.8f)
+                            )
                         ) {
                             Text(if (testing == id) "Проверка…" else "Проверить API")
                         }
