@@ -3,6 +3,7 @@ package com.horchestra.providers
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.runBlocking
 
 class CapabilityRegistryTest {
 
@@ -28,6 +29,17 @@ class CapabilityRegistryTest {
         assertTrue(registry.supports("declared", ProviderCapability.STREAMING))
         assertFalse(registry.supports("declared", ProviderCapability.TOOL_CALLING))
         assertTrue(registry.snapshot().containsKey("declared"))
+    }
+
+    @Test fun legacyAdapterKeepsOrdinaryRequestStreamingFallback() = runBlocking {
+        val provider = LegacyProvider()
+        val deltas = mutableListOf<String>()
+        val response = provider.sendRequestStreaming(
+            LLMRequest("attempt-1", provider.providerId, "model", "hello", timeoutMs = 5_000)
+        ) { deltas += it }
+
+        assertTrue(response.status == ResponseStatus.SUCCESS)
+        assertTrue(deltas == listOf("ok"))
     }
 
     @Test fun unknownProviderHasNoCapabilities() {
