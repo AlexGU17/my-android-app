@@ -121,8 +121,9 @@ class DefaultParallelExecutor(
                 // внутри sendRequest от начала HTTP-отправки (§22) — ожидание слота
                 // параллелизма сюда не попадает, что соответствует требованию §22.
                 val response = semaphore.withPermit { executeOne(request) }
-                results[index] = response
-                onResponseReady(response)
+                val correlated = response.copy(operationId = request.operationId)
+                results[index] = correlated
+                onResponseReady(correlated)
             }
         }
 
