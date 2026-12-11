@@ -260,6 +260,29 @@ class ProviderAdaptersSmokeTest : BoundedTest() {
     }
 
 
+
+    @Test fun yandexStreamingFallsBackToNonStreamingWhenStreamHasNoText() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(jsonResponse(YANDEX_RESPONSE))
+            server.enqueue(jsonResponse(YANDEX_RESPONSE))
+            val provider = YandexGptProvider(
+                config("yandexgpt", server.url("/").toString().trimEnd('/'), "yandexgpt/latest",
+                    YandexGptProvider.defaultParameterRanges()),
+                OkHttpClient(), logs, sanitizer, "test", "folder-test"
+            ) { "yandex-test-key" }
+            val deltas = mutableListOf<String>()
+            val response = provider.sendRequestStreaming(
+                LLMRequest("yandex-stream-fallback", "yandexgpt", "yandexgpt/latest", "Hello", timeoutMs = 5_000)
+            ) { deltas += it }
+            assertEquals(ResponseStatus.SUCCESS, response.status)
+            assertEquals("OK", response.rawText)
+            assertEquals(listOf("OK"), deltas)
+            assertEquals(2, server.requestCount)
+            assertTrue(server.takeRequest().body.readUtf8().contains("\"stream\":true"))
+            assertTrue(!server.takeRequest().body.readUtf8().contains("\"stream\":true"))
+        }
+    }
+
     @Test fun streamMapsUnauthorizedHttpResponseToAuthError() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(401).setBody("{\"error\":\"unauthorized\"}"))

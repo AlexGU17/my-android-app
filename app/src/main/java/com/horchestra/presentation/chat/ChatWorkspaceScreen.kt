@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
@@ -18,7 +19,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -38,6 +41,7 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
     val modelId by viewModel.selectedModelId.collectAsStateWithLifecycle()
     val mode by viewModel.selectedMode.collectAsStateWithLifecycle()
     var draft by remember { mutableStateOf("") }
+    var settingsOpen by remember { mutableStateOf(false) }
     var providerMenu by remember { mutableStateOf(false) }
     var modelMenu by remember { mutableStateOf(false) }
     var modeMenu by remember { mutableStateOf(false) }
@@ -49,9 +53,80 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Чаты", style = MaterialTheme.typography.headlineMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { settingsOpen = true }) {
+                    Text("⚙", style = MaterialTheme.typography.headlineSmall)
+                }
+                Text("Чаты", style = MaterialTheme.typography.headlineMedium)
+            }
             Button(onClick = { viewModel.createConversation() }) { Text("Новый чат") }
+        }
+
+        if (settingsOpen) {
+            AlertDialog(
+                onDismissRequest = { settingsOpen = false },
+                title = { Text("Параметры запроса") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column {
+                            Text("Провайдер", style = MaterialTheme.typography.labelSmall)
+                            OutlinedButton(onClick = { providerMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                                Text(providerId ?: "Не выбран")
+                            }
+                            DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
+                                providers.forEach { id ->
+                                    DropdownMenuItem(
+                                        text = { Text(id) },
+                                        onClick = { viewModel.selectProvider(id); providerMenu = false }
+                                    )
+                                }
+                            }
+                        }
+                        Column {
+                            Text("Модель", style = MaterialTheme.typography.labelSmall)
+                            OutlinedButton(
+                                onClick = { modelMenu = true },
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = providerModels.isNotEmpty()
+                            ) { Text(modelId ?: "Не выбрана") }
+                            DropdownMenu(expanded = modelMenu, onDismissRequest = { modelMenu = false }) {
+                                providerModels.forEach { model ->
+                                    DropdownMenuItem(
+                                        text = { Text(model.displayName) },
+                                        onClick = { viewModel.selectModel(model.modelId); modelMenu = false }
+                                    )
+                                }
+                            }
+                        }
+                        Column {
+                            Text("Режим обработки", style = MaterialTheme.typography.labelSmall)
+                            OutlinedButton(onClick = { modeMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                                Text(modeLabel(mode))
+                            }
+                            DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
+                                RouteMode.values().forEach { item ->
+                                    DropdownMenuItem(
+                                        text = { Text(modeLabel(item)) },
+                                        onClick = { viewModel.selectMode(item); modeMenu = false }
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            "В режимах с несколькими моделями выбранная модель запускается первой, остальные подключённые модели добавляются автоматически.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { settingsOpen = false }) { Text("Готово") }
+                }
+            )
         }
 
         if (conversations.isNotEmpty()) {
@@ -69,45 +144,6 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
                 }
             }
         }
-
-        Text("Параметры запроса", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Провайдер", style = MaterialTheme.typography.labelSmall)
-                OutlinedButton(onClick = { providerMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(providerId ?: "Не выбран")
-                }
-                DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
-                    providers.forEach { id ->
-                        DropdownMenuItem(text = { Text(id) }, onClick = { viewModel.selectProvider(id); providerMenu = false })
-                    }
-                }
-            }
-            Column(Modifier.weight(1f)) {
-                Text("Модель", style = MaterialTheme.typography.labelSmall)
-                OutlinedButton(onClick = { modelMenu = true }, modifier = Modifier.fillMaxWidth(), enabled = providerModels.isNotEmpty()) {
-                    Text(modelId ?: "Не выбрана")
-                }
-                DropdownMenu(expanded = modelMenu, onDismissRequest = { modelMenu = false }) {
-                    providerModels.forEach { model ->
-                        DropdownMenuItem(text = { Text(model.displayName) }, onClick = { viewModel.selectModel(model.modelId); modelMenu = false })
-                    }
-                }
-            }
-        }
-        Text("Режим обработки", style = MaterialTheme.typography.labelSmall)
-        OutlinedButton(onClick = { modeMenu = true }, modifier = Modifier.fillMaxWidth()) {
-            Text(modeLabel(mode))
-        }
-        DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
-            RouteMode.values().forEach { item ->
-                DropdownMenuItem(text = { Text(modeLabel(item)) }, onClick = { viewModel.selectMode(item); modeMenu = false })
-            }
-        }
-        Text(
-            "В режимах с несколькими моделями выбранная модель запускается первой, остальные подключённые модели добавляются автоматически.",
-            style = MaterialTheme.typography.bodySmall
-        )
 
         Text("Сообщения", style = MaterialTheme.typography.titleMedium)
         LazyColumn(

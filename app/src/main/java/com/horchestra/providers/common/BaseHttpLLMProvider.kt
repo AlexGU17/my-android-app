@@ -28,12 +28,7 @@ import java.util.concurrent.TimeUnit
  * (OpenAI, DeepSeek, Qwen, GigaChat, YandexGPT, OpenAI-compatible) реализуют только
  * [buildHttpRequest] и [parseResponseBody] — остальное (валидация, retry, тайм-аут,
  * санитизированное логирование) общее, чтобы Orchestrator не зависел от деталей
- * конкретного провайдера (§4: "добавлять новые провайдеры без изменения Orchestrator").
- *
- * §12 (latencyMs, TimeoutCancellationException перехватывается раньше CancellationException)
- * соблюдается здесь: withTimeout оборачивает только сетевой вызов, подготовка запроса
- * (валидация параметров, сборка HTTP-запроса) в latencyMs НЕ входит — latencyMs измеряется
- * от начала отправки HTTP-запроса (§22).
+ * конкретного API.
  */
 abstract class BaseHttpLLMProvider(
     override val providerId: String,
@@ -45,7 +40,6 @@ abstract class BaseHttpLLMProvider(
     protected val appVersion: String
 ) : LLMProvider {
 
-    /** Строит платформо-специфичный HTTP-запрос (эндпоинт, заголовки, тело) под конкретный API. */
     protected abstract suspend fun buildHttpRequest(
         request: LLMRequest,
         accessToken: String?,
@@ -78,35 +72,44 @@ abstract class BaseHttpLLMProvider(
             val activeCall = call!!
             val started = System.nanoTime()
             val text = withTimeout(validated.timeoutMs) {
-                kotlinx.coroutines.withContext(Dispatchers.IO) {
+                withContext(Dispatchers.IO) {
                     activeCall.execute().use { response ->
-                            if (!response.isSuccessful) throw StreamingHttpException(response.code, response.body?.string().orEmpty())
-                            val source = response.body?.source() ?: throw IOException("Empty stream body")
-                            val output = StringBuilder()
-                            var data = StringBuilder()
-                            while (!source.exhausted()) {
-                                val line = source.readUtf8Line() ?: break
-                                if (line.isEmpty()) {
-                                    val event = data.toString().trim()
-                                    if (event == "[DONE]") break
-                                    if (event.isNotEmpty()) {
-                                        val delta = extractStreamDelta(event)
-                                        if (!delta.isNullOrEmpty()) { output.append(delta); onDelta(delta) }
-                                    }
-                                    data = StringBuilder()
-                                } else if (line.startsWith("data:")) {
-                                    if (data.isNotEmpty()) data.append('\n')
-                                    data.append(line.removePrefix("data:").trimStart())
+                        if (!response.isSuccessful) throw StreamingHttpException(response.code, response.body?.string().orEmpty())
+                        val source = response.body?.source() ?: throw IOException("Empty stream body")
+                        val output = StringBuilder()
+                        var data = StringBuilder()
+                        while (!source.exhausted()) {
+                            val line = source.readUtf8Line() ?: break
+                            if (line.isEmpty()) {
+                                val event = data.toString().trim()
+                                if (event == "[DONE]") break
+                                if (event.isNotEmpty()) {
+                                    val delta = extractStreamDelta(event)
+                                    if (!delta.isNullOrEmpty()) { output.append(delta); onDelta(delta) }
                                 }
+                                data = StringBuilder()
+                            } else if (line.startsWith("data:")) {
+                                if (data.isNotEmpty()) data.append('\n')
+                                data.append(line.removePrefix("data:").trimStart())
                             }
-                            val tail = data.toString().trim()
-                            if (tail.isNotEmpty() && tail != "[DONE]") {
-                                val delta = extractStreamDelta(tail)
-                                if (!delta.isNullOrEmpty()) { output.append(delta); onDelta(delta) }
-                            }
-                            output.toString()
+                        }
+                        val tail = data.toString().trim()
+                        if (tail.isNotEmpty() && tail != "[DONE]") {
+                            val delta = extractStreamDelta(tail)
+                            if (!delta.isNullOrEmpty()) { output.append(delta); onDelta(delta) }
+                        }
+                        output.toString()
                     }
                 }
+            }
+            if (text.isBlank()) {
+                // Some compatible APIs return a successful but non-streaming JSON payload
+                // even when stream=true. Retry once using the regular response parser.
+                val fallback = sendRequest(validated)
+                if (fallback.status == ResponseStatus.SUCCESS && !fallback.rawText.isNullOrBlank()) {
+                    onDelta(fallback.rawText)
+                }
+                return fallback
             }
             return LLMResponse(validated.requestId, providerId, validated.modelId, ResponseStatus.SUCCESS,
                 rawText = text, latencyMs = (System.nanoTime() - started) / 1_000_000)
@@ -139,7 +142,6 @@ abstract class BaseHttpLLMProvider(
 
     private class StreamingHttpException(val statusCode: Int, message: String) : IOException(message)
 
-    /** Парсит тело ответа в normalized text + token usage, специфично для формата провайдера. */
     protected abstract fun parseResponseBody(rawBody: String): ParsedBody
 
     data class ParsedBody(
@@ -153,76 +155,45 @@ abstract class BaseHttpLLMProvider(
             ParameterValidator.validate(request, config.supportedParameterRanges)
         } catch (e: ParameterValidationException) {
             log(ErrorCode.INVALID_REQUEST, LogLevel.WARNING, request.requestId, e.message)
-            return LLMResponse(
-                requestId = request.requestId,
-                providerId = providerId,
-                modelId = request.modelId,
-                status = ResponseStatus.ERROR,
-                errorCode = ErrorCode.INVALID_REQUEST
-            )
+            return LLMResponse(request.requestId, providerId, request.modelId, ResponseStatus.ERROR,
+                errorCode = ErrorCode.INVALID_REQUEST)
         }
-
         var attempt = 0
         var usedRefresh = false
-
         while (true) {
             val outcome = try {
                 withTimeout(validated.timeoutMs) { executeOnce(validated) }
             } catch (e: TimeoutCancellationException) {
-                // TimeoutCancellationException перехватывается раньше CancellationException (§12).
                 AttemptOutcome.TimedOut
             } catch (e: kotlinx.coroutines.CancellationException) {
                 AttemptOutcome.Cancelled
             } catch (e: AuthException) {
-                // OAuth failures occur while buildHttpRequest obtains the initial token.
                 AttemptOutcome.NonRetryableFailure(e.errorCode, e.diagnosticMessage)
             } catch (e: IOException) {
                 AttemptOutcome.RetryableFailure(ErrorCode.NETWORK_ERROR, null)
             } catch (e: ProviderSecrets.SecretNotConfiguredException) {
-                // Секрет (API-ключ) ещё не введён пользователем — это НЕ сетевая ошибка
-                // и повтор её не исправит; трактуем как AUTH_ERROR без retry, чтобы UI
-                // (экран "Управление провайдерами", §27) мог предложить ввести ключ (§25).
                 AttemptOutcome.NonRetryableFailure(ErrorCode.AUTH_ERROR, "Секрет не настроен: ${e.secretId}")
             } catch (e: Exception) {
-                // Keep unexpected adapter/configuration failures visible and non-retryable.
-                AttemptOutcome.NonRetryableFailure(
-                    ErrorCode.PROVIDER_UNAVAILABLE,
-                    "stage=request_execution;exception=${e::class.simpleName ?: "Exception"}"
-                )
+                AttemptOutcome.NonRetryableFailure(ErrorCode.PROVIDER_UNAVAILABLE,
+                    "stage=request_execution;exception=${e::class.simpleName ?: "Exception"}")
             }
-
             when (outcome) {
                 is AttemptOutcome.Success -> {
                     val parsed = parseResponseBody(outcome.bodyRaw)
-                    return LLMResponse(
-                        requestId = validated.requestId,
-                        providerId = providerId,
-                        modelId = validated.modelId,
-                        status = ResponseStatus.SUCCESS,
-                        rawText = parsed.text,
-                        inputTokens = parsed.inputTokens,
-                        outputTokens = parsed.outputTokens,
-                        latencyMs = outcome.latencyMs
-                    )
+                    return LLMResponse(validated.requestId, providerId, validated.modelId, ResponseStatus.SUCCESS,
+                        rawText = parsed.text, inputTokens = parsed.inputTokens,
+                        outputTokens = parsed.outputTokens, latencyMs = outcome.latencyMs)
                 }
-
                 AttemptOutcome.TimedOut -> {
                     log(ErrorCode.TIMEOUT, LogLevel.WARNING, validated.requestId, "Тайм-аут ${validated.timeoutMs}ms")
                     return LLMResponse(validated.requestId, providerId, validated.modelId, ResponseStatus.TIMEOUT, errorCode = ErrorCode.TIMEOUT)
                 }
-
-                AttemptOutcome.Cancelled -> {
-                    return LLMResponse(validated.requestId, providerId, validated.modelId, ResponseStatus.CANCELLED, errorCode = ErrorCode.CANCELLED)
-                }
-
+                AttemptOutcome.Cancelled -> return LLMResponse(validated.requestId, providerId, validated.modelId, ResponseStatus.CANCELLED, errorCode = ErrorCode.CANCELLED)
                 is AttemptOutcome.AuthFailure -> {
-                    // 401 допускает однократное обновление OAuth-токена (§12).
                     if (!usedRefresh && authenticationManager?.supports(providerId) == true) {
                         usedRefresh = true
-                        try {
-                            authenticationManager.refreshAccessToken(providerId)
-                            continue // повторяем немедленно с новым токеном, без увеличения attempt
-                        } catch (e: AuthException) {
+                        try { authenticationManager.refreshAccessToken(providerId); continue }
+                        catch (e: AuthException) {
                             log(ErrorCode.AUTH_ERROR, LogLevel.ERROR, validated.requestId, "Обновление токена не удалось")
                             return LLMResponse(validated.requestId, providerId, validated.modelId, ResponseStatus.ERROR, errorCode = ErrorCode.AUTH_ERROR)
                         }
@@ -230,18 +201,16 @@ abstract class BaseHttpLLMProvider(
                     log(ErrorCode.AUTH_ERROR, LogLevel.ERROR, validated.requestId, "401 без доступного обновления токена")
                     return LLMResponse(validated.requestId, providerId, validated.modelId, ResponseStatus.ERROR, errorCode = ErrorCode.AUTH_ERROR)
                 }
-
                 is AttemptOutcome.RetryableFailure -> {
                     if (attempt >= RetryPolicy.MAX_RETRIES) {
                         log(outcome.errorCode, LogLevel.ERROR, validated.requestId, "Повторы исчерпаны")
-                        val status = if (outcome.errorCode == ErrorCode.RATE_LIMITED) ResponseStatus.RATE_LIMITED else ResponseStatus.ERROR
-                        return LLMResponse(validated.requestId, providerId, validated.modelId, status, errorCode = outcome.errorCode)
+                        return LLMResponse(validated.requestId, providerId, validated.modelId,
+                            if (outcome.errorCode == ErrorCode.RATE_LIMITED) ResponseStatus.RATE_LIMITED else ResponseStatus.ERROR,
+                            errorCode = outcome.errorCode)
                     }
                     RetryPolicy.delayBeforeRetry(attempt, outcome.retryAfterSeconds)
                     attempt += 1
-                    continue
                 }
-
                 is AttemptOutcome.NonRetryableFailure -> {
                     val level = if (outcome.errorCode == ErrorCode.AUTH_ERROR) LogLevel.ERROR else LogLevel.WARNING
                     log(outcome.errorCode, level, validated.requestId, outcome.message)
@@ -255,19 +224,14 @@ abstract class BaseHttpLLMProvider(
         val accessToken = authenticationManager?.takeIf { it.supports(providerId) }?.getCachedAccessToken(providerId)
         val httpRequest = buildHttpRequest(request, accessToken)
         val startNanos = System.nanoTime()
-
-        // OkHttp.execute() is blocking. Provider checks are initiated from viewModelScope
-        // (Android Main), so every synchronous network call must run on Dispatchers.IO.
         return withContext(Dispatchers.IO) {
             try {
                 httpClient.newCall(httpRequest).execute().use { response ->
                     val latencyMs = (System.nanoTime() - startNanos) / 1_000_000
                     if (response.isSuccessful) {
-                        val body = response.body?.string().orEmpty()
-                        AttemptOutcome.Success(body, latencyMs)
+                        AttemptOutcome.Success(response.body?.string().orEmpty(), latencyMs)
                     } else {
-                        val retryAfter = response.header("Retry-After")?.toLongOrNull()
-                        RetryPolicy.httpStatusToOutcome(response.code, retryAfter)
+                        RetryPolicy.httpStatusToOutcome(response.code, response.header("Retry-After")?.toLongOrNull())
                     }
                 }
             } catch (e: IOException) {
@@ -280,65 +244,31 @@ abstract class BaseHttpLLMProvider(
         val modelId = config.supportedModelIds.firstOrNull()
             ?: return ConnectionResult(providerId, false, ErrorCode.INVALID_REQUEST, "Не настроена модель")
         return try {
-            // Real smoke request: a registry-only check would report success even with a bad
-            // key or unreachable endpoint. This sends a tiny billable prompt to the selected API.
-            val response = sendRequest(
-                LLMRequest(
-                    requestId = "connection-test-${UUID.randomUUID()}",
-                    providerId = providerId,
-                    modelId = modelId,
-                    prompt = "Ответь одним словом: OK",
-                    temperature = 0.0,
-                    maxOutputTokens = 8,
-                    timeoutMs = 20_000
-                )
-            )
-            if (response.status == ResponseStatus.SUCCESS) {
-                ConnectionResult(providerId, success = true)
-            } else {
-                ConnectionResult(providerId, success = false,
-                    errorCode = response.errorCode ?: ErrorCode.PROVIDER_UNAVAILABLE,
-                    message = "Проверочный запрос завершился со статусом ${response.status}")
-            }
+            val response = sendRequest(LLMRequest("connection-test-${UUID.randomUUID()}", providerId, modelId,
+                "Ответь одним словом: OK", temperature = 0.0, maxOutputTokens = 8, timeoutMs = 20_000))
+            if (response.status == ResponseStatus.SUCCESS) ConnectionResult(providerId, true)
+            else ConnectionResult(providerId, false, response.errorCode ?: ErrorCode.PROVIDER_UNAVAILABLE,
+                "Проверочный запрос завершился со статусом ${response.status}")
         } catch (e: Exception) {
             log(ErrorCode.PROVIDER_UNAVAILABLE, LogLevel.WARNING, null, e.message)
-            ConnectionResult(providerId, success = false, errorCode = ErrorCode.PROVIDER_UNAVAILABLE, message = "Провайдер недоступен")
+            ConnectionResult(providerId, false, ErrorCode.PROVIDER_UNAVAILABLE, "Провайдер недоступен")
         }
     }
 
-    private fun log(
-        code: ErrorCode,
-        level: LogLevel,
-        requestId: String?,
-        rawMessage: String?,
-        exceptionClass: String? = null
-    ) {
-        errorLogManager.log(
-            LogEntry(
-                id = UUID.randomUUID().toString(),
-                timestamp = System.currentTimeMillis(),
-                level = level,
-                errorCode = code,
-                component = this::class.simpleName ?: "LLMProvider",
-                providerId = providerId,
-                modelId = null,
-                requestId = requestId,
-                message = code.name,
-                exceptionClass = exceptionClass,
-                sanitizedExceptionMessage = rawMessage?.let { exceptionSanitizer.sanitizeMessage(it, emptySet()) },
-                appVersion = appVersion,
-                relatedToUserOperation = requestId != null
-            )
-        )
+    private fun log(code: ErrorCode, level: LogLevel, requestId: String?, rawMessage: String?, exceptionClass: String? = null) {
+        errorLogManager.log(LogEntry(
+            id = UUID.randomUUID().toString(), timestamp = System.currentTimeMillis(), level = level,
+            errorCode = code, component = this::class.simpleName ?: "LLMProvider",
+            providerId = providerId, modelId = null, requestId = requestId, message = code.name,
+            exceptionClass = exceptionClass,
+            sanitizedExceptionMessage = rawMessage?.let { exceptionSanitizer.sanitizeMessage(it, emptySet()) },
+            appVersion = appVersion, relatedToUserOperation = requestId != null
+        ))
     }
 
     companion object {
         fun defaultHttpClient(connectTimeoutSeconds: Long = 10): OkHttpClient =
-            OkHttpClient.Builder()
-                .connectTimeout(connectTimeoutSeconds, TimeUnit.SECONDS)
-                // Тайм-аут конкретного запроса контролируется через withTimeout(request.timeoutMs),
-                // а не через OkHttp readTimeout, чтобы соблюсти "индивидуальный тайм-аут модели" (§12).
-                .readTimeout(0, TimeUnit.SECONDS)
-                .build()
+            OkHttpClient.Builder().connectTimeout(connectTimeoutSeconds, TimeUnit.SECONDS)
+                .readTimeout(0, TimeUnit.SECONDS).build()
     }
 }
