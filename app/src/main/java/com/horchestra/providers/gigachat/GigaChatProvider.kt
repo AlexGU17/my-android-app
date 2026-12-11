@@ -60,6 +60,7 @@ class GigaChatProvider(
             .url("${config.endpoint}/v1/chat/completions")
             .addHeader("Authorization", "Bearer $token")
             .addHeader("Content-Type", "application/json")
+            .addHeader("User-Agent", "H-Orchestra-Android")
             .post(bodyJson.toString().toRequestBody("application/json".toMediaType()))
             .build()
     }

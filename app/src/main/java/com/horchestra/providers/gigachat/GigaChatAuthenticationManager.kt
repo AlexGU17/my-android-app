@@ -20,6 +20,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.UUID
+import java.util.Base64
 
 /**
  * OAuth2 client_credentials для GigaChat.
@@ -63,6 +64,26 @@ class GigaChatAuthenticationManager(
                     stage = "oauth_credentials"
                 )
             }
+            val decodedCredentials = try {
+                Base64.getDecoder().decode(normalizedAuthKey).toString(Charsets.UTF_8)
+            } catch (e: IllegalArgumentException) {
+                throw AuthException(
+                    ErrorCode.AUTH_ERROR,
+                    "GigaChat Authorization Key is not valid Base64",
+                    e,
+                    stage = "oauth_credentials",
+                    safeDetail = "oauth_reason=authorization_key_invalid_base64"
+                )
+            }
+            val separator = decodedCredentials.indexOf(':')
+            if (separator <= 0 || separator == decodedCredentials.lastIndex) {
+                throw AuthException(
+                    ErrorCode.AUTH_ERROR,
+                    "GigaChat Authorization Key must encode Client ID and Client Secret",
+                    stage = "oauth_credentials",
+                    safeDetail = "oauth_reason=authorization_key_format_invalid"
+                )
+            }
 
             val request = Request.Builder()
                 .url(oauthEndpoint)
@@ -70,6 +91,7 @@ class GigaChatAuthenticationManager(
                 .header("RqUID", UUID.randomUUID().toString())
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .header("Accept", "application/json")
+                .header("User-Agent", "H-Orchestra-Android")
                 .post("scope=${scope.trim().uppercase()}".toRequestBody("application/x-www-form-urlencoded".toMediaType()))
                 .build()
 
@@ -174,6 +196,9 @@ class GigaChatAuthenticationManager(
         val message = fields["message"]?.jsonPrimitive?.contentOrNull
             ?.trim()?.lowercase().orEmpty()
         val reason = when {
+            serverCode == "4" || message.contains("can't decode 'authorization' header") ||
+                message.contains("cannot decode 'authorization' header") -> "authorization_key_invalid_base64"
+            serverCode == "6" || message.contains("credentials doesn't match db data") -> "authorization_key_scope_mismatch"
             message.contains("scope is empty") -> "scope_empty"
             message.contains("scope data format invalid") -> "scope_invalid"
             message.contains("scope from db") || message.contains("consumed scope") -> "scope_mismatch"
