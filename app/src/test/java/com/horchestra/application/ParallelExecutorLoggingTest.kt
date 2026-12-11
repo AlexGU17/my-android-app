@@ -23,6 +23,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ParallelExecutorLoggingTest : BoundedTest() {
+    @Test fun streamingExecutionPreservesOperationCorrelation() = runBlocking {
+        val provider = CorrelatedProvider()
+        val executor = DefaultParallelExecutor(SingleProviderManager(provider), RecordingErrorLogManager(), DefaultExceptionSanitizer(), "test")
+        val request = request(provider.providerId).copy(requestId = "attempt-1", operationId = "operation-1")
+        val ready = mutableListOf<LLMResponse>()
+
+        val result = executor.executeStreaming(listOf(request), onDelta = { _, _ -> }) { ready += it }
+
+        assertEquals("attempt-1", result.single().requestId)
+        assertEquals("operation-1", result.single().operationId)
+        assertEquals("operation-1", ready.single().operationId)
+    }
+
     @Test fun missingProviderIsReturnedAsErrorAndLogged() = runBlocking {
         val logs = RecordingErrorLogManager()
         val executor = DefaultParallelExecutor(EmptyProviderManager, logs, DefaultExceptionSanitizer(), "test")
@@ -51,6 +64,14 @@ class ParallelExecutorLoggingTest : BoundedTest() {
         requestId = "request-1", providerId = providerId, modelId = "model-1",
         prompt = "test", timeoutMs = 5_000L
     )
+}
+
+private class CorrelatedProvider : LLMProvider {
+    override val providerId = "correlated"
+    override suspend fun getModels() = emptyList<ModelInfo>()
+    override suspend fun sendRequest(request: LLMRequest) =
+        LLMResponse(request.requestId, providerId, request.modelId, ResponseStatus.SUCCESS, rawText = "ok")
+    override suspend fun testConnection() = ConnectionResult(providerId, true)
 }
 
 private object EmptyProviderManager : ProviderManager {
