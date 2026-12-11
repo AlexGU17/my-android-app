@@ -71,7 +71,7 @@ class DefaultParallelExecutor(
                     val provider = providerManager.get(request.providerId)
                     if (provider == null) {
                         LLMResponse(request.requestId, request.providerId, request.modelId,
-                            ResponseStatus.ERROR, errorCode = ErrorCode.PROVIDER_UNAVAILABLE)
+                            ResponseStatus.ERROR, errorCode = ErrorCode.PROVIDER_UNAVAILABLE, operationId = request.operationId)
                     } else {
                         try {
                             provider.sendRequestStreaming(request) { delta -> onDelta(request, delta) }
@@ -79,12 +79,13 @@ class DefaultParallelExecutor(
                         catch (e: Exception) {
                             log(request, ErrorCode.UNKNOWN_ERROR, e.message)
                             LLMResponse(request.requestId, request.providerId, request.modelId,
-                                ResponseStatus.ERROR, errorCode = ErrorCode.UNKNOWN_ERROR)
+                                ResponseStatus.ERROR, errorCode = ErrorCode.UNKNOWN_ERROR, operationId = request.operationId)
                         }
                     }
                 }
-                results[index] = response
-                onResponseReady(response)
+                val correlated = response.copy(operationId = request.operationId)
+                results[index] = correlated
+                onResponseReady(correlated)
             }
         }
         try { jobs.forEach { it.join() } }
@@ -93,7 +94,7 @@ class DefaultParallelExecutor(
                 requests.forEachIndexed { index, request ->
                     if (results[index] == null) {
                         val cancelled = LLMResponse(request.requestId, request.providerId, request.modelId,
-                            ResponseStatus.CANCELLED, errorCode = ErrorCode.CANCELLED)
+                            ResponseStatus.CANCELLED, errorCode = ErrorCode.CANCELLED, operationId = request.operationId)
                         results[index] = cancelled
                         onResponseReady(cancelled)
                     }
@@ -139,7 +140,8 @@ class DefaultParallelExecutor(
                             providerId = request.providerId,
                             modelId = request.modelId,
                             status = ResponseStatus.CANCELLED,
-                            errorCode = ErrorCode.CANCELLED
+                            errorCode = ErrorCode.CANCELLED,
+                            operationId = request.operationId
                         )
                         results[index] = cancelled
                         onResponseReady(cancelled)
