@@ -7,7 +7,7 @@ This stage preserves the existing Core architecture, existing provider adapters,
 
 ## 1. LLM Provider contract
 
-The existing `LLMProvider` remains the only provider adapter contract. Orchestrator and ParallelExecutor must depend on `ProviderManager` / `LLMProvider`, never on concrete adapter classes.
+The existing `LLMProvider` remains the only provider adapter contract. `LLMRequest.requestId` identifies one provider/model attempt; optional `operationId` correlates attempts belonging to the same Orchestrator operation. Orchestrator now generates distinct attempt IDs, and ParallelExecutor propagates the operation ID to terminal responses. Orchestrator and ParallelExecutor must depend on `ProviderManager` / `LLMProvider`, never on concrete adapter classes.
 
 Compatibility rules:
 
@@ -88,7 +88,7 @@ Do not claim this acceptance is met using a fake runtime or a placeholder file.
 
 The persistent `ConfiguredProviderRegistry` remains the single configuration path and delegates active instances to `ProviderManager`.
 
-Current built-in managed types are OpenAI-compatible, DeepSeek, Qwen, GigaChat, and YandexGPT. OpenAI is not currently a separate managed type in this registry. Any OpenAI-compatible endpoint is represented by OPENAI_COMPATIBLE, not by a distinct OpenAI adapter.
+Current built-in managed types include native OpenAI, OpenAI-compatible endpoints, DeepSeek, Qwen, GigaChat, and YandexGPT. Native OpenAI is now registered as its own managed type; user-defined OpenAI-compatible endpoints remain separate.
 
 Acceptance:
 
