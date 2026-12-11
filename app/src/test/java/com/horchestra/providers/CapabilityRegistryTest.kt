@@ -1,7 +1,5 @@
 package com.horchestra.providers
 
-import com.horchestra.domain.ErrorCode
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,7 +46,7 @@ class CapabilityRegistryTest {
     )
 
     private open class LegacyProvider : LLMProvider {
-        override val providerId = "legacy"
+        override open val providerId = "legacy"
         override suspend fun getModels() = listOf(ModelInfo(providerId, "model", "Model"))
         override suspend fun sendRequest(request: LLMRequest) =
             LLMResponse(request.requestId, providerId, request.modelId, ResponseStatus.SUCCESS, rawText = "ok")
