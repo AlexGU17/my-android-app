@@ -25,5 +25,20 @@ interface AuthenticationManager {
     suspend fun refreshAccessToken(providerId: String): String
 }
 
-class AuthException(val errorCode: ErrorCode, message: String, cause: Throwable? = null) :
-    Exception(message, cause)
+class AuthException(
+    val errorCode: ErrorCode,
+    message: String,
+    cause: Throwable? = null,
+    /** Stable stage identifier; never contains endpoint, credentials, or response body. */
+    val stage: String = "provider_auth",
+    val httpStatus: Int? = null
+) : Exception(message, cause) {
+    /** Safe, structured diagnostic suitable for the local error log. */
+    val diagnosticMessage: String
+        get() = buildString {
+            append("stage=").append(stage)
+            httpStatus?.let { append(";http_status=").append(it) }
+            append(";error_code=").append(errorCode.name)
+            cause?.let { append(";cause=").append(it::class.simpleName ?: "Exception") }
+        }
+}

@@ -41,7 +41,21 @@ class YandexGptProvider(
         config.supportedModelIds.map { ModelInfo(providerId, it, it) }
 
     override suspend fun buildHttpRequest(request: LLMRequest, accessToken: String?, streaming: Boolean): Request {
+        if (folderId.isBlank()) {
+            throw AuthException(
+                com.horchestra.domain.ErrorCode.INVALID_REQUEST,
+                "YandexGPT folder ID is not configured",
+                stage = "provider_configuration"
+            )
+        }
         val apiKey = apiKeyProvider()
+        if (apiKey.isBlank()) {
+            throw AuthException(
+                com.horchestra.domain.ErrorCode.AUTH_ERROR,
+                "YandexGPT API key is empty",
+                stage = "provider_credentials"
+            )
+        }
 
         val bodyJson = buildJsonObject {
             put("modelUri", "gpt://$folderId/${request.modelId}")

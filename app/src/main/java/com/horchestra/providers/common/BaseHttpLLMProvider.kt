@@ -116,6 +116,14 @@ abstract class BaseHttpLLMProvider(
         } catch (e: CancellationException) {
             call?.cancel()
             throw e
+        } catch (e: AuthException) {
+            call?.cancel()
+            log(e.errorCode, LogLevel.ERROR, validated.requestId, e.diagnosticMessage, e::class.simpleName)
+            return LLMResponse(validated.requestId, providerId, validated.modelId, ResponseStatus.ERROR, errorCode = e.errorCode)
+        } catch (e: ProviderSecrets.SecretNotConfiguredException) {
+            call?.cancel()
+            log(ErrorCode.AUTH_ERROR, LogLevel.ERROR, validated.requestId, "stage=provider_credentials", e::class.simpleName)
+            return LLMResponse(validated.requestId, providerId, validated.modelId, ResponseStatus.ERROR, errorCode = ErrorCode.AUTH_ERROR)
         } catch (e: StreamingHttpException) {
             val code = when (e.statusCode) { 401, 403 -> ErrorCode.AUTH_ERROR; 429 -> ErrorCode.RATE_LIMITED; else -> ErrorCode.PROVIDER_UNAVAILABLE }
             log(code, LogLevel.ERROR, validated.requestId, "HTTP ${e.statusCode}")
@@ -164,6 +172,9 @@ abstract class BaseHttpLLMProvider(
                 AttemptOutcome.TimedOut
             } catch (e: kotlinx.coroutines.CancellationException) {
                 AttemptOutcome.Cancelled
+            } catch (e: AuthException) {
+                // OAuth failures occur while buildHttpRequest obtains the initial token.
+                AttemptOutcome.NonRetryableFailure(e.errorCode, e.diagnosticMessage)
             } catch (e: IOException) {
                 AttemptOutcome.RetryableFailure(ErrorCode.NETWORK_ERROR, null)
             } catch (e: ProviderSecrets.SecretNotConfiguredException) {
@@ -225,7 +236,8 @@ abstract class BaseHttpLLMProvider(
                 }
 
                 is AttemptOutcome.NonRetryableFailure -> {
-                    log(outcome.errorCode, LogLevel.WARNING, validated.requestId, outcome.message)
+                    val level = if (outcome.errorCode == ErrorCode.AUTH_ERROR) LogLevel.ERROR else LogLevel.WARNING
+                    log(outcome.errorCode, level, validated.requestId, outcome.message)
                     return LLMResponse(validated.requestId, providerId, validated.modelId, ResponseStatus.ERROR, errorCode = outcome.errorCode)
                 }
             }
@@ -283,7 +295,13 @@ abstract class BaseHttpLLMProvider(
         }
     }
 
-    private fun log(code: ErrorCode, level: LogLevel, requestId: String?, rawMessage: String?) {
+    private fun log(
+        code: ErrorCode,
+        level: LogLevel,
+        requestId: String?,
+        rawMessage: String?,
+        exceptionClass: String? = null
+    ) {
         errorLogManager.log(
             LogEntry(
                 id = UUID.randomUUID().toString(),
@@ -295,6 +313,7 @@ abstract class BaseHttpLLMProvider(
                 modelId = null,
                 requestId = requestId,
                 message = code.name,
+                exceptionClass = exceptionClass,
                 sanitizedExceptionMessage = rawMessage?.let { exceptionSanitizer.sanitizeMessage(it, emptySet()) },
                 appVersion = appVersion,
                 relatedToUserOperation = requestId != null

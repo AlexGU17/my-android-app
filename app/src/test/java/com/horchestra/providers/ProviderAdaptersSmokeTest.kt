@@ -93,6 +93,89 @@ class ProviderAdaptersSmokeTest : BoundedTest() {
     }
 
 
+    @Test fun gigaChatOAuthUnauthorizedIsReportedAsAuthErrorWithSafeDiagnostics() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"invalid_client","detail":"must-not-be-logged"}"""))
+            val client = GigaChatHttpClientFactory.create(null)
+            val auth = GigaChatAuthenticationManager(client, server.url("/oauth").toString(), "GIGACHAT_API_PERS") {
+                "test-only-client-credentials"
+            }
+            val provider = GigaChatProvider(
+                config("gigachat", server.url("/").toString().trimEnd('/'), "GigaChat",
+                    GigaChatProvider.defaultParameterRanges()),
+                client, auth, logs, sanitizer, "test"
+            )
+            val response = provider.sendRequest(
+                LLMRequest("oauth-401", "gigachat", "GigaChat", "Hello", timeoutMs = 5_000)
+            )
+            assertEquals(ResponseStatus.ERROR, response.status)
+            assertEquals(com.horchestra.domain.ErrorCode.AUTH_ERROR, response.errorCode)
+            val diagnostic = logs.entries.last().sanitizedExceptionMessage.orEmpty()
+            assertTrue(diagnostic.contains("stage=oauth_token"))
+            assertTrue(diagnostic.contains("http_status=401"))
+            assertTrue(!diagnostic.contains("must-not-be-logged"))
+            assertTrue(!diagnostic.contains("test-only-client-credentials"))
+        }
+    }
+
+    @Test fun gigaChatOAuthMalformedSuccessResponseIsNotReportedAsNetworkFailure() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(jsonResponse("not-json"))
+            val client = GigaChatHttpClientFactory.create(null)
+            val auth = GigaChatAuthenticationManager(client, server.url("/oauth").toString(), "GIGACHAT_API_PERS") {
+                "test-only-client-credentials"
+            }
+            val provider = GigaChatProvider(
+                config("gigachat", server.url("/").toString().trimEnd('/'), "GigaChat",
+                    GigaChatProvider.defaultParameterRanges()),
+                client, auth, logs, sanitizer, "test"
+            )
+            val response = provider.sendRequest(
+                LLMRequest("oauth-malformed", "gigachat", "GigaChat", "Hello", timeoutMs = 5_000)
+            )
+            assertEquals(ResponseStatus.ERROR, response.status)
+            assertEquals(com.horchestra.domain.ErrorCode.PROVIDER_UNAVAILABLE, response.errorCode)
+            assertTrue(logs.entries.last().sanitizedExceptionMessage.orEmpty().contains("stage=oauth_response"))
+        }
+    }
+
+    @Test fun yandexGptHttpForbiddenIsReportedAsAuthenticationError() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(403).setBody("""{"message":"permission denied"}"""))
+            val provider = YandexGptProvider(
+                config("yandexgpt", server.url("/").toString().trimEnd('/'), "yandexgpt/latest",
+                    YandexGptProvider.defaultParameterRanges()),
+                OkHttpClient(), logs, sanitizer, "test", "folder-test"
+            ) { "test-only-yandex-key" }
+            val response = provider.sendRequest(
+                LLMRequest("yandex-403", "yandexgpt", "yandexgpt/latest", "Hello", timeoutMs = 5_000)
+            )
+            assertEquals(ResponseStatus.ERROR, response.status)
+            assertEquals(com.horchestra.domain.ErrorCode.AUTH_ERROR, response.errorCode)
+            assertTrue(logs.entries.last().sanitizedExceptionMessage.orEmpty().contains("HTTP 403"))
+        }
+    }
+
+    @Test fun yandexGptMissingApiKeyIsReportedAsAuthenticationErrorWithoutNetworkCall() = runBlocking {
+        MockWebServer().use { server ->
+            val provider = YandexGptProvider(
+                config("yandexgpt", server.url("/").toString().trimEnd('/'), "yandexgpt/latest",
+                    YandexGptProvider.defaultParameterRanges()),
+                OkHttpClient(), logs, sanitizer, "test", "folder-test"
+            ) {
+                throw com.horchestra.security.ProviderSecrets.SecretNotConfiguredException(
+                    com.horchestra.security.ProviderSecrets.YANDEXGPT_API_KEY
+                )
+            }
+            val response = provider.sendRequest(
+                LLMRequest("yandex-no-key", "yandexgpt", "yandexgpt/latest", "Hello", timeoutMs = 5_000)
+            )
+            assertEquals(ResponseStatus.ERROR, response.status)
+            assertEquals(com.horchestra.domain.ErrorCode.AUTH_ERROR, response.errorCode)
+            assertEquals(0, server.requestCount)
+        }
+    }
+
     @Test fun deepSeekStreamsIncrementalSseDeltas() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(200).setHeader("Content-Type", "text/event-stream")
@@ -165,7 +248,8 @@ class ProviderAdaptersSmokeTest : BoundedTest() {
         .setBody(body)
 
     private class TestErrorLogManager : ErrorLogManager {
-        override fun log(entry: LogEntry) = Unit
+        val entries = mutableListOf<LogEntry>()
+        override fun log(entry: LogEntry) { entries += entry }
         override suspend fun query(from: Long, to: Long, levels: Set<LogLevel>, component: String?, providerId: String?) = emptyList<LogEntry>()
         override suspend fun components() = emptyList<String>()
         override suspend fun providers() = emptyList<String>()
