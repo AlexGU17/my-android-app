@@ -10,6 +10,12 @@ import com.horchestra.domain.ErrorCode
 interface LLMProvider {
     val providerId: String
 
+    /**
+     * Explicit opt-in capabilities. The empty default preserves source compatibility
+     * for existing adapters and prevents unverified features being advertised.
+     */
+    val capabilities: ProviderCapabilities get() = ProviderCapabilities.NONE
+
     suspend fun getModels(): List<ModelInfo>
 
     /** Каждый запрос должен содержать индивидуальные providerId и modelId (§4). */
