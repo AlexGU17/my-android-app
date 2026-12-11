@@ -33,6 +33,8 @@ class ProviderSetupViewModel @Inject constructor(
     val saving: StateFlow<Boolean> = _saving.asStateFlow()
     private val _testing = MutableStateFlow<String?>(null)
     val testing: StateFlow<String?> = _testing.asStateFlow()
+    private val _connectionChecks = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    val connectionChecks: StateFlow<Map<String, Boolean>> = _connectionChecks.asStateFlow()
     private val _certificateStatus = MutableStateFlow(if (gigaChatCertificateStore.isInstalled()) "Корневой сертификат GigaChat установлен." else "Корневой сертификат GigaChat не импортирован.")
     val certificateStatus: StateFlow<String> = _certificateStatus.asStateFlow()
 
@@ -131,14 +133,23 @@ class ProviderSetupViewModel @Inject constructor(
 
     fun testConnection(providerId: String) { viewModelScope.launch {
         _testing.value = providerId
-        runCatching { registry.testConnection(providerId) }
-            .onSuccess { result -> _status.value = when {
+        _connectionChecks.value = _connectionChecks.value - providerId
+        try {
+            val result = registry.testConnection(providerId)
+            val success = result?.success == true
+            _connectionChecks.value = _connectionChecks.value + (providerId to success)
+            _status.value = when {
                 result == null -> "Провайдер не зарегистрирован или ключ не восстановлен."
                 result.success -> "Проверка подключения успешна: $providerId"
                 else -> "Проверка не пройдена: ${result.errorCode?.name ?: "ошибка провайдера"}"
-            } }
-            .onFailure { logFailure(it); _status.value = "Ошибка проверки: ${it::class.simpleName}" }
-        _testing.value = null
+            }
+        } catch (error: Exception) {
+            _connectionChecks.value = _connectionChecks.value + (providerId to false)
+            logFailure(error)
+            _status.value = "Ошибка проверки: ${error::class.simpleName}"
+        } finally {
+            _testing.value = null
+        }
     } }
 
     fun removeProvider(providerId: String) { viewModelScope.launch {

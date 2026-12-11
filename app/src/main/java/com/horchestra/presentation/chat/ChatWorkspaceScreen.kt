@@ -15,6 +15,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -177,21 +178,28 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
             Text(status.orEmpty(), color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
         }
 
-        OutlinedTextField(
-            value = draft, onValueChange = { draft = it },
-            modifier = Modifier.fillMaxWidth(), label = { Text("Сообщение") },
-            enabled = selectedId != null && !sending, minLines = 2, maxLines = 4
-        )
-        if (sending) {
-            Button(onClick = { viewModel.cancelGeneration() }, modifier = Modifier.fillMaxWidth()) {
-                Text("Отменить генерацию")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedTextField(
+                value = draft, onValueChange = { draft = it },
+                modifier = Modifier.weight(1f), label = { Text("Сообщение") },
+                enabled = selectedId != null && !sending, minLines = 2, maxLines = 4
+            )
+            if (sending) {
+                TextButton(onClick = { viewModel.cancelGeneration() }) { Text("Отмена") }
+            } else {
+                IconButton(
+                    onClick = { viewModel.sendMessage(draft); draft = "" },
+                    enabled = selectedId != null && draft.isNotBlank() && modelId != null
+                ) {
+                    Text("➤", style = MaterialTheme.typography.headlineSmall,
+                        color = if (selectedId != null && draft.isNotBlank() && modelId != null)
+                            MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
+                }
             }
-        } else {
-            Button(
-                onClick = { viewModel.sendMessage(draft); draft = "" },
-                enabled = selectedId != null && draft.isNotBlank() && modelId != null,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Отправить") }
         }
     }
 }

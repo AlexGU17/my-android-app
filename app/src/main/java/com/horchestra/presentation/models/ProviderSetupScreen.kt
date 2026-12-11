@@ -12,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -23,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -37,6 +39,7 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
     val providers by viewModel.providers.collectAsStateWithLifecycle()
     val saving by viewModel.saving.collectAsStateWithLifecycle()
     val testing by viewModel.testing.collectAsStateWithLifecycle()
+    val connectionChecks by viewModel.connectionChecks.collectAsStateWithLifecycle()
     val certificateStatus by viewModel.certificateStatus.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val certificatePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -166,7 +169,16 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                     Text(parts.getOrElse(1) { id }, style = MaterialTheme.typography.bodyMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { viewModel.testConnection(id) }, enabled = testing == null && !saving) {
+                        val checkColor = when (connectionChecks[id]) {
+                            true -> Color(0xFF2E7D32)
+                            false -> MaterialTheme.colorScheme.error
+                            null -> MaterialTheme.colorScheme.primary
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.testConnection(id) },
+                            enabled = testing == null && !saving,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = checkColor)
+                        ) {
                             Text(if (testing == id) "Проверка…" else "Проверить API")
                         }
                         OutlinedButton(onClick = { removeId = id }) { Text("Удалить") }
