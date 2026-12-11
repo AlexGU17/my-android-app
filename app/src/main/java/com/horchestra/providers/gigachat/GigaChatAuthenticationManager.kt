@@ -12,6 +12,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -54,7 +55,8 @@ class GigaChatAuthenticationManager(
                     stage = "oauth_credentials"
                 )
             }
-            if (authKey.isBlank()) {
+            val normalizedAuthKey = authKey.trim().removePrefix("Basic ").trim().filterNot(Char::isWhitespace)
+            if (normalizedAuthKey.isBlank()) {
                 throw AuthException(
                     ErrorCode.AUTH_ERROR,
                     "GigaChat authorization credentials are empty",
@@ -64,16 +66,17 @@ class GigaChatAuthenticationManager(
 
             val request = Request.Builder()
                 .url(oauthEndpoint)
-                .header("Authorization", "Basic $authKey")
+                .header("Authorization", "Basic $normalizedAuthKey")
                 .header("RqUID", UUID.randomUUID().toString())
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .header("Accept", "application/json")
-                .post("scope=$scope".toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+                .post("scope=${scope.trim().uppercase()}".toRequestBody("application/x-www-form-urlencoded".toMediaType()))
                 .build()
 
             withContext(Dispatchers.IO) {
                 httpClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
+                        val errorBody = response.body?.string().orEmpty()
                         val code = when (response.code) {
                             400, 401, 403 -> ErrorCode.AUTH_ERROR
                             429 -> ErrorCode.RATE_LIMITED
@@ -84,7 +87,8 @@ class GigaChatAuthenticationManager(
                             code,
                             "GigaChat OAuth request failed",
                             stage = "oauth_token",
-                            httpStatus = response.code
+                            httpStatus = response.code,
+                            safeDetail = safeOAuthErrorDetail(errorBody)
                         )
                     }
 
@@ -161,6 +165,26 @@ class GigaChatAuthenticationManager(
                 stage = "oauth_response"
             )
         }
+    }
+
+    private fun safeOAuthErrorDetail(body: String): String? {
+        val fields = runCatching { Json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
+        val serverCode = fields["code"]?.jsonPrimitive?.contentOrNull
+            ?.takeIf { it.matches(Regex("[A-Za-z0-9_.-]{1,32}")) }
+        val message = fields["message"]?.jsonPrimitive?.contentOrNull
+            ?.trim()?.lowercase().orEmpty()
+        val reason = when {
+            message.contains("scope is empty") -> "scope_empty"
+            message.contains("scope data format invalid") -> "scope_invalid"
+            message.contains("scope from db") || message.contains("consumed scope") -> "scope_mismatch"
+            message.contains("invalid_client") || message.contains("invalid authorization") -> "authorization_key_rejected"
+            message.contains("unauthorized") -> "authorization_rejected"
+            else -> null
+        }
+        return listOfNotNull(
+            serverCode?.let { "oauth_server_code=$it" },
+            reason?.let { "oauth_reason=$it" }
+        ).takeIf { it.isNotEmpty() }?.joinToString(";")
     }
 
     private companion object {

@@ -31,7 +31,9 @@ class AuthException(
     cause: Throwable? = null,
     /** Stable stage identifier; never contains endpoint, credentials, or response body. */
     val stage: String = "provider_auth",
-    val httpStatus: Int? = null
+    val httpStatus: Int? = null,
+    /** Whitelisted server diagnostic; never contains raw response text or credentials. */
+    val safeDetail: String? = null
 ) : Exception(message, cause) {
     /** Safe, structured diagnostic suitable for the local error log. */
     val diagnosticMessage: String
@@ -39,6 +41,7 @@ class AuthException(
             append("stage=").append(stage)
             httpStatus?.let { append(";http_status=").append(it) }
             append(";error_code=").append(errorCode.name)
+            safeDetail?.let { append(";").append(it) }
             cause?.let { append(";cause=").append(it::class.simpleName ?: "Exception") }
         }
 }

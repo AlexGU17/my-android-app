@@ -120,7 +120,8 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
                 OutlinedTextField(models, { models = it }, Modifier.fillMaxWidth(), label = { Text("Модели (через запятую)") })
                 secretField(apiKey, { apiKey = it }, "Authorization Key (Base64)")
                 OutlinedTextField(scope, { scope = it }, Modifier.fillMaxWidth(), label = { Text("OAuth scope: PERS / B2B / CORP") }, singleLine = true)
-                Text("Допустимые значения: GIGACHAT_API_PERS, GIGACHAT_API_B2B, GIGACHAT_API_CORP.")
+                Text("Допустимые значения: GIGACHAT_API_PERS, GIGACHAT_API_B2B, GIGACHAT_API_CORP. Выбери scope, соответствующий типу доступа, для которого выпущен Authorization Key.")
+                Text("Вставляй именно Authorization Key из кабинета GigaChat (Base64), без Client Secret отдельно. Можно вставить значение с префиксом Basic — приложение удалит его автоматически. При HTTP 400 проверь соответствие scope и ключа.")
                 saveButton(saving, apiKey.isNotBlank() && models.isNotBlank()) {
                     viewModel.addGigaChat(apiKey, models, scope, endpoint); apiKey = ""
                 }
