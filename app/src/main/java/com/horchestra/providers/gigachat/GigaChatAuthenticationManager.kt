@@ -5,6 +5,8 @@ import com.horchestra.providers.AuthException
 import com.horchestra.providers.AuthenticationManager
 import com.horchestra.security.ProviderSecrets
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -65,58 +67,80 @@ class GigaChatAuthenticationManager(
                 .header("Authorization", "Basic $authKey")
                 .header("RqUID", UUID.randomUUID().toString())
                 .header("Content-Type", "application/x-www-form-urlencoded")
+                .header("Accept", "application/json")
                 .post("scope=$scope".toRequestBody("application/x-www-form-urlencoded".toMediaType()))
                 .build()
 
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    val code = when (response.code) {
-                        400, 401, 403 -> ErrorCode.AUTH_ERROR
-                        429 -> ErrorCode.RATE_LIMITED
-                        in 500..599 -> ErrorCode.PROVIDER_UNAVAILABLE
-                        else -> ErrorCode.PROVIDER_UNAVAILABLE
+            withContext(Dispatchers.IO) {
+                httpClient.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        val code = when (response.code) {
+                            400, 401, 403 -> ErrorCode.AUTH_ERROR
+                            429 -> ErrorCode.RATE_LIMITED
+                            in 500..599 -> ErrorCode.PROVIDER_UNAVAILABLE
+                            else -> ErrorCode.PROVIDER_UNAVAILABLE
+                        }
+                        throw AuthException(
+                            code,
+                            "GigaChat OAuth request failed",
+                            stage = "oauth_token",
+                            httpStatus = response.code
+                        )
                     }
-                    throw AuthException(
-                        code,
-                        "GigaChat OAuth request failed",
-                        stage = "oauth_token",
-                        httpStatus = response.code
-                    )
-                }
 
-                val body = response.body?.string().orEmpty()
-                val tokenData = try {
-                    Json.parseToJsonElement(body).jsonObject
-                } catch (e: Exception) {
-                    throw AuthException(
-                        ErrorCode.PROVIDER_UNAVAILABLE,
-                        "GigaChat OAuth returned an invalid response",
-                        e,
-                        stage = "oauth_response",
-                        httpStatus = response.code
-                    )
-                }
+                    val body = response.body?.string().orEmpty()
+                    val tokenData = try {
+                        Json.parseToJsonElement(body).jsonObject
+                    } catch (e: Exception) {
+                        throw AuthException(
+                            ErrorCode.PROVIDER_UNAVAILABLE,
+                            "GigaChat OAuth returned an invalid response",
+                            e,
+                            stage = "oauth_response",
+                            httpStatus = response.code
+                        )
+                    }
 
-                val token = tokenData["access_token"]?.jsonPrimitive?.content
-                    ?.takeIf { it.isNotBlank() }
-                    ?: throw AuthException(
+                    val token = try {
+                        tokenData["access_token"]?.jsonPrimitive?.content
+                            ?.takeIf { it.isNotBlank() }
+                    } catch (e: Exception) {
+                        throw AuthException(
+                            ErrorCode.PROVIDER_UNAVAILABLE,
+                            "GigaChat OAuth access token has an invalid type",
+                            e,
+                            stage = "oauth_access_token",
+                            httpStatus = response.code
+                        )
+                    } ?: throw AuthException(
                         ErrorCode.PROVIDER_UNAVAILABLE,
                         "GigaChat OAuth response does not contain an access token",
-                        stage = "oauth_response",
+                        stage = "oauth_access_token",
                         httpStatus = response.code
                     )
 
-                val expiresAtRaw = tokenData["expires_at"]?.jsonPrimitive?.longOrNull
-                val expiresAt = when {
-                    expiresAtRaw == null -> System.currentTimeMillis() + DEFAULT_TOKEN_TTL_MS
-                    expiresAtRaw < 10_000_000_000L -> expiresAtRaw * 1000
-                    else -> expiresAtRaw
+                    val expiresAtRaw = try {
+                        tokenData["expires_at"]?.jsonPrimitive?.longOrNull
+                    } catch (e: Exception) {
+                        throw AuthException(
+                            ErrorCode.PROVIDER_UNAVAILABLE,
+                            "GigaChat OAuth expiry field has an invalid type",
+                            e,
+                            stage = "oauth_expiry",
+                            httpStatus = response.code
+                        )
+                    }
+                    val expiresAt = when {
+                        expiresAtRaw == null -> System.currentTimeMillis() + DEFAULT_TOKEN_TTL_MS
+                        expiresAtRaw < 10_000_000_000L -> expiresAtRaw * 1000
+                        else -> expiresAtRaw
+                    }
+                    // Refresh one minute before expiry to avoid racing the provider's token clock.
+                    cachedToken = token
+                    expiresAtEpochMs = (expiresAt - TOKEN_EXPIRY_SKEW_MS)
+                        .coerceAtLeast(System.currentTimeMillis())
+                    token
                 }
-                // Refresh one minute before expiry to avoid racing the provider's token clock.
-                cachedToken = token
-                expiresAtEpochMs = (expiresAt - TOKEN_EXPIRY_SKEW_MS)
-                    .coerceAtLeast(System.currentTimeMillis())
-                token
             }
         } catch (e: AuthException) {
             throw e

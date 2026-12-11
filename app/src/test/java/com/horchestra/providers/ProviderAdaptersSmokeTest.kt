@@ -14,6 +14,11 @@ import com.horchestra.providers.gigachat.GigaChatProvider
 import com.horchestra.providers.qwen.QwenProvider
 import com.horchestra.providers.yandexgpt.YandexGptProvider
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.CompletableDeferred
@@ -23,8 +28,10 @@ import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.Executors
 
 class ProviderAdaptersSmokeTest : BoundedTest() {
     private val logs = TestErrorLogManager()
@@ -87,11 +94,65 @@ class ProviderAdaptersSmokeTest : BoundedTest() {
             assertEquals("/api/v2/oauth", oauth.path)
             assertEquals("Basic base64-authorization-key", oauth.getHeader("Authorization"))
             val chat = server.takeRequest()
-            assertEquals("/api/v1/chat/completions", chat.path)
+            assertEquals("/v1/chat/completions", chat.path)
             assertEquals("Bearer mock-access-token", chat.getHeader("Authorization"))
         }
     }
 
+
+    @Test fun providerHttpCallsAreDispatchedOffAndroidMainThread() = runBlocking {
+        val uiDispatcher = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "android-ui-test")
+        }.asCoroutineDispatcher()
+        Dispatchers.setMain(uiDispatcher)
+        try {
+            MockWebServer().use { server ->
+                server.enqueue(jsonResponse("""{"access_token":"mock-access-token","expires_at":4102444800}"""))
+                server.enqueue(jsonResponse(OPENAI_RESPONSE))
+                val observedThreads = java.util.Collections.synchronizedList(mutableListOf<String>())
+                val client = GigaChatHttpClientFactory.create(null).newBuilder()
+                    .addInterceptor { chain ->
+                        observedThreads += Thread.currentThread().name
+                        chain.proceed(chain.request())
+                    }.build()
+                val auth = GigaChatAuthenticationManager(
+                    client, server.url("/oauth").toString(), "GIGACHAT_API_PERS"
+                ) { "test-only-authorization-key" }
+                val giga = GigaChatProvider(
+                    config("gigachat", server.url("/").toString().trimEnd('/'), "GigaChat",
+                        GigaChatProvider.defaultParameterRanges()),
+                    client, auth, logs, sanitizer, "test"
+                )
+                val gigaResult = withContext(Dispatchers.Main) { giga.testConnection() }
+                assertTrue(gigaResult.success)
+                assertEquals("/oauth", server.takeRequest().path)
+                assertEquals("/v1/chat/completions", server.takeRequest().path)
+                assertTrue(observedThreads.isNotEmpty())
+                assertTrue(observedThreads.none { it == "android-ui-test" })
+            }
+
+            MockWebServer().use { server ->
+                server.enqueue(jsonResponse(YANDEX_RESPONSE))
+                val observedThreads = java.util.Collections.synchronizedList(mutableListOf<String>())
+                val client = OkHttpClient.Builder().addInterceptor { chain ->
+                    observedThreads += Thread.currentThread().name
+                    chain.proceed(chain.request())
+                }.build()
+                val yandex = YandexGptProvider(
+                    config("yandexgpt", server.url("/").toString().trimEnd('/'), "yandexgpt/latest",
+                        YandexGptProvider.defaultParameterRanges()),
+                    client, logs, sanitizer, "test", "folder-test"
+                ) { "test-only-yandex-key" }
+                val result = withContext(Dispatchers.Main) { yandex.testConnection() }
+                assertTrue(result.success)
+                assertTrue(observedThreads.isNotEmpty())
+                assertTrue(observedThreads.none { it == "android-ui-test" })
+            }
+        } finally {
+            Dispatchers.resetMain()
+            uiDispatcher.close()
+        }
+    }
 
     @Test fun gigaChatOAuthUnauthorizedIsReportedAsAuthErrorWithSafeDiagnostics() = runBlocking {
         MockWebServer().use { server ->

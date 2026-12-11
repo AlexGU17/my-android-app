@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Job
@@ -182,6 +183,12 @@ abstract class BaseHttpLLMProvider(
                 // и повтор её не исправит; трактуем как AUTH_ERROR без retry, чтобы UI
                 // (экран "Управление провайдерами", §27) мог предложить ввести ключ (§25).
                 AttemptOutcome.NonRetryableFailure(ErrorCode.AUTH_ERROR, "Секрет не настроен: ${e.secretId}")
+            } catch (e: Exception) {
+                // Keep unexpected adapter/configuration failures visible and non-retryable.
+                AttemptOutcome.NonRetryableFailure(
+                    ErrorCode.PROVIDER_UNAVAILABLE,
+                    "stage=request_execution;exception=${e::class.simpleName ?: "Exception"}"
+                )
             }
 
             when (outcome) {
@@ -249,19 +256,23 @@ abstract class BaseHttpLLMProvider(
         val httpRequest = buildHttpRequest(request, accessToken)
         val startNanos = System.nanoTime()
 
-        return try {
-            httpClient.newCall(httpRequest).execute().use { response ->
-                val latencyMs = (System.nanoTime() - startNanos) / 1_000_000
-                if (response.isSuccessful) {
-                    val body = response.body?.string().orEmpty()
-                    AttemptOutcome.Success(body, latencyMs)
-                } else {
-                    val retryAfter = response.header("Retry-After")?.toLongOrNull()
-                    RetryPolicy.httpStatusToOutcome(response.code, retryAfter)
+        // OkHttp.execute() is blocking. Provider checks are initiated from viewModelScope
+        // (Android Main), so every synchronous network call must run on Dispatchers.IO.
+        return withContext(Dispatchers.IO) {
+            try {
+                httpClient.newCall(httpRequest).execute().use { response ->
+                    val latencyMs = (System.nanoTime() - startNanos) / 1_000_000
+                    if (response.isSuccessful) {
+                        val body = response.body?.string().orEmpty()
+                        AttemptOutcome.Success(body, latencyMs)
+                    } else {
+                        val retryAfter = response.header("Retry-After")?.toLongOrNull()
+                        RetryPolicy.httpStatusToOutcome(response.code, retryAfter)
+                    }
                 }
+            } catch (e: IOException) {
+                AttemptOutcome.RetryableFailure(ErrorCode.NETWORK_ERROR, null)
             }
-        } catch (e: IOException) {
-            AttemptOutcome.RetryableFailure(ErrorCode.NETWORK_ERROR, null)
         }
     }
 
