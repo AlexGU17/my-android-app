@@ -199,7 +199,7 @@ class ProviderAdaptersSmokeTest : BoundedTest() {
             assertEquals(ResponseStatus.ERROR, response.status)
             assertEquals(com.horchestra.domain.ErrorCode.AUTH_ERROR, response.errorCode)
             val request = server.takeRequest()
-            assertEquals("Basic test-only-authorization-key", request.getHeader("Authorization"))
+            assertEquals("Basic Y2xpZW50LWlkOmNsaWVudC1zZWNyZXQ=", request.getHeader("Authorization"))
             assertTrue(request.body.readUtf8().contains("scope=GIGACHAT_API_B2B"))
             val diagnostic = logs.entries.last().sanitizedExceptionMessage.orEmpty()
             assertTrue(diagnostic.contains("oauth_server_code=7"))
@@ -214,7 +214,7 @@ class ProviderAdaptersSmokeTest : BoundedTest() {
             server.enqueue(jsonResponse("not-json"))
             val client = GigaChatHttpClientFactory.create(null)
             val auth = GigaChatAuthenticationManager(client, server.url("/oauth").toString(), "GIGACHAT_API_PERS") {
-                "test-only-client-credentials"
+                "Y2xpZW50LWlkOmNsaWVudC1zZWNyZXQ="
             }
             val provider = GigaChatProvider(
                 config("gigachat", server.url("/").toString().trimEnd('/'), "GigaChat",
