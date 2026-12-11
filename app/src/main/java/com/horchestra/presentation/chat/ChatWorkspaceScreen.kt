@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -50,154 +51,202 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
     val providers = models.map { it.providerId }.distinct()
     val providerModels = models.filter { it.providerId == providerId }
 
-    Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+    var sidebarVisible by rememberSaveable { mutableStateOf(true) }
+
+    if (settingsOpen) {
+        AlertDialog(
+            onDismissRequest = { settingsOpen = false },
+            title = { Text("Параметры запроса") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column {
+                        Text("Провайдер", style = MaterialTheme.typography.labelSmall)
+                        OutlinedButton(onClick = { providerMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(providerId ?: "Не выбран")
+                        }
+                        DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
+                            providers.forEach { id ->
+                                DropdownMenuItem(text = { Text(id) }, onClick = {
+                                    viewModel.selectProvider(id); providerMenu = false
+                                })
+                            }
+                        }
+                    }
+                    Column {
+                        Text("Модель", style = MaterialTheme.typography.labelSmall)
+                        OutlinedButton(
+                            onClick = { modelMenu = true }, modifier = Modifier.fillMaxWidth(),
+                            enabled = providerModels.isNotEmpty()
+                        ) { Text(modelId ?: "Не выбрана") }
+                        DropdownMenu(expanded = modelMenu, onDismissRequest = { modelMenu = false }) {
+                            providerModels.forEach { model ->
+                                DropdownMenuItem(text = { Text(model.displayName) }, onClick = {
+                                    viewModel.selectModel(model.modelId); modelMenu = false
+                                })
+                            }
+                        }
+                    }
+                    Column {
+                        Text("Режим обработки", style = MaterialTheme.typography.labelSmall)
+                        OutlinedButton(onClick = { modeMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(modeLabel(mode))
+                        }
+                        DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
+                            RouteMode.values().forEach { item ->
+                                DropdownMenuItem(text = { Text(modeLabel(item)) }, onClick = {
+                                    viewModel.selectMode(item); modeMenu = false
+                                })
+                            }
+                        }
+                    }
+                    Text(
+                        "В режимах с несколькими моделями выбранная модель запускается первой, остальные подключённые модели добавляются автоматически.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { settingsOpen = false }) { Text("Готово") } }
+        )
+    }
+
+    Row(
+        modifier = Modifier.fillMaxSize().padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        if (sidebarVisible) {
+            Card(modifier = Modifier.width(228.dp).fillMaxHeight()) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Чаты", style = MaterialTheme.typography.titleLarge)
+                        TextButton(onClick = { sidebarVisible = false }) { Text("Скрыть ‹") }
+                    }
+                    Button(
+                        onClick = { viewModel.createConversation() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("+ Новый чат") }
+                    if (conversations.isEmpty()) {
+                        Text("Сохранённых чатов пока нет", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            items(conversations, key = { it.id }) { conversation ->
+                                val title = conversation.title?.takeIf { it.isNotBlank() } ?: "Новый диалог"
+                                if (conversation.id == selectedId) {
+                                    Button(
+                                        onClick = { viewModel.selectConversation(conversation.id) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text(title, maxLines = 2) }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = { viewModel.selectConversation(conversation.id) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text(title, maxLines = 2) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!sidebarVisible) {
+                        TextButton(onClick = { sidebarVisible = true }) { Text("☰ Чаты") }
+                    }
+                    Text(
+                        conversations.firstOrNull { it.id == selectedId }?.title
+                            ?.takeIf { it.isNotBlank() } ?: "Новый чат",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                }
                 TextButton(onClick = { settingsOpen = true }) {
                     Text("⚙", style = MaterialTheme.typography.headlineSmall)
                 }
-                Text("Чаты", style = MaterialTheme.typography.headlineMedium)
             }
-            Button(onClick = { viewModel.createConversation() }) { Text("Новый чат") }
-        }
 
-        if (settingsOpen) {
-            AlertDialog(
-                onDismissRequest = { settingsOpen = false },
-                title = { Text("Параметры запроса") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Column {
-                            Text("Провайдер", style = MaterialTheme.typography.labelSmall)
-                            OutlinedButton(onClick = { providerMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                                Text(providerId ?: "Не выбран")
-                            }
-                            DropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
-                                providers.forEach { id ->
-                                    DropdownMenuItem(
-                                        text = { Text(id) },
-                                        onClick = { viewModel.selectProvider(id); providerMenu = false }
-                                    )
-                                }
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(messages, key = { it.id }) { message ->
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                if (message.role == "user") "Вы" else "H-Orchestra",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(message.content)
+                        }
+                    }
+                }
+                if (sending && streamingText.isNotEmpty()) {
+                    item(key = "live-stream") {
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(
+                                    "Ответ генерируется…",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(streamingText)
                             }
                         }
-                        Column {
-                            Text("Модель", style = MaterialTheme.typography.labelSmall)
-                            OutlinedButton(
-                                onClick = { modelMenu = true },
-                                modifier = Modifier.fillMaxWidth(),
-                                enabled = providerModels.isNotEmpty()
-                            ) { Text(modelId ?: "Не выбрана") }
-                            DropdownMenu(expanded = modelMenu, onDismissRequest = { modelMenu = false }) {
-                                providerModels.forEach { model ->
-                                    DropdownMenuItem(
-                                        text = { Text(model.displayName) },
-                                        onClick = { viewModel.selectModel(model.modelId); modelMenu = false }
-                                    )
-                                }
-                            }
-                        }
-                        Column {
-                            Text("Режим обработки", style = MaterialTheme.typography.labelSmall)
-                            OutlinedButton(onClick = { modeMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                                Text(modeLabel(mode))
-                            }
-                            DropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
-                                RouteMode.values().forEach { item ->
-                                    DropdownMenuItem(
-                                        text = { Text(modeLabel(item)) },
-                                        onClick = { viewModel.selectMode(item); modeMenu = false }
-                                    )
-                                }
-                            }
-                        }
+                    }
+                }
+            }
+
+            if (status != null) {
+                Text(
+                    status.orEmpty(), color = MaterialTheme.colorScheme.secondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = draft, onValueChange = { draft = it },
+                    modifier = Modifier.weight(1f), label = { Text("Сообщение") },
+                    enabled = selectedId != null && !sending, minLines = 2, maxLines = 4
+                )
+                if (sending) {
+                    TextButton(onClick = { viewModel.cancelGeneration() }) { Text("Отмена") }
+                } else {
+                    IconButton(
+                        onClick = { viewModel.sendMessage(draft); draft = "" },
+                        enabled = selectedId != null && draft.isNotBlank() && modelId != null
+                    ) {
                         Text(
-                            "В режимах с несколькими моделями выбранная модель запускается первой, остальные подключённые модели добавляются автоматически.",
-                            style = MaterialTheme.typography.bodySmall
+                            "➤", style = MaterialTheme.typography.headlineSmall,
+                            color = if (selectedId != null && draft.isNotBlank() && modelId != null)
+                                MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                         )
                     }
-                },
-                confirmButton = {
-                    TextButton(onClick = { settingsOpen = false }) { Text("Готово") }
-                }
-            )
-        }
-
-        if (conversations.isNotEmpty()) {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(0.20f, fill = true),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                items(conversations, key = { it.id }) { conversation ->
-                    val title = conversation.title?.takeIf { it.isNotBlank() } ?: "Диалог"
-                    if (conversation.id == selectedId) {
-                        Button(onClick = { viewModel.selectConversation(conversation.id) }, modifier = Modifier.fillMaxWidth()) { Text(title) }
-                    } else {
-                        OutlinedButton(onClick = { viewModel.selectConversation(conversation.id) }, modifier = Modifier.fillMaxWidth()) { Text(title) }
-                    }
-                }
-            }
-        }
-
-        Text("Сообщения", style = MaterialTheme.typography.titleMedium)
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(messages, key = { it.id }) { message ->
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(if (message.role == "user") "Вы" else "H-Orchestra",
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                        Spacer(Modifier.height(4.dp))
-                        Text(message.content)
-                    }
-                }
-            }
-            if (sending && streamingText.isNotEmpty()) {
-                item(key = "live-stream") {
-                    Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text("Ответ генерируется…", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.height(4.dp))
-                            Text(streamingText)
-                        }
-                    }
-                }
-            }
-        }
-
-        if (status != null) {
-            Text(status.orEmpty(), color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall)
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedTextField(
-                value = draft, onValueChange = { draft = it },
-                modifier = Modifier.weight(1f), label = { Text("Сообщение") },
-                enabled = selectedId != null && !sending, minLines = 2, maxLines = 4
-            )
-            if (sending) {
-                TextButton(onClick = { viewModel.cancelGeneration() }) { Text("Отмена") }
-            } else {
-                IconButton(
-                    onClick = { viewModel.sendMessage(draft); draft = "" },
-                    enabled = selectedId != null && draft.isNotBlank() && modelId != null
-                ) {
-                    Text("➤", style = MaterialTheme.typography.headlineSmall,
-                        color = if (selectedId != null && draft.isNotBlank() && modelId != null)
-                            MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
                 }
             }
         }
