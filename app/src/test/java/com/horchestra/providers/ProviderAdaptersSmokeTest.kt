@@ -179,6 +179,36 @@ class ProviderAdaptersSmokeTest : BoundedTest() {
         }
     }
 
+
+    @Test fun gigaChatOAuth400ReportsOnlyWhitelistedScopeReasonAndNormalizesAuthorizationHeader() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(400)
+                .setBody("""{"code":7,"message":"scope from db not fully includes consumed scope","detail":"do-not-log-this"}"""))
+            val client = GigaChatHttpClientFactory.create(null)
+            val auth = GigaChatAuthenticationManager(client, server.url("/oauth").toString(), " gigachat_api_b2b ") {
+                "  Basic test-only-authorization-key  "
+            }
+            val provider = GigaChatProvider(
+                config("gigachat", server.url("/").toString().trimEnd('/'), "GigaChat",
+                    GigaChatProvider.defaultParameterRanges()),
+                client, auth, logs, sanitizer, "test"
+            )
+            val response = provider.sendRequest(
+                LLMRequest("oauth-400-scope", "gigachat", "GigaChat", "Hello", timeoutMs = 5_000)
+            )
+            assertEquals(ResponseStatus.ERROR, response.status)
+            assertEquals(com.horchestra.domain.ErrorCode.AUTH_ERROR, response.errorCode)
+            val request = server.takeRequest()
+            assertEquals("Basic test-only-authorization-key", request.getHeader("Authorization"))
+            assertTrue(request.body.readUtf8().contains("scope=GIGACHAT_API_B2B"))
+            val diagnostic = logs.entries.last().sanitizedExceptionMessage.orEmpty()
+            assertTrue(diagnostic.contains("oauth_server_code=7"))
+            assertTrue(diagnostic.contains("oauth_reason=scope_mismatch"))
+            assertTrue(!diagnostic.contains("do-not-log-this"))
+            assertTrue(!diagnostic.contains("test-only-authorization-key"))
+        }
+    }
+
     @Test fun gigaChatOAuthMalformedSuccessResponseIsNotReportedAsNetworkFailure() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(jsonResponse("not-json"))
