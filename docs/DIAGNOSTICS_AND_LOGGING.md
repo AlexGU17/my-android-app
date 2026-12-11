@@ -43,3 +43,20 @@
 - Реальную доступность GigaChat/YandexGPT необходимо проверять отдельно на устройстве
   через экран «Проверить подключение». Такой тест выполняет настоящий запрос и может
   тарифицироваться провайдером.
+
+
+## Критерии CI для диагностики провайдеров
+
+| Сценарий | Ожидаемый результат |
+|---|---|
+| GigaChat OAuth HTTP 401/403 | `AUTH_ERROR`, этап `oauth_token`, HTTP-код в журнале |
+| GigaChat OAuth 429 | `RATE_LIMITED` |
+| GigaChat OAuth HTTP 5xx | `PROVIDER_UNAVAILABLE` |
+| Некорректный OAuth JSON / отсутствует access_token | `PROVIDER_UNAVAILABLE`, этап `oauth_response` |
+| Секрет GigaChat отсутствует | `AUTH_ERROR`, этап `oauth_credentials`, без сетевого вызова |
+| YandexGPT HTTP 403 | `AUTH_ERROR`, безопасная запись HTTP-кода |
+| Секрет YandexGPT отсутствует | `AUTH_ERROR`, без сетевого вызова |
+| Утечка тестовых credentials или тела ответа в журнал | Тест должен завершиться ошибкой |
+
+CI выполняет только локальные тесты с MockWebServer. Проверка реальных credentials
+не входит в CI и проводится вручную владельцем подключения на устройстве.
