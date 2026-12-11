@@ -18,8 +18,8 @@ import kotlin.random.Random
  */
 sealed class AttemptOutcome {
     data class Success(val bodyRaw: String, val latencyMs: Long) : AttemptOutcome()
-    data class RetryableFailure(val errorCode: ErrorCode, val retryAfterSeconds: Long?) : AttemptOutcome()
-    data class NonRetryableFailure(val errorCode: ErrorCode, val message: String?) : AttemptOutcome()
+    data class RetryableFailure(val errorCode: ErrorCode, val retryAfterSeconds: Long?, val cause: Throwable? = null, val httpStatus: Int? = null) : AttemptOutcome()
+    data class NonRetryableFailure(val errorCode: ErrorCode, val message: String?, val httpStatus: Int? = null, val cause: Throwable? = null, val stage: String? = null) : AttemptOutcome()
     data class AuthFailure(val alreadyRefreshedOnce: Boolean) : AttemptOutcome()
     object TimedOut : AttemptOutcome()
     object Cancelled : AttemptOutcome()
@@ -49,8 +49,8 @@ object RetryPolicy {
 
     fun httpStatusToOutcome(code: Int, retryAfterSeconds: Long?): AttemptOutcome = when {
         code == 401 -> AttemptOutcome.AuthFailure(alreadyRefreshedOnce = false)
-        code == 429 -> AttemptOutcome.RetryableFailure(ErrorCode.RATE_LIMITED, retryAfterSeconds)
-        code in 500..599 -> AttemptOutcome.RetryableFailure(ErrorCode.NETWORK_ERROR, null)
+        code == 429 -> AttemptOutcome.RetryableFailure(ErrorCode.RATE_LIMITED, retryAfterSeconds, httpStatus = code)
+        code in 500..599 -> AttemptOutcome.RetryableFailure(ErrorCode.NETWORK_ERROR, null, httpStatus = code)
         // Обычные 4xx (кроме 401/429) -> без повтора (§12).
         code in 400..499 -> AttemptOutcome.NonRetryableFailure(
             errorCode = when (code) {
@@ -59,8 +59,8 @@ object RetryPolicy {
                 404 -> ErrorCode.MODEL_NOT_FOUND
                 else -> ErrorCode.UNKNOWN_ERROR
             },
-            message = "HTTP $code"
+            message = "HTTP $code", httpStatus = code
         )
-        else -> AttemptOutcome.NonRetryableFailure(ErrorCode.UNKNOWN_ERROR, "HTTP $code")
+        else -> AttemptOutcome.NonRetryableFailure(ErrorCode.UNKNOWN_ERROR, "HTTP $code", code)
     }
 }

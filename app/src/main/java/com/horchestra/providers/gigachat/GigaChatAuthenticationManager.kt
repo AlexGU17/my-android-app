@@ -206,9 +206,18 @@ class GigaChatAuthenticationManager(
             message.contains("unauthorized") -> "authorization_rejected"
             else -> null
         }
+        val description = when (reason) {
+            "authorization_key_invalid_base64" -> "Authorization Key не декодируется как Base64"
+            "authorization_key_scope_mismatch", "scope_mismatch" -> "Учётные данные или Scope не соответствуют настройкам проекта"
+            "scope_empty" -> "Параметр Scope пуст"
+            "scope_invalid" -> "Формат Scope отклонён сервером"
+            "authorization_key_rejected", "authorization_rejected" -> "Сервер отклонил данные авторизации"
+            else -> null
+        }
         return listOfNotNull(
             serverCode?.let { "oauth_server_code=$it" },
-            reason?.let { "oauth_reason=$it" }
+            reason?.let { "oauth_reason=$it" },
+            description?.let { "oauth_description=$it" }
         ).takeIf { it.isNotEmpty() }?.joinToString(";")
     }
 

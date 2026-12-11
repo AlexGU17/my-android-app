@@ -58,6 +58,7 @@ class RoomErrorLogManagerTest : BoundedTest() {
         assertFalse(json.contains("sampleSecretCredentialValue0123456789"))
         assertTrue(json.contains("***"))
         assertTrue(txt.contains("network"))
+        assertTrue(txt.contains("exceptionClass:"))
         assertFalse(txt.contains("storage"))
         assertFalse(txt.contains("sampleSecretCredentialValue0123456789"))
     }

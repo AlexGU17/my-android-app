@@ -39,7 +39,7 @@ interface ErrorLogDao {
             LENGTH(COALESCE(provider_id,'')) + LENGTH(COALESCE(model_id,'')) +
             LENGTH(COALESCE(request_id,'')) + LENGTH(message) +
             LENGTH(COALESCE(exception_class,'')) + LENGTH(COALESCE(exception_message,'')) +
-            LENGTH(COALESCE(stack_summary,'')) + LENGTH(app_version) + 32
+            LENGTH(COALESCE(stack_summary,'')) + LENGTH(COALESCE(operation_stage,'')) + LENGTH(COALESCE(server_code,'')) + LENGTH(COALESCE(safe_server_description,'')) + LENGTH(COALESCE(cause_category,'')) + LENGTH(COALESCE(diagnosis_confidence,'')) + LENGTH(COALESCE(attempt_sequence,'')) + LENGTH(COALESCE(recommendation,'')) + LENGTH(app_version) + 96
         ), 0) FROM error_logs
     """)
     suspend fun estimatedTotalBytes(): Long

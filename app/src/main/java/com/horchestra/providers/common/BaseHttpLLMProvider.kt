@@ -5,6 +5,7 @@ import com.horchestra.domain.LogLevel
 import com.horchestra.logging.ErrorLogManager
 import com.horchestra.logging.ExceptionSanitizer
 import com.horchestra.logging.LogEntry
+import com.horchestra.logging.DiagnosticClassifier
 import com.horchestra.providers.*
 import com.horchestra.security.ProviderSecrets
 import kotlinx.coroutines.TimeoutCancellationException
@@ -160,6 +161,8 @@ abstract class BaseHttpLLMProvider(
         }
         var attempt = 0
         var usedRefresh = false
+        val operationStartedNanos = System.nanoTime()
+        val attemptSequence = mutableListOf<String>()
         while (true) {
             val outcome = try {
                 withTimeout(validated.timeoutMs) { executeOnce(validated) }
@@ -168,14 +171,22 @@ abstract class BaseHttpLLMProvider(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 AttemptOutcome.Cancelled
             } catch (e: AuthException) {
-                AttemptOutcome.NonRetryableFailure(e.errorCode, e.diagnosticMessage)
+                AttemptOutcome.NonRetryableFailure(e.errorCode, e.diagnosticMessage, e.httpStatus, e, e.stage)
             } catch (e: IOException) {
-                AttemptOutcome.RetryableFailure(ErrorCode.NETWORK_ERROR, null)
+                AttemptOutcome.RetryableFailure(ErrorCode.NETWORK_ERROR, null, cause = e)
             } catch (e: ProviderSecrets.SecretNotConfiguredException) {
                 AttemptOutcome.NonRetryableFailure(ErrorCode.AUTH_ERROR, "Секрет не настроен: ${e.secretId}")
             } catch (e: Exception) {
                 AttemptOutcome.NonRetryableFailure(ErrorCode.PROVIDER_UNAVAILABLE,
                     "stage=request_execution;exception=${e::class.simpleName ?: "Exception"}")
+            }
+            attemptSequence += when (outcome) {
+                is AttemptOutcome.Success -> "attempt-" + (attempt + 1) + ":success"
+                is AttemptOutcome.RetryableFailure -> "attempt-" + (attempt + 1) + ":" + outcome.errorCode.name.lowercase()
+                is AttemptOutcome.NonRetryableFailure -> "attempt-" + (attempt + 1) + ":" + outcome.errorCode.name.lowercase()
+                is AttemptOutcome.AuthFailure -> "attempt-" + (attempt + 1) + ":http_401"
+                AttemptOutcome.TimedOut -> "attempt-" + (attempt + 1) + ":timeout"
+                AttemptOutcome.Cancelled -> "attempt-" + (attempt + 1) + ":cancelled"
             }
             when (outcome) {
                 is AttemptOutcome.Success -> {
@@ -185,7 +196,10 @@ abstract class BaseHttpLLMProvider(
                         outputTokens = parsed.outputTokens, latencyMs = outcome.latencyMs)
                 }
                 AttemptOutcome.TimedOut -> {
-                    log(ErrorCode.TIMEOUT, LogLevel.WARNING, validated.requestId, "Тайм-аут ${validated.timeoutMs}ms")
+                    log(ErrorCode.TIMEOUT, LogLevel.WARNING, validated.requestId, "Тайм-аут ${validated.timeoutMs}ms",
+                        stage = "chat_completion", attemptCount = attempt + 1,
+                        durationMs = (System.nanoTime() - operationStartedNanos) / 1_000_000,
+                        attemptSequence = attemptSequence.joinToString(" -> "))
                     return LLMResponse(validated.requestId, providerId, validated.modelId, ResponseStatus.TIMEOUT, errorCode = ErrorCode.TIMEOUT)
                 }
                 AttemptOutcome.Cancelled -> return LLMResponse(validated.requestId, providerId, validated.modelId, ResponseStatus.CANCELLED, errorCode = ErrorCode.CANCELLED)
@@ -203,7 +217,11 @@ abstract class BaseHttpLLMProvider(
                 }
                 is AttemptOutcome.RetryableFailure -> {
                     if (attempt >= RetryPolicy.MAX_RETRIES) {
-                        log(outcome.errorCode, LogLevel.ERROR, validated.requestId, "Повторы исчерпаны")
+                        log(outcome.errorCode, LogLevel.ERROR, validated.requestId, "Повторы исчерпаны",
+                            outcome.cause?.let { it::class.simpleName }, stage = "chat_completion",
+                            httpStatus = outcome.httpStatus, cause = outcome.cause, attemptCount = attempt + 1,
+                            durationMs = (System.nanoTime() - operationStartedNanos) / 1_000_000,
+                            attemptSequence = attemptSequence.joinToString(" -> "))
                         return LLMResponse(validated.requestId, providerId, validated.modelId,
                             if (outcome.errorCode == ErrorCode.RATE_LIMITED) ResponseStatus.RATE_LIMITED else ResponseStatus.ERROR,
                             errorCode = outcome.errorCode)
@@ -213,7 +231,11 @@ abstract class BaseHttpLLMProvider(
                 }
                 is AttemptOutcome.NonRetryableFailure -> {
                     val level = if (outcome.errorCode == ErrorCode.AUTH_ERROR) LogLevel.ERROR else LogLevel.WARNING
-                    log(outcome.errorCode, level, validated.requestId, outcome.message)
+                    log(outcome.errorCode, level, validated.requestId, outcome.message,
+                        outcome.cause?.let { it::class.simpleName }, stage = outcome.stage ?: "chat_completion",
+                        httpStatus = outcome.httpStatus, cause = outcome.cause, attemptCount = attempt + 1,
+                        durationMs = (System.nanoTime() - operationStartedNanos) / 1_000_000,
+                        attemptSequence = attemptSequence.joinToString(" -> "))
                     return LLMResponse(validated.requestId, providerId, validated.modelId, ResponseStatus.ERROR, errorCode = outcome.errorCode)
                 }
             }
@@ -235,7 +257,7 @@ abstract class BaseHttpLLMProvider(
                     }
                 }
             } catch (e: IOException) {
-                AttemptOutcome.RetryableFailure(ErrorCode.NETWORK_ERROR, null)
+                AttemptOutcome.RetryableFailure(ErrorCode.NETWORK_ERROR, null, cause = e)
             }
         }
     }
@@ -255,13 +277,26 @@ abstract class BaseHttpLLMProvider(
         }
     }
 
-    private fun log(code: ErrorCode, level: LogLevel, requestId: String?, rawMessage: String?, exceptionClass: String? = null) {
+    private fun log(
+        code: ErrorCode, level: LogLevel, requestId: String?, rawMessage: String?,
+        exceptionClass: String? = null, stage: String? = null, httpStatus: Int? = null,
+        cause: Throwable? = null, attemptCount: Int? = null, durationMs: Long? = null,
+        attemptSequence: String? = null
+    ) {
         errorLogManager.log(LogEntry(
             id = UUID.randomUUID().toString(), timestamp = System.currentTimeMillis(), level = level,
             errorCode = code, component = this::class.simpleName ?: "LLMProvider",
             providerId = providerId, modelId = null, requestId = requestId, message = code.name,
             exceptionClass = exceptionClass,
             sanitizedExceptionMessage = rawMessage?.let { exceptionSanitizer.sanitizeMessage(it, emptySet()) },
+            stackSummary = cause?.let { exceptionSanitizer.sanitizeStackSummary(exceptionSanitizer.sanitizeMessage(it.stackTraceToString(), emptySet())) },
+            operationStage = stage, httpStatus = httpStatus,
+            causeCategory = DiagnosticClassifier.classify(cause, httpStatus, code),
+            diagnosisConfidence = DiagnosticClassifier.confidence(cause, httpStatus, code),
+            attemptCount = attemptCount, durationMs = durationMs, attemptSequence = attemptSequence,
+            serverCode = Regex("""(?:oauth_server_code|code)=([A-Za-z0-9_.-]{1,32})""").find(rawMessage.orEmpty())?.groupValues?.get(1),
+            safeServerDescription = Regex("""oauth_description=([^;]{1,160})""").find(rawMessage.orEmpty())?.groupValues?.get(1),
+            recommendation = DiagnosticClassifier.recommendation(cause, httpStatus, code),
             appVersion = appVersion, relatedToUserOperation = requestId != null
         ))
     }

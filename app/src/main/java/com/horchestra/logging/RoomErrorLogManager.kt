@@ -24,7 +24,10 @@ class RoomErrorLogManager(
                     sanitizedExceptionMessage = entry.sanitizedExceptionMessage?.let {
                         exceptionSanitizer.sanitizeMessage(it, emptySet())
                     },
-                    stackSummary = entry.stackSummary?.let { exceptionSanitizer.sanitizeStackSummary(it) }
+                    stackSummary = entry.stackSummary?.let { exceptionSanitizer.sanitizeStackSummary(it) },
+                    safeServerDescription = entry.safeServerDescription?.let { exceptionSanitizer.sanitizeMessage(it, emptySet()) },
+                    attemptSequence = entry.attemptSequence?.let { exceptionSanitizer.sanitizeMessage(it, emptySet()) },
+                    recommendation = entry.recommendation?.let { exceptionSanitizer.sanitizeMessage(it, emptySet()) }
                 )
                 errorLogDao.insert(safe.toEntity())
             } catch (e: Exception) {
@@ -53,9 +56,8 @@ class RoomErrorLogManager(
                 sanitizedExceptionMessage = e.sanitizedExceptionMessage?.let {
                     exceptionSanitizer.sanitizeMessage(it, emptySet())
                 },
-                stackSummary = if (includeDebugAndTechnicalContext) {
-                    e.stackSummary?.let { exceptionSanitizer.sanitizeStackSummary(it) }
-                } else null
+                stackSummary = if (includeDebugAndTechnicalContext) e.stackSummary?.let { exceptionSanitizer.sanitizeStackSummary(it) } else null,
+                attemptSequence = if (includeDebugAndTechnicalContext) e.attemptSequence else null
             )
         }
         val exportDate = DateTimeFormatter.ISO_INSTANT.format(Instant.now())
@@ -69,7 +71,12 @@ class RoomErrorLogManager(
                         put("providerId", e.providerId); put("modelId", e.modelId); put("requestId", e.requestId)
                         put("message", e.message); put("exceptionClass", e.exceptionClass)
                         put("exceptionMessage", e.sanitizedExceptionMessage)
-                        if (includeDebugAndTechnicalContext) put("stackSummary", e.stackSummary)
+                        put("operationStage", e.operationStage); put("httpStatus", e.httpStatus)
+                        put("serverCode", e.serverCode); put("safeServerDescription", e.safeServerDescription)
+                        put("causeCategory", e.causeCategory); put("diagnosisConfidence", e.diagnosisConfidence)
+                        put("attemptCount", e.attemptCount); put("durationMs", e.durationMs)
+                        put("recommendation", e.recommendation)
+                        if (includeDebugAndTechnicalContext) { put("stackSummary", e.stackSummary); put("attemptSequence", e.attemptSequence) }
                         put("appVersion", e.appVersion); put("relatedToUserOperation", e.relatedToUserOperation)
                     } }
                 }
@@ -82,6 +89,19 @@ class RoomErrorLogManager(
                     appendLine(e.message)
                     e.sanitizedExceptionMessage?.let { appendLine("exception: $it") }
                     e.requestId?.let { appendLine("requestId: $it") }
+                    e.operationStage?.let { appendLine("stage: $it") }
+                    e.httpStatus?.let { appendLine("httpStatus: $it") }
+                    e.serverCode?.let { appendLine("serverCode: $it") }
+                    e.safeServerDescription?.let { appendLine("serverDiagnostic: $it") }
+                    e.causeCategory?.let { appendLine("causeCategory: $it (${e.diagnosisConfidence ?: "UNKNOWN"})") }
+                    e.attemptCount?.let { appendLine("attemptCount: $it") }
+                    e.durationMs?.let { appendLine("durationMs: $it") }
+                    e.recommendation?.let { appendLine("recommendation: $it") }
+                    if (includeDebugAndTechnicalContext) {
+                        e.exceptionClass?.let { appendLine("exceptionClass: $it") }
+                        e.stackSummary?.let { appendLine("stack: $it") }
+                        e.attemptSequence?.let { appendLine("attemptSequence: $it") }
+                    }
                     appendLine()
                 }
             }
@@ -93,15 +113,18 @@ class RoomErrorLogManager(
 
     private fun LogEntry.toEntity() = ErrorLogEntity(
         id, timestamp, level.name, errorCode.name, component, providerId, modelId, requestId,
-        message, exceptionClass, sanitizedExceptionMessage, stackSummary, appVersion, relatedToUserOperation
+        message, exceptionClass, sanitizedExceptionMessage, stackSummary, appVersion, relatedToUserOperation,
+        operationStage, httpStatus, serverCode, safeServerDescription, causeCategory, diagnosisConfidence,
+        attemptCount, durationMs, attemptSequence, recommendation
     )
     private fun ErrorLogEntity.toLogEntry() = LogEntry(
         id, timestamp, level.toEnum(LogLevel.DEBUG), errorCode.toEnum(ErrorCode.UNKNOWN_ERROR),
         component, providerId, modelId, requestId, message, exceptionClass, exceptionMessage,
-        stackSummary, appVersion, relatedToUserOperation
+        stackSummary, appVersion, relatedToUserOperation, operationStage, httpStatus, serverCode,
+        safeServerDescription, causeCategory, diagnosisConfidence, attemptCount, durationMs, attemptSequence, recommendation
     )
     private inline fun <reified T : Enum<T>> String.toEnum(default: T): T =
         try { enumValueOf<T>(this) } catch (_: IllegalArgumentException) { default }
 
-    companion object { const val SCHEMA_VERSION = "1.1" }
+    companion object { const val SCHEMA_VERSION = "1.2" }
 }

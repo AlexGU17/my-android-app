@@ -32,5 +32,15 @@ data class ErrorLogEntity(
     @androidx.room.ColumnInfo(name = "exception_message") val exceptionMessage: String?, // уже санитизированное
     @androidx.room.ColumnInfo(name = "stack_summary") val stackSummary: String?,
     @androidx.room.ColumnInfo(name = "app_version") val appVersion: String,
-    @androidx.room.ColumnInfo(name = "related_to_user_operation") val relatedToUserOperation: Boolean
+    @androidx.room.ColumnInfo(name = "related_to_user_operation") val relatedToUserOperation: Boolean,
+    @androidx.room.ColumnInfo(name = "operation_stage") val operationStage: String? = null,
+    @androidx.room.ColumnInfo(name = "http_status") val httpStatus: Int? = null,
+    @androidx.room.ColumnInfo(name = "server_code") val serverCode: String? = null,
+    @androidx.room.ColumnInfo(name = "safe_server_description") val safeServerDescription: String? = null,
+    @androidx.room.ColumnInfo(name = "cause_category") val causeCategory: String? = null,
+    @androidx.room.ColumnInfo(name = "diagnosis_confidence") val diagnosisConfidence: String? = null,
+    @androidx.room.ColumnInfo(name = "attempt_count") val attemptCount: Int? = null,
+    @androidx.room.ColumnInfo(name = "duration_ms") val durationMs: Long? = null,
+    @androidx.room.ColumnInfo(name = "attempt_sequence") val attemptSequence: String? = null,
+    @androidx.room.ColumnInfo(name = "recommendation") val recommendation: String? = null
 )

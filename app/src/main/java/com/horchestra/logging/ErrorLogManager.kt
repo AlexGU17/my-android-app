@@ -8,7 +8,12 @@ data class LogEntry(
     val component: String, val providerId: String? = null, val modelId: String? = null,
     val requestId: String? = null, val message: String, val exceptionClass: String? = null,
     val sanitizedExceptionMessage: String? = null, val stackSummary: String? = null,
-    val appVersion: String, val relatedToUserOperation: Boolean
+    val appVersion: String, val relatedToUserOperation: Boolean,
+    val operationStage: String? = null, val httpStatus: Int? = null,
+    val serverCode: String? = null, val safeServerDescription: String? = null,
+    val causeCategory: String? = null, val diagnosisConfidence: String? = null,
+    val attemptCount: Int? = null, val durationMs: Long? = null,
+    val attemptSequence: String? = null, val recommendation: String? = null
 )
 
 interface ErrorLogManager {
