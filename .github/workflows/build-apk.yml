@@ -24,7 +24,7 @@ jobs:
   build:
     name: Verify and build APK
     # PR emulator-only fixes must not repeat the already successful APK build.
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/build/') || startsWith(github.ref, 'refs/heads/integration/')
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/build/') || startsWith(github.ref, 'refs/heads/integration/') || github.ref == 'refs/heads/feature/stage-1-core-stabilization'
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
