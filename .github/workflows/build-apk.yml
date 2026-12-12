@@ -427,15 +427,22 @@ jobs:
           test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\\r')" = "1"
           test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\\r')" = "35"
           ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace --console=plain -Pandroid.testInstrumentationRunnerArguments.class=com.horchestra.embedding.RealOnnxRuntimeInstrumentedTest
-          # Keep the target app data created by the first instrumentation run.
-          # A second connectedDebugAndroidTest Gradle invocation reinstalls the APKs
-          # and can erase the SharedPreferences that this process-restart test needs.
-          adb -s emulator-5554 shell pm path app.horchestra
-          adb -s emulator-5554 shell pm path app.horchestra.test
+          # Keep target-app data from the first instrumentation run. Do not invoke
+          # connectedDebugAndroidTest again: Gradle may reinstall APKs and erase prefs.
+          echo "Verifying installed packages before the real process-restart test."
+          adb -s emulator-5554 shell pm list packages | grep -Fx "package:app.horchestra"
+          adb -s emulator-5554 shell pm list packages | grep -Fx "package:app.horchestra.test"
+          echo "Force-stopping the target app to terminate its process."
           adb -s emulator-5554 shell am force-stop app.horchestra
+          echo "Launching process-restart instrumentation test."
+          set +e
           adb -s emulator-5554 shell am instrument -w -r \
             -e class=com.horchestra.embedding.ProcessRestartRestoreInstrumentedTest \
-            app.horchestra.test/androidx.test.runner.AndroidJUnitRunner
+            app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/process-restart-instrumentation.log"
+          instrument_rc=${PIPESTATUS[0]}
+          set -e
+          echo "Process-restart instrumentation exit code: $instrument_rc"
+          exit "$instrument_rc"
 
       - name: Collect emulator diagnostics
         if: always()
