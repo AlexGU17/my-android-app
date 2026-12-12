@@ -43,8 +43,8 @@ class RealOnnxRuntimeInstrumentedTest {
         val destination = File(root, name).apply { mkdirs() }
         val assetRoot = "rubert-tiny2"
         listOf("model.onnx", "vocab.txt", "manifest.json").forEach { fileName ->
-            context.assets.open("$assetRoot/$fileName").use { input ->
-                File(destination, fileName).outputStream().use(input::copyTo)
+            InstrumentationRegistry.getInstrumentation().context.assets.open("$assetRoot/$fileName").use { input ->
+                File(destination, fileName).outputStream().use { output -> input.copyTo(output) }
             }
         }
         return destination
@@ -59,7 +59,7 @@ class RealOnnxRuntimeInstrumentedTest {
 
     @Test
     fun realAndroidOnnxInferenceImportRestoreAndCorruptPackageFallback() = runBlocking {
-        assertEquals(35, android.os.Build.VERSION.SDK_INT.coerceAtLeast(35))
+        assertTrue("Android API 35+ required", android.os.Build.VERSION.SDK_INT >= 35)
 
         val packageDir = copyModelPackage("valid-package")
         val validation = DefaultLocalModelLoader().validate(packageDir)
