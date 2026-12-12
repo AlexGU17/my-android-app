@@ -201,6 +201,7 @@ jobs:
           EMULATOR="$SDK_ROOT/emulator/emulator"
           QEMU="$SDK_ROOT/emulator/qemu/linux-x86_64/qemu-system-x86_64"
           export PATH="$SDK_ROOT/emulator:$SDK_ROOT/platform-tools:$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
+          export LD_LIBRARY_PATH="$SDK_ROOT/emulator/lib64:$SDK_ROOT/emulator/lib64/qt/lib:${LD_LIBRARY_PATH:-}"
           {
             echo
             echo "===== SDK and executable inventory ====="
@@ -212,14 +213,14 @@ jobs:
             echo "===== Emulator shared libraries (ldd) ====="
             if [[ -x "$EMULATOR" ]]; then timeout 20s ldd "$EMULATOR"; echo "EMULATOR_LDD_EXIT=$?"; else echo "EMULATOR_BINARY_MISSING"; fi
             echo
-            echo "===== QEMU shared libraries (ldd) ====="
+            echo "===== QEMU shared libraries (ldd; SDK library path configured) ====="
             if [[ -x "$QEMU" ]]; then timeout 20s ldd "$QEMU"; echo "QEMU_LDD_EXIT=$?"; else echo "QEMU_BINARY_MISSING"; fi
             echo
             echo "===== Emulator version (stdout + stderr) ====="
             if [[ -x "$EMULATOR" ]]; then timeout 20s "$EMULATOR" -version 2>&1; echo "EMULATOR_VERSION_EXIT=$?"; else echo "EMULATOR_VERSION_EXIT=127"; fi
             echo
-            echo "===== AVD manager help ====="
-            timeout 20s avdmanager --help 2>&1; echo "AVDMANAGER_HELP_EXIT=$?"
+            echo "===== AVD manager functional check ====="
+            timeout 20s avdmanager list avd 2>&1; echo "AVDMANAGER_LIST_AVD_EXIT=$?"
             echo
             echo "===== Installed Linux packages relevant to emulator ====="
             dpkg-query -W -f='${binary:Package} ${Version}\\n' 'lib*' 2>/dev/null | grep -Ei 'pulse|glib|nss3|x11|xcb|stdc\+\+|gcc|asound|drm|gbm' || true
@@ -228,7 +229,7 @@ jobs:
             ldconfig -p 2>/dev/null | grep -Ei 'pulse|GL\.so|EGL|xcb|X11|stdc\+\+' || true
           } >> "$OUT" 2>&1
           cat "$OUT"
-          grep -q 'EMULATOR_VERSION_EXIT=0' "$OUT" && grep -q 'AVDMANAGER_HELP_EXIT=0' "$OUT"
+          grep -q 'EMULATOR_VERSION_EXIT=0' "$OUT" && grep -q 'AVDMANAGER_LIST_AVD_EXIT=0' "$OUT"
 
       - name: Upload emulator diagnostics immediately
         if: always()
@@ -250,8 +251,8 @@ jobs:
             echo "Android Emulator cannot start; inspect H-Orchestra-emulator-diagnostics artifact."
             exit 1
           fi
-          if ! grep -q 'AVDMANAGER_HELP_EXIT=0' "$OUT"; then
-            echo "Android command-line tools validation failed; inspect diagnostic artifact."
+          if ! grep -q 'AVDMANAGER_LIST_AVD_EXIT=0' "$OUT"; then
+            echo "AVD manager functional check failed; inspect diagnostic artifact."
             exit 1
           fi
           if grep -Eq 'not found' "$OUT"; then
