@@ -426,8 +426,15 @@ jobs:
           test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\\r')" = "1"
           test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\\r')" = "35"
           ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace --console=plain -Pandroid.testInstrumentationRunnerArguments.class=com.horchestra.embedding.RealOnnxRuntimeInstrumentedTest
+          # Keep the target app data created by the first instrumentation run.
+          # A second connectedDebugAndroidTest Gradle invocation reinstalls the APKs
+          # and can erase the SharedPreferences that this process-restart test needs.
+          adb -s emulator-5554 shell pm path app.horchestra
+          adb -s emulator-5554 shell pm path app.horchestra.test
           adb -s emulator-5554 shell am force-stop app.horchestra
-          ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace --console=plain -Pandroid.testInstrumentationRunnerArguments.class=com.horchestra.embedding.ProcessRestartRestoreInstrumentedTest
+          adb -s emulator-5554 shell am instrument -w -r \
+            -e class=com.horchestra.embedding.ProcessRestartRestoreInstrumentedTest \
+            app.horchestra.test/androidx.test.runner.AndroidJUnitRunner
 
       - name: Collect emulator diagnostics
         if: always()
