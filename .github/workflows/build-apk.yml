@@ -465,18 +465,26 @@ jobs:
           adb -s emulator-5554 shell pm path app.horchestra >/dev/null
           adb -s emulator-5554 shell pm path app.horchestra.test >/dev/null
 
-          echo "Force-stopping the target app to terminate its Android process."
-          pid_before="$(adb -s emulator-5554 shell pidof app.horchestra | tr -d '\r' || true)"
-          echo "Target process PID before force-stop: ${pid_before:-not-running}"
+          echo "Launching the target app so a live process exists before force-stop."
+          adb -s emulator-5554 shell am start -W -n app.horchestra/com.horchestra.presentation.MainActivity
+          pid_before=""
+          for attempt in $(seq 1 30); do
+            pid_before="$(adb -s emulator-5554 shell pidof app.horchestra | tr -d '\r' || true)"
+            [[ -n "$pid_before" ]] && break
+            sleep 1
+          done
+          test -n "$pid_before"
+          echo "Target process PID before force-stop: $pid_before"
           adb -s emulator-5554 shell am force-stop app.horchestra
           sleep 2
           pid_after="$(adb -s emulator-5554 shell pidof app.horchestra | tr -d '\r' || true)"
           test -z "$pid_after"
-          echo "Target process is stopped; starting a fresh instrumentation invocation."
+          echo "Verified target PID $pid_before is gone; launching restoration test in a new process."
 
           set +e
           adb -s emulator-5554 shell am instrument -w -r \
             -e class com.horchestra.embedding.ProcessRestartRestoreInstrumentedTest \
+            -e previousPid "$pid_before" \
             app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/process-restart-instrumentation.log"
           restart_rc=${PIPESTATUS[0]}
           set -e
