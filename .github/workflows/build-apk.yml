@@ -443,8 +443,19 @@ jobs:
           echo "PROCESS_RESTART_AM_INSTRUMENT_EXIT=$instrument_rc"
           # AndroidJUnitRunner reports per-test outcomes in the status stream.
           # INSTRUMENTATION_CODE is an Activity result, not the JUnit pass/fail code.
-          if grep -Eq '^INSTRUMENTATION_STATUS_CODE: -(1|2)
-
+          if grep -q 'INSTRUMENTATION_STATUS_CODE: -1' "$RESTART_LOG" || grep -q 'INSTRUMENTATION_STATUS_CODE: -2' "$RESTART_LOG"; then
+            echo "Process-restart instrumentation reported a test error or assertion failure." >&2
+            exit 1
+          fi
+          if ! grep -q 'INSTRUMENTATION_STATUS_CODE: 0' "$RESTART_LOG"; then
+            echo "Process-restart instrumentation did not report a completed passing test." >&2
+            exit 1
+          fi
+          if grep -q 'INSTRUMENTATION_ABORTED' "$RESTART_LOG"; then
+            echo "Process-restart instrumentation was aborted." >&2
+            exit 1
+          fi
+          echo "PROCESS_RESTART_TEST_STATUS=passed"
       - name: Collect emulator diagnostics
         if: always()
         timeout-minutes: 3
