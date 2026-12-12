@@ -181,12 +181,19 @@ jobs:
           echo "Emulator installation:"
           ls -la "$SDK_ROOT/emulator"
           test -x "$SDK_ROOT/emulator/emulator"
+          echo "Emulator binary dependencies:"
+          ldd "$SDK_ROOT/emulator/emulator" || true
+          if [[ -x "$SDK_ROOT/emulator/qemu/linux-x86_64/qemu-system-x86_64" ]]; then
+            echo "QEMU binary dependencies:"
+            ldd "$SDK_ROOT/emulator/qemu/linux-x86_64/qemu-system-x86_64" || true
+          fi
+          echo "Emulator version:"
           "$SDK_ROOT/emulator/emulator" -version
           echo "Android command-line tools:"
           command -v sdkmanager
           command -v avdmanager
-          avdmanager --help >/dev/null
-          echo "avdmanager is operational."
+          echo "AVD manager version:"
+          avdmanager version
 
       - name: Download latest RuBERT-tiny2 ONNX artifact
         env:
