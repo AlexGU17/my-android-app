@@ -6,7 +6,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.horchestra.domain.LogLevel
 import com.horchestra.embedding.local.DefaultLocalModelLoader
 import com.horchestra.embedding.local.LocalEmbeddingProvider
-import com.horchestra.embedding.local.LocalModelManifest
 import com.horchestra.embedding.local.OnnxRuntimeFactory
 import com.horchestra.embedding.model.DefaultEmbeddingModelManager
 import com.horchestra.embedding.model.EmbeddingModelBootstrapper
@@ -17,29 +16,24 @@ import com.horchestra.logging.ExportFormat
 import com.horchestra.logging.ExportResult
 import com.horchestra.logging.LogEntry
 import java.io.File
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import com.horchestra.embedding.model.EmbeddingModelManager
 
 @RunWith(AndroidJUnit4::class)
 class RealOnnxRuntimeInstrumentedTest {
     private val context: Context
         get() = InstrumentationRegistry.getInstrumentation().targetContext
 
-    private val manifest = LocalModelManifest(
-        embeddingModelId = "cointegrated/rubert-tiny2",
-        modelVersion = "2ce1adc",
-        dimensions = 312,
-        maxInputTokens = 256,
-        sha256 = "bfd096f316c93f71a142cc4e18730768a25a7e6f2e57345dccb12b69cdb401de",
-        minApiLevel = 35,
-        license = "MIT",
-        preparedAtIso8601 = "2026-12-12T05:34:33.127678+00:00"
-    )
-
     private fun copyModelPackage(name: String): File {
-        val root = File(context.cacheDir, "onnx-instrumented-tests").apply { mkdirs() }
+        val root = File(context.filesDir, "embedding-models").apply { mkdirs() }
         val destination = File(root, name).apply { mkdirs() }
         val assetRoot = "rubert-tiny2"
         listOf("model.onnx", "vocab.txt", "manifest.json").forEach { fileName ->
@@ -119,4 +113,46 @@ private class NoOpOnnxTestErrorLogManager : ErrorLogManager {
     override suspend fun clear() = 0
     override suspend fun export(from: Long, to: Long, levels: Set<LogLevel>, format: ExportFormat, includeDebugAndTechnicalContext: Boolean, component: String?, providerId: String?) =
         ExportResult("onnx-test.json", "1", "test", "2026-12-12T00:00:00Z", ByteArray(0))
+}
+
+
+/**
+ * Executed in a second instrumentation invocation after the workflow force-stops
+ * app.horchestra. The app process is therefore recreated and HOrchestraApplication
+ * must restore the persisted ONNX model during Application.onCreate().
+ */
+@RunWith(AndroidJUnit4::class)
+class ProcessRestartRestoreInstrumentedTest {
+    @Test
+    fun modelIsRestoredByApplicationAfterRealProcessRestart() = runBlocking {
+        val appContext = InstrumentationRegistry.getInstrumentation().targetContext
+        val entryPoint = EntryPointAccessors.fromApplication(
+            appContext,
+            OnnxRuntimeRestartTestEntryPoint::class.java
+        )
+        val manager = entryPoint.embeddingModelManager()
+        val provider = entryPoint.localEmbeddingProvider()
+
+        var modelInfo = manager.currentModelInfo()
+        repeat(60) {
+            if (modelInfo != null) return@repeat
+            delay(500)
+            modelInfo = manager.currentModelInfo()
+        }
+        assertNotNull("Application did not restore the model after process restart", modelInfo)
+        assertEquals("cointegrated/rubert-tiny2", modelInfo!!.embeddingModelId)
+        assertEquals(312, modelInfo!!.dimensions)
+
+        val result = provider.generateEmbedding("Проверка восстановления после настоящего перезапуска процесса Android.")
+        assertEquals(com.horchestra.domain.SemanticStatus.OK, result.status)
+        assertEquals(312, result.vector!!.size)
+        assertTrue(result.vector!!.all { it.isFinite() })
+    }
+}
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface OnnxRuntimeRestartTestEntryPoint {
+    fun embeddingModelManager(): com.horchestra.embedding.model.EmbeddingModelManager
+    fun localEmbeddingProvider(): LocalEmbeddingProvider
 }
