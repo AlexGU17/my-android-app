@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - integration/h-orchestra-unified-2026-12-10
+      - feature/stage-1-core-stabilization
     paths:
       - 'tools/semantic-assets/prepare_rubert_tiny2.py'
       - 'tools/semantic-assets/requirements.txt'
