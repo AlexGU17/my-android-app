@@ -278,21 +278,40 @@ jobs:
           sha256sum app/src/androidTest/assets/rubert-tiny2/model.onnx
 
       - name: Create Android API 35 AVD
+        timeout-minutes: 8
         shell: bash
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           export PATH="$SDK_ROOT/emulator:$SDK_ROOT/platform-tools:$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
-          echo "Resolved executables:"
-          command -v emulator
-          command -v avdmanager
-          command -v sdkmanager
-          emulator -version
-          avdmanager --help >/dev/null
-          echo "Available system images:"
-          sdkmanager --list_installed | grep -E 'system-images;android-35;google_apis;x86_64|platform-tools|emulator'
-          echo "no" | avdmanager create avd --force --name horchestra_api35 --package "system-images;android-35;google_apis;x86_64" --device "pixel_2"
-          avdmanager list avd
+          mkdir -p "$RUNNER_TEMP/horchestra-emulator"
+          AVD_LOG="$RUNNER_TEMP/horchestra-emulator/avd-create.log"
+          {
+            echo "===== Resolved executables ====="
+            command -v emulator
+            command -v avdmanager
+            command -v sdkmanager
+            emulator -version
+            echo "===== Installed Android 35 system image ====="
+            sdkmanager --list_installed | grep -E 'system-images;android-35;google_apis;x86_64|platform-tools|emulator'
+            echo "===== Existing AVDs before creation ====="
+            timeout 30s avdmanager list avd
+          } 2>&1 | tee "$AVD_LOG"
+          echo "===== Creating Android API 35 AVD =====" | tee -a "$AVD_LOG"
+          if timeout 300s bash -o pipefail -c 'echo "no" | avdmanager create avd --force --name horchestra_api35 --package "system-images;android-35;google_apis;x86_64" --device "pixel_2"' 2>&1 | tee -a "$AVD_LOG"; then
+            echo "AVD_CREATE_EXIT=0" | tee -a "$RUNNER_TEMP/horchestra-emulator/diagnostics.txt"
+          else
+            rc=$?
+            {
+              echo "AVD_CREATE_EXIT=$rc"
+              echo "AVD_CREATE_FAILED_AT=$(date -u +%FT%TZ)"
+            } | tee -a "$RUNNER_TEMP/horchestra-emulator/diagnostics.txt" "$AVD_LOG"
+            exit "$rc"
+          fi
+          echo "===== AVD inventory after creation =====" | tee -a "$AVD_LOG"
+          timeout 30s avdmanager list avd 2>&1 | tee -a "$AVD_LOG"
+          test -d "${ANDROID_AVD_HOME:-$HOME/.android/avd}/horchestra_api35.avd" || test -d "$HOME/.android/avd/horchestra_api35.avd"
+          echo "AVD_CREATE_VERIFIED=true" | tee -a "$RUNNER_TEMP/horchestra-emulator/diagnostics.txt"
 
       - name: Start emulator explicitly and wait for Android boot
         timeout-minutes: 20
@@ -362,28 +381,73 @@ jobs:
           adb -s emulator-5554 shell settings put global transition_animation_scale 0
           adb -s emulator-5554 shell settings put global animator_duration_scale 0
           echo "Android emulator boot completed successfully."
-          adb -s emulator-5554 shell getprop ro.build.version.release
-          adb -s emulator-5554 shell getprop ro.build.version.sdk
+          ANDROID_API="$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\\r')"
+          BOOT_COMPLETE="$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\\r')"
+          echo "ANDROID_API_LEVEL=$ANDROID_API"
+          echo "SYS_BOOT_COMPLETED=$BOOT_COMPLETE"
+          test "$ANDROID_API" = "35"
+          test "$BOOT_COMPLETE" = "1"
+          echo "ANDROID_API_35_BOOT_VERIFIED=true" | tee -a "$RUNNER_TEMP/horchestra-emulator/diagnostics.txt"
 
       - name: Run real ONNX Runtime tests on the explicitly started emulator
         timeout-minutes: 30
+        shell: bash
         run: |
           set -euo pipefail
           adb devices -l
+          test "$(adb -s emulator-5554 get-state)" = "device"
+          test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\\r')" = "1"
+          test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\\r')" = "35"
           ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace --console=plain -Pandroid.testInstrumentationRunnerArguments.class=com.horchestra.embedding.RealOnnxRuntimeInstrumentedTest
           adb -s emulator-5554 shell am force-stop app.horchestra
           ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace --console=plain -Pandroid.testInstrumentationRunnerArguments.class=com.horchestra.embedding.ProcessRestartRestoreInstrumentedTest
 
       - name: Collect emulator diagnostics
         if: always()
+        timeout-minutes: 3
+        shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/horchestra-emulator"
           set +e
-          adb devices -l
-          adb -s emulator-5554 logcat -d -t 3000 > "$RUNNER_TEMP/horchestra-emulator/logcat.txt" 2>&1
+          {
+            echo "DIAGNOSTICS_COLLECTED_AT=$(date -u +%FT%TZ)"
+            echo "===== ADB devices ====="
+            timeout 15s adb devices -l
+            echo "===== Android properties ====="
+            timeout 15s adb -s emulator-5554 shell getprop ro.build.version.sdk
+            timeout 15s adb -s emulator-5554 shell getprop sys.boot_completed
+            echo "===== AVD inventory ====="
+            timeout 30s avdmanager list avd
+          } > "$RUNNER_TEMP/horchestra-emulator/failure-context.txt" 2>&1
+          timeout 20s adb -s emulator-5554 logcat -d -t 3000 > "$RUNNER_TEMP/horchestra-emulator/logcat.txt" 2>&1
           if [[ -f "$RUNNER_TEMP/horchestra-emulator/emulator.log" ]]; then
             tail -n 500 "$RUNNER_TEMP/horchestra-emulator/emulator.log" > "$RUNNER_TEMP/horchestra-emulator/emulator-tail.txt"
           fi
+          if [[ -f "$RUNNER_TEMP/horchestra-emulator/avd-create.log" ]]; then
+            tail -n 500 "$RUNNER_TEMP/horchestra-emulator/avd-create.log" > "$RUNNER_TEMP/horchestra-emulator/avd-create-tail.txt"
+          fi
+
+      - name: Stop Android emulator and release ADB resources
+        if: always()
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          set +e
+          adb -s emulator-5554 emu kill
+          for attempt in $(seq 1 20); do
+            if [[ -f "$RUNNER_TEMP/horchestra-emulator/emulator.pid" ]]; then
+              pid="$(cat "$RUNNER_TEMP/horchestra-emulator/emulator.pid")"
+              kill -0 "$pid" 2>/dev/null || break
+            else
+              break
+            fi
+            sleep 1
+          done
+          if [[ -f "$RUNNER_TEMP/horchestra-emulator/emulator.pid" ]]; then
+            pid="$(cat "$RUNNER_TEMP/horchestra-emulator/emulator.pid")"
+            kill "$pid" 2>/dev/null || true
+          fi
+          adb kill-server
 
       - name: Upload Android instrumentation reports
         if: always()
