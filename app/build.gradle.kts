@@ -87,10 +87,6 @@ dependencies {
 
     implementation("com.google.dagger:hilt-android:2.52")
     ksp("com.google.dagger:hilt-compiler:2.52")
-    // Process-restart instrumentation declares a test-only Hilt @EntryPoint.
-    // Run Hilt's processor for androidTest sources so the entry point is
-    // aggregated into the generated SingletonComponent used by the app.
-    kspAndroidTest("com.google.dagger:hilt-compiler:2.52")
 
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
