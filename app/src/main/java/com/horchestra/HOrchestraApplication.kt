@@ -1,6 +1,7 @@
 package com.horchestra
 
 import android.app.Application
+import android.util.Log
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -20,10 +21,6 @@ class HOrchestraApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-
-        // Do not inject EmbeddingModelBootstrapper as an Application field:
-        // Hilt would construct its dependency graph on the main thread before
-        // onCreate(), blocking cold start on slower devices/emulators.
         applicationScope.launch {
             runCatching {
                 val entryPoint = EntryPointAccessors.fromApplication(
@@ -31,6 +28,8 @@ class HOrchestraApplication : Application() {
                     EmbeddingRuntimeEntryPoint::class.java
                 )
                 entryPoint.embeddingModelBootstrapper().restoreLastModel()
+            }.onFailure {
+                Log.e(TAG, "Startup embedding model restoration failed", it)
             }
             runCatching {
                 val request = PeriodicWorkRequestBuilder<ErrorLogRetentionWorker>(
@@ -42,7 +41,13 @@ class HOrchestraApplication : Application() {
                     ExistingPeriodicWorkPolicy.KEEP,
                     request
                 )
+            }.onFailure {
+                Log.e(TAG, "Unable to schedule error log retention worker", it)
             }
         }
+    }
+
+    private companion object {
+        const val TAG = "HOrchestraApplication"
     }
 }
