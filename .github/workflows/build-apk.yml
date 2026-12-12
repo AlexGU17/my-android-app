@@ -5,6 +5,7 @@ on:
     branches:
       - build/h-orchestra-apk-2026-12-10
       - integration/h-orchestra-unified-2026-12-10
+      - feature/stage-1-core-stabilization
   pull_request:
     branches:
       - build/h-orchestra-apk-2026-12-10
