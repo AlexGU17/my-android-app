@@ -430,8 +430,11 @@ jobs:
           # Keep target-app data from the first instrumentation run. Do not invoke
           # connectedDebugAndroidTest again: Gradle may reinstall APKs and erase prefs.
           echo "Verifying installed packages before the real process-restart test."
-          adb -s emulator-5554 shell pm list packages | grep -Fx "package:app.horchestra"
-          adb -s emulator-5554 shell pm list packages | grep -Fx "package:app.horchestra.test"
+          # adb shell may emit CRLF; normalize it before exact package matching.
+          installed_packages="$(adb -s emulator-5554 shell pm list packages | tr -d '\\r')"
+          printf '%s\\n' "$installed_packages"
+          grep -Fxq "package:app.horchestra" <<< "$installed_packages"
+          grep -Fxq "package:app.horchestra.test" <<< "$installed_packages"
           echo "Force-stopping the target app to terminate its process."
           adb -s emulator-5554 shell am force-stop app.horchestra
           echo "Launching process-restart instrumentation test."
