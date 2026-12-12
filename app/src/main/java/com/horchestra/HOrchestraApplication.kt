@@ -3,31 +3,35 @@ package com.horchestra
 import android.app.Application
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
-import com.horchestra.embedding.model.EmbeddingModelBootstrapper
-import javax.inject.Inject
+import androidx.work.WorkManager
+import com.horchestra.embedding.model.EmbeddingRuntimeEntryPoint
+import com.horchestra.logging.ErrorLogRetentionWorker
+import dagger.hilt.android.HiltAndroidApp
+import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import androidx.work.WorkManager
-import com.horchestra.logging.ErrorLogRetentionWorker
-import dagger.hilt.android.HiltAndroidApp
 import java.util.concurrent.TimeUnit
 
 @HiltAndroidApp
 class HOrchestraApplication : Application() {
-    @Inject lateinit var embeddingModelBootstrapper: EmbeddingModelBootstrapper
-
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onCreate() {
         super.onCreate()
 
-        // Keep Application startup lightweight. Model restoration and WorkManager
-        // initialization both run off the main thread to avoid startup ANRs on
-        // slower devices and software-emulated Android instrumentation runners.
+        // Do not inject EmbeddingModelBootstrapper as an Application field:
+        // Hilt would construct its dependency graph on the main thread before
+        // onCreate(), blocking cold start on slower devices/emulators.
         applicationScope.launch {
-            runCatching { embeddingModelBootstrapper.restoreLastModel() }
+            runCatching {
+                val entryPoint = EntryPointAccessors.fromApplication(
+                    applicationContext,
+                    EmbeddingRuntimeEntryPoint::class.java
+                )
+                entryPoint.embeddingModelBootstrapper().restoreLastModel()
+            }
             runCatching {
                 val request = PeriodicWorkRequestBuilder<ErrorLogRetentionWorker>(
                     1,
