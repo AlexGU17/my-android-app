@@ -1,6 +1,7 @@
 package com.horchestra.embedding.model
 
 import android.content.Context
+import android.util.Log
 import com.horchestra.embedding.local.RuntimeFactory
 import com.horchestra.embedding.local.LocalEmbeddingProvider
 import dagger.hilt.EntryPoint
@@ -18,11 +19,37 @@ class EmbeddingModelBootstrapper @Inject constructor(
     private val runtimeFactory: RuntimeFactory
 ) {
     suspend fun restoreLastModel() {
-        val path = context.getSharedPreferences(EmbeddingModelImportViewModel.PREFS, Context.MODE_PRIVATE)
-            .getString(EmbeddingModelImportViewModel.KEY_ACTIVE_PACKAGE, null) ?: return
+        val preferences = context.getSharedPreferences(EmbeddingModelImportViewModel.PREFS, Context.MODE_PRIVATE)
+        val path = preferences.getString(EmbeddingModelImportViewModel.KEY_ACTIVE_PACKAGE, null)
+        if (path.isNullOrBlank()) {
+            Log.i(TAG, "No saved active model package; startup restore skipped")
+            return
+        }
+
         val directory = File(path)
-        if (!directory.isDirectory || directory.canonicalFile.parentFile != File(context.filesDir, "embedding-models").canonicalFile) return
-        manager.importLocalModel(directory, runtimeFactory)
+        val expectedParent = File(context.filesDir, "embedding-models").canonicalFile
+        val actualDirectory = runCatching { directory.canonicalFile }.getOrElse {
+            Log.e(TAG, "Cannot resolve saved model package path", it)
+            return
+        }
+        if (!actualDirectory.isDirectory) {
+            Log.e(TAG, "Saved model package directory is missing: $actualDirectory")
+            return
+        }
+        if (actualDirectory.parentFile != expectedParent) {
+            Log.e(TAG, "Saved model package is outside the managed model directory: $actualDirectory")
+            return
+        }
+
+        Log.i(TAG, "Restoring saved embedding model from $actualDirectory")
+        when (val result = manager.importLocalModel(actualDirectory, runtimeFactory)) {
+            is ImportResult.Success -> Log.i(TAG, "Embedding model restored: ${result.manifest.embeddingModelId}")
+            is ImportResult.Rejected -> Log.e(TAG, "Saved embedding model was rejected: ${result.reason}")
+        }
+    }
+
+    private companion object {
+        const val TAG = "EmbeddingModelRestore"
     }
 }
 
