@@ -422,30 +422,69 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/horchestra-emulator"
           adb devices -l
           test "$(adb -s emulator-5554 get-state)" = "device"
           test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = "1"
           test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = "35"
-          ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace --console=plain -Pandroid.testInstrumentationRunnerArguments.class=com.horchestra.embedding.RealOnnxRuntimeInstrumentedTest
-          # Keep target-app data from the first instrumentation run. Do not invoke
-          # connectedDebugAndroidTest again: Gradle may reinstall APKs and erase prefs.
-          echo "Verifying installed packages before the real process-restart test."
-          # adb shell may emit CRLF; normalize it before exact package matching.
-          installed_packages="$(adb -s emulator-5554 shell pm list packages | tr -d '\r')"
-          printf '%s\\n' "$installed_packages"
-          grep -Fxq "package:app.horchestra" <<< "$installed_packages"
-          grep -Fxq "package:app.horchestra.test" <<< "$installed_packages"
-          echo "Force-stopping the target app to terminate its process."
+
+          # Build APKs only. connectedDebugAndroidTest uses UTP's uninstall_after_test=true,
+          # which removes both packages and destroys app-private model data after the test.
+          ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon --stacktrace --console=plain
+
+          APP_APK="app/build/outputs/apk/debug/app-debug.apk"
+          TEST_APK="app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk"
+          test -s "$APP_APK"
+          test -s "$TEST_APK"
+          adb -s emulator-5554 install -r "$APP_APK"
+          adb -s emulator-5554 install -r "$TEST_APK"
+
+          # Verify installed packages via package-manager paths, not text matching on a full list.
+          app_path="$(adb -s emulator-5554 shell pm path app.horchestra | tr -d '\r')"
+          test -n "$app_path"
+          printf 'Target APK path: %s\n' "$app_path"
+          test_path="$(adb -s emulator-5554 shell pm path app.horchestra.test | tr -d '\r')"
+          test -n "$test_path"
+          printf 'Instrumentation APK path: %s\n' "$test_path"
+
+          echo "Running real ONNX Runtime inference/import/restore test."
+          set +e
+          adb -s emulator-5554 shell am instrument -w -r \
+            -e class=com.horchestra.embedding.RealOnnxRuntimeInstrumentedTest \
+            app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/real-onnx-instrumentation.log"
+          instrument_rc=${PIPESTATUS[0]}
+          set -e
+          echo "Real ONNX instrumentation exit code: $instrument_rc"
+          if [[ "$instrument_rc" -ne 0 ]] || ! grep -Fq "OK (1 test)" "$RUNNER_TEMP/horchestra-emulator/real-onnx-instrumentation.log"; then
+            echo "Real ONNX instrumentation test did not report a clean pass." >&2
+            exit 1
+          fi
+
+          # Verify that model package and app preferences remain in app-private storage.
+          adb -s emulator-5554 shell run-as app.horchestra test -s files/embedding-models/valid-package/model.onnx
+          adb -s emulator-5554 shell pm path app.horchestra >/dev/null
+          adb -s emulator-5554 shell pm path app.horchestra.test >/dev/null
+
+          echo "Force-stopping the target app to terminate its Android process."
+          pid_before="$(adb -s emulator-5554 shell pidof app.horchestra | tr -d '\r' || true)"
+          echo "Target process PID before force-stop: ${pid_before:-not-running}"
           adb -s emulator-5554 shell am force-stop app.horchestra
-          echo "Launching process-restart instrumentation test."
+          sleep 2
+          pid_after="$(adb -s emulator-5554 shell pidof app.horchestra | tr -d '\r' || true)"
+          test -z "$pid_after"
+          echo "Target process is stopped; starting a fresh instrumentation invocation."
+
           set +e
           adb -s emulator-5554 shell am instrument -w -r \
             -e class=com.horchestra.embedding.ProcessRestartRestoreInstrumentedTest \
             app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/process-restart-instrumentation.log"
-          instrument_rc=${PIPESTATUS[0]}
+          restart_rc=${PIPESTATUS[0]}
           set -e
-          echo "Process-restart instrumentation exit code: $instrument_rc"
-          exit "$instrument_rc"
+          echo "Process-restart instrumentation exit code: $restart_rc"
+          if [[ "$restart_rc" -ne 0 ]] || ! grep -Fq "OK (1 test)" "$RUNNER_TEMP/horchestra-emulator/process-restart-instrumentation.log"; then
+            echo "Process-restart restoration test did not report a clean pass." >&2
+            exit 1
+          fi
 
       - name: Collect emulator diagnostics
         if: always()
