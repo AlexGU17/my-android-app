@@ -47,42 +47,84 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+          cache-overwrite-existing: true
 
       - name: Verify Gradle wrapper
         run: ./gradlew --version --console=plain
 
+      # Maven Central may temporarily return HTTP 429. Retry the same task with
+      # bounded exponential backoff; successful Gradle downloads remain cached.
       - name: Run unit and Room persistence tests (Robolectric)
         timeout-minutes: 30
-        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace --console=plain --info
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew testDebugUnitTest --no-daemon --stacktrace --console=plain; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Unit tests failed after 3 bounded attempts." >&2
+              exit 1
+            fi
+            delay=$((15 * (2 ** (attempt - 1))))
+            echo "Gradle test attempt $attempt failed; retrying in ${delay}s."
+            sleep "$delay"
+          done
 
       - name: Run Android Lint
         timeout-minutes: 15
-        run: ./gradlew lintDebug --no-daemon --stacktrace --console=plain
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew lintDebug --no-daemon --stacktrace --console=plain; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Android Lint failed after 3 bounded attempts." >&2
+              exit 1
+            fi
+            delay=$((15 * (2 ** (attempt - 1))))
+            echo "Lint attempt $attempt failed; retrying in ${delay}s."
+            sleep "$delay"
+          done
 
       - name: Build debug APK
         timeout-minutes: 15
-        run: ./gradlew assembleDebug --no-daemon --stacktrace --console=plain
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew assembleDebug --no-daemon --stacktrace --console=plain; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "APK build failed after 3 bounded attempts." >&2
+              exit 1
+            fi
+            delay=$((15 * (2 ** (attempt - 1))))
+            echo "APK build attempt $attempt failed; retrying in ${delay}s."
+            sleep "$delay"
+          done
 
       - name: Verify debug APK integrity
         run: |
           set -euo pipefail
           APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
-          # Validate the APK as a ZIP archive; do not depend on `file` output wording.
           unzip -t "$APK"
           APK_SIZE="$(stat -c '%s' "$APK")"
           test "$APK_SIZE" -gt 0
           echo "APK size: ${APK_SIZE} bytes"
-          echo "APK SHA-256:"
           sha256sum "$APK"
 
       - name: Upload APK
-        if: always()
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: H-Orchestra-debug-APK
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: warn
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
           retention-days: 14
 
       - name: Upload test and lint reports
@@ -95,6 +137,3 @@ jobs:
             app/build/test-results/**
           if-no-files-found: ignore
           retention-days: 14
-
-# CI trigger: validate the unpacked H-Orchestra project on the current branch.
-# CI trigger: SDK bootstrap uses the maintained setup-android action.
