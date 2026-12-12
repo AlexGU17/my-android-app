@@ -165,42 +165,99 @@ jobs:
           sudo apt-get install --yes --no-install-recommends libpulse0
           ldconfig -p | grep -F 'libpulse.so.0'
 
-      - name: Add Android SDK emulator tools to PATH and verify installation
+      - name: Initialize emulator diagnostic bundle
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/horchestra-emulator"
+          {
+            echo "timestamp_utc=$(date -u +%FT%TZ)"
+            echo "runner=$(uname -a)"
+            echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+            echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}"
+          } > "$RUNNER_TEMP/horchestra-emulator/diagnostics.txt"
+
+      - name: Add Android SDK emulator tools to PATH
         shell: bash
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT"
           test -d "$SDK_ROOT"
           echo "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+          ls -ld "$SDK_ROOT" "$SDK_ROOT/emulator" "$SDK_ROOT/platform-tools" "$SDK_ROOT/cmdline-tools/latest/bin"
+
+      - name: Capture emulator and QEMU dependency diagnostics
+        id: emulator_diag
+        continue-on-error: true
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set +e
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          OUT="$RUNNER_TEMP/horchestra-emulator/diagnostics.txt"
+          EMULATOR="$SDK_ROOT/emulator/emulator"
+          QEMU="$SDK_ROOT/emulator/qemu/linux-x86_64/qemu-system-x86_64"
           export PATH="$SDK_ROOT/emulator:$SDK_ROOT/platform-tools:$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
-          echo "SDK root contents:"
-          ls -la "$SDK_ROOT"
-          echo "Emulator installation:"
-          ls -la "$SDK_ROOT/emulator"
-          test -x "$SDK_ROOT/emulator/emulator"
-          echo "Emulator binary dependencies:"
-          ldd "$SDK_ROOT/emulator/emulator"
-          if [[ -x "$SDK_ROOT/emulator/qemu/linux-x86_64/qemu-system-x86_64" ]]; then
-            echo "QEMU binary dependencies:"
-            ldd "$SDK_ROOT/emulator/qemu/linux-x86_64/qemu-system-x86_64"
-          fi
-          echo "Emulator version:"
-          if ! "$SDK_ROOT/emulator/emulator" -version; then
-            echo "emulator -version failed; collecting executable and shared-library diagnostics." >&2
-            file "$SDK_ROOT/emulator/emulator" || true
-            ldd "$SDK_ROOT/emulator/emulator" || true
-            find "$SDK_ROOT/emulator" -maxdepth 4 -type f -name 'qemu-system-*' -print
+          {
+            echo
+            echo "===== SDK and executable inventory ====="
+            printf 'SDK_ROOT=%s\\n' "$SDK_ROOT"
+            command -v emulator; command -v sdkmanager; command -v avdmanager
+            ls -l "$EMULATOR" "$QEMU"
+            file "$EMULATOR" "$QEMU"
+            echo
+            echo "===== Emulator shared libraries (ldd) ====="
+            if [[ -x "$EMULATOR" ]]; then timeout 20s ldd "$EMULATOR"; echo "EMULATOR_LDD_EXIT=$?"; else echo "EMULATOR_BINARY_MISSING"; fi
+            echo
+            echo "===== QEMU shared libraries (ldd) ====="
+            if [[ -x "$QEMU" ]]; then timeout 20s ldd "$QEMU"; echo "QEMU_LDD_EXIT=$?"; else echo "QEMU_BINARY_MISSING"; fi
+            echo
+            echo "===== Emulator version (stdout + stderr) ====="
+            if [[ -x "$EMULATOR" ]]; then timeout 20s "$EMULATOR" -version 2>&1; echo "EMULATOR_VERSION_EXIT=$?"; else echo "EMULATOR_VERSION_EXIT=127"; fi
+            echo
+            echo "===== AVD manager help ====="
+            timeout 20s avdmanager --help 2>&1; echo "AVDMANAGER_HELP_EXIT=$?"
+            echo
+            echo "===== Installed Linux packages relevant to emulator ====="
+            dpkg-query -W -f='${binary:Package} ${Version}\\n' 'lib*' 2>/dev/null | grep -Ei 'pulse|glib|nss3|x11|xcb|stdc\+\+|gcc|asound|drm|gbm' || true
+            echo
+            echo "===== Dynamic linker cache matches ====="
+            ldconfig -p 2>/dev/null | grep -Ei 'pulse|GL\.so|EGL|xcb|X11|stdc\+\+' || true
+          } >> "$OUT" 2>&1
+          cat "$OUT"
+          grep -q 'EMULATOR_VERSION_EXIT=0' "$OUT" && grep -q 'AVDMANAGER_HELP_EXIT=0' "$OUT"
+
+      - name: Upload emulator diagnostics immediately
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: H-Orchestra-emulator-diagnostics
+          path: ${{ runner.temp }}/horchestra-emulator/diagnostics.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Gate emulator setup on captured diagnostics
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/horchestra-emulator/diagnostics.txt"
+          test -s "$OUT"
+          if ! grep -q 'EMULATOR_VERSION_EXIT=0' "$OUT"; then
+            echo "Android Emulator cannot start; inspect H-Orchestra-emulator-diagnostics artifact."
             exit 1
           fi
-          echo "Android command-line tools:"
-          command -v sdkmanager
-          command -v avdmanager
-          echo "AVD manager help validation:"
-          avdmanager --help >/dev/null
-          echo "avdmanager is operational."
+          if ! grep -q 'AVDMANAGER_HELP_EXIT=0' "$OUT"; then
+            echo "Android command-line tools validation failed; inspect diagnostic artifact."
+            exit 1
+          fi
+          if grep -Eq 'not found' "$OUT"; then
+            echo "Unresolved shared library detected; inspect diagnostic artifact."
+            exit 1
+          fi
 
       - name: Download latest RuBERT-tiny2 ONNX artifact
         env:
