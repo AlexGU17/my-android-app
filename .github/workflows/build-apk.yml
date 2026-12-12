@@ -331,7 +331,9 @@ jobs:
             echo "KVM is available; using hardware acceleration."
           else
             ACCEL=off
-            echo "KVM is unavailable; using software emulation."
+            # Emulator 37+ disables TCG unless explicitly opted in.
+            export ANDROID_I_WANT_MY_TCG=yes
+            echo "KVM is unavailable; explicitly enabling QEMU TCG software emulation."
           fi
           emulator -avd horchestra_api35 -port 5554 -accel "$ACCEL" \
             -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim \
