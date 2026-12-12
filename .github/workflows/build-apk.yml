@@ -450,7 +450,7 @@ jobs:
           echo "Running real ONNX Runtime inference/import/restore test."
           set +e
           adb -s emulator-5554 shell am instrument -w -r \
-            -e class=com.horchestra.embedding.RealOnnxRuntimeInstrumentedTest \
+            -e class com.horchestra.embedding.RealOnnxRuntimeInstrumentedTest \
             app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/real-onnx-instrumentation.log"
           instrument_rc=${PIPESTATUS[0]}
           set -e
@@ -476,7 +476,7 @@ jobs:
 
           set +e
           adb -s emulator-5554 shell am instrument -w -r \
-            -e class=com.horchestra.embedding.ProcessRestartRestoreInstrumentedTest \
+            -e class com.horchestra.embedding.ProcessRestartRestoreInstrumentedTest \
             app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/process-restart-instrumentation.log"
           restart_rc=${PIPESTATUS[0]}
           set -e
