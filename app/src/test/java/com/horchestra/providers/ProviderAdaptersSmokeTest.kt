@@ -364,7 +364,7 @@ class ProviderAdaptersSmokeTest : BoundedTest() {
             val request = server.takeRequest()
             assertEquals("/v1/chat/completions", request.path)
             assertEquals("Bearer openai-test-key", request.getHeader("Authorization"))
-            assertTrue(request.body.readUtf8().contains("\\"stream\\":true"))
+            assertTrue(request.body.readUtf8().contains("\"stream\":true"))
         }
     }
 
@@ -436,7 +436,7 @@ class ProviderAdaptersSmokeTest : BoundedTest() {
     @Test fun streamingTimeoutReturnsTimeoutStatusAndCancelsHttpCall() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(200).setHeader("Content-Type", "text/event-stream")
-                .setBody("data: {\\"choices\\":[{\\"delta\\":{\\"content\\":\\"A\\"}}]}\\n\\n")
+                .setBody("data: {\"choices\":[{\"delta\":{\"content\":\"A\"}}]}\n\n")
                 .throttleBody(1, 200, java.util.concurrent.TimeUnit.MILLISECONDS))
             val provider = DeepSeekProvider(
                 config("deepseek", server.url("/").toString().trimEnd('/'), "deepseek-chat"),
@@ -454,9 +454,9 @@ class ProviderAdaptersSmokeTest : BoundedTest() {
         .setResponseCode(200)
         .setHeader("Content-Type", "text/event-stream")
         .setBody(
-            "data: {\\"choices\\":[{\\"delta\\":{\\"content\\":\\"A\\"}}]}\\n\\n" +
-            "data: {\\"choices\\":[{\\"delta\\":{\\"content\\":\\"B\\"}}]}\\n\\n" +
-            "data: [DONE]\\n\\n"
+            "data: {\"choices\":[{\"delta\":{\"content\":\"A\"}}]}\n\n" +
+            "data: {\"choices\":[{\"delta\":{\"content\":\"B\"}}]}\n\n" +
+            "data: [DONE]\n\n"
         )
 
     private fun config(
