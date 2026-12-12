@@ -21,11 +21,9 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import dagger.hilt.EntryPoint
-import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
-import dagger.hilt.components.SingletonComponent
 import com.horchestra.embedding.model.EmbeddingModelManager
+import com.horchestra.embedding.model.EmbeddingRuntimeEntryPoint
 
 @RunWith(AndroidJUnit4::class)
 class RealOnnxRuntimeInstrumentedTest {
@@ -128,7 +126,7 @@ class ProcessRestartRestoreInstrumentedTest {
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
         val entryPoint = EntryPointAccessors.fromApplication(
             appContext,
-            OnnxRuntimeRestartTestEntryPoint::class.java
+            EmbeddingRuntimeEntryPoint::class.java
         )
         val manager = entryPoint.embeddingModelManager()
         val provider = entryPoint.localEmbeddingProvider()
@@ -148,11 +146,4 @@ class ProcessRestartRestoreInstrumentedTest {
         assertEquals(312, result.vector!!.size)
         assertTrue(result.vector!!.all { it.isFinite() })
     }
-}
-
-@EntryPoint
-@InstallIn(SingletonComponent::class)
-interface OnnxRuntimeRestartTestEntryPoint {
-    fun embeddingModelManager(): com.horchestra.embedding.model.EmbeddingModelManager
-    fun localEmbeddingProvider(): LocalEmbeddingProvider
 }
