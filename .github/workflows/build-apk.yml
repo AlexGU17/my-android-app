@@ -158,8 +158,28 @@ jobs:
         with:
           packages: 'platform-tools emulator platforms;android-35 build-tools;35.0.0 system-images;android-35;google_apis;x86_64'
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Add Android SDK emulator tools to PATH and verify installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+          test -d "$SDK_ROOT"
+          echo "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          export PATH="$SDK_ROOT/emulator:$SDK_ROOT/platform-tools:$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
+          echo "SDK root contents:"
+          ls -la "$SDK_ROOT"
+          echo "Emulator installation:"
+          ls -la "$SDK_ROOT/emulator"
+          test -x "$SDK_ROOT/emulator/emulator"
+          "$SDK_ROOT/emulator/emulator" -version
+          echo "Android command-line tools:"
+          command -v sdkmanager
+          command -v avdmanager
+          avdmanager --help >/dev/null
+          echo "avdmanager is operational."
 
       - name: Download latest RuBERT-tiny2 ONNX artifact
         env:
@@ -179,10 +199,17 @@ jobs:
           sha256sum app/src/androidTest/assets/rubert-tiny2/model.onnx
 
       - name: Create Android API 35 AVD
+        shell: bash
         run: |
           set -euo pipefail
-          echo "Installed emulator:"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          export PATH="$SDK_ROOT/emulator:$SDK_ROOT/platform-tools:$SDK_ROOT/cmdline-tools/latest/bin:$PATH"
+          echo "Resolved executables:"
+          command -v emulator
+          command -v avdmanager
+          command -v sdkmanager
           emulator -version
+          avdmanager --help >/dev/null
           echo "Available system images:"
           sdkmanager --list_installed | grep -E 'system-images;android-35;google_apis;x86_64|platform-tools|emulator'
           echo "no" | avdmanager create avd --force --name horchestra_api35 --package "system-images;android-35;google_apis;x86_64" --device "pixel_2"
@@ -207,7 +234,26 @@ jobs:
           echo $! > "$RUNNER_TEMP/horchestra-emulator/emulator.pid"
           adb start-server
           adb devices -l
-          adb -s emulator-5554 wait-for-device
+          # Wait for ADB registration without an unbounded wait-for-device call.
+          registered=false
+          for attempt in $(seq 1 90); do
+            if ! kill -0 "$(cat "$RUNNER_TEMP/horchestra-emulator/emulator.pid")" 2>/dev/null; then
+              echo "Emulator process exited before ADB registration."
+              cat "$LOG"
+              exit 1
+            fi
+            if adb devices | grep -q '^emulator-5554[[:space:]]'; then
+              registered=true
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$registered" != "true" ]]; then
+            echo "Emulator did not register with ADB."
+            adb devices -l || true
+            cat "$LOG"
+            exit 1
+          fi
           booted=false
           for attempt in $(seq 1 600); do
             if ! kill -0 "$(cat "$RUNNER_TEMP/horchestra-emulator/emulator.pid")" 2>/dev/null; then
