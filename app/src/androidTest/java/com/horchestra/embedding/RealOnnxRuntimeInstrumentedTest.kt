@@ -134,8 +134,8 @@ class ProcessRestartRestoreInstrumentedTest {
         val provider = entryPoint.localEmbeddingProvider()
 
         var modelInfo = manager.currentModelInfo()
-        repeat(60) {
-            if (modelInfo != null) return@repeat
+        for (attempt in 0 until 60) {
+            if (modelInfo != null) break
             delay(500)
             modelInfo = manager.currentModelInfo()
         }
