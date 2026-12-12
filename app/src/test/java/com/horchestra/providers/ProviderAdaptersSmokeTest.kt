@@ -346,6 +346,119 @@ class ProviderAdaptersSmokeTest : BoundedTest() {
         }
     }
 
+
+    @Test fun nativeOpenAiStreamsSseDeltas() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(sseResponse())
+            val provider = com.horchestra.providers.openai.OpenAIProvider(
+                config("openai", server.url("/").toString().trimEnd('/'), "gpt-test"),
+                OkHttpClient(), logs, sanitizer, "test"
+            ) { "openai-test-key" }
+            val deltas = mutableListOf<String>()
+            val response = provider.sendRequestStreaming(
+                LLMRequest("openai-stream", "openai", "gpt-test", "Hello", timeoutMs = 5_000)
+            ) { deltas += it }
+            assertEquals(ResponseStatus.SUCCESS, response.status)
+            assertEquals(listOf("A", "B"), deltas)
+            assertEquals("AB", response.rawText)
+            val request = server.takeRequest()
+            assertEquals("/v1/chat/completions", request.path)
+            assertEquals("Bearer openai-test-key", request.getHeader("Authorization"))
+            assertTrue(request.body.readUtf8().contains("\"stream\":true"))
+        }
+    }
+
+    @Test fun openAiCompatibleStreamsSseDeltasWithConfiguredEndpoint() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(sseResponse())
+            val provider = com.horchestra.providers.openaicompatible.OpenAICompatibleProvider(
+                config("local-compatible", server.url("/proxy").toString().trimEnd('/'), "local-model"),
+                OkHttpClient(), logs, sanitizer, "test", { "compatible-test-key" }
+            )
+            val deltas = mutableListOf<String>()
+            val response = provider.sendRequestStreaming(
+                LLMRequest("compatible-stream", "local-compatible", "local-model", "Hello", timeoutMs = 5_000)
+            ) { deltas += it }
+            assertEquals(ResponseStatus.SUCCESS, response.status)
+            assertEquals(listOf("A", "B"), deltas)
+            assertEquals("AB", response.rawText)
+            val request = server.takeRequest()
+            assertEquals("/proxy/v1/chat/completions", request.path)
+            assertEquals("Bearer compatible-test-key", request.getHeader("Authorization"))
+        }
+    }
+
+    @Test fun qwenStreamsSseDeltasOnDashScopeCompatiblePath() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(sseResponse())
+            val provider = QwenProvider(
+                config("qwen", server.url("/").toString().trimEnd('/'), "qwen-plus"),
+                OkHttpClient(), logs, sanitizer, "test"
+            ) { "qwen-stream-key" }
+            val deltas = mutableListOf<String>()
+            val response = provider.sendRequestStreaming(
+                LLMRequest("qwen-stream", "qwen", "qwen-plus", "Hello", timeoutMs = 5_000)
+            ) { deltas += it }
+            assertEquals(ResponseStatus.SUCCESS, response.status)
+            assertEquals(listOf("A", "B"), deltas)
+            assertEquals("AB", response.rawText)
+            assertEquals("/compatible-mode/v1/chat/completions", server.takeRequest().path)
+        }
+    }
+
+    @Test fun gigaChatStreamsAfterOAuthAuthentication() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(jsonResponse("""{"access_token":"mock-access-token","expires_at":4102444800}"""))
+            server.enqueue(sseResponse())
+            val client = GigaChatHttpClientFactory.create(null)
+            val auth = GigaChatAuthenticationManager(
+                client, server.url("/api/v2/oauth").toString(), "GIGACHAT_API_PERS"
+            ) { "Y2xpZW50LWlkOmNsaWVudC1zZWNyZXQ=" }
+            val provider = GigaChatProvider(
+                config("gigachat", server.url("/").toString().trimEnd('/'), "GigaChat",
+                    GigaChatProvider.defaultParameterRanges()),
+                client, auth, logs, sanitizer, "test"
+            )
+            val deltas = mutableListOf<String>()
+            val response = provider.sendRequestStreaming(
+                LLMRequest("giga-stream", "gigachat", "GigaChat", "Hello", timeoutMs = 5_000)
+            ) { deltas += it }
+            assertEquals(ResponseStatus.SUCCESS, response.status)
+            assertEquals(listOf("A", "B"), deltas)
+            assertEquals("AB", response.rawText)
+            assertEquals("/api/v2/oauth", server.takeRequest().path)
+            val chat = server.takeRequest()
+            assertEquals("/v1/chat/completions", chat.path)
+            assertEquals("Bearer mock-access-token", chat.getHeader("Authorization"))
+        }
+    }
+
+    @Test fun streamingTimeoutReturnsTimeoutStatusAndCancelsHttpCall() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(200).setHeader("Content-Type", "text/event-stream")
+                .setBody("data: {\"choices\":[{\"delta\":{\"content\":\"A\"}}]}\n\n")
+                .throttleBody(1, 200, java.util.concurrent.TimeUnit.MILLISECONDS))
+            val provider = DeepSeekProvider(
+                config("deepseek", server.url("/").toString().trimEnd('/'), "deepseek-chat"),
+                OkHttpClient(), logs, sanitizer, "test"
+            ) { "timeout-test-key" }
+            val response = provider.sendRequestStreaming(
+                LLMRequest("stream-timeout", "deepseek", "deepseek-chat", "Hello", timeoutMs = 100)
+            ) {}
+            assertEquals(ResponseStatus.TIMEOUT, response.status)
+            assertEquals(com.horchestra.domain.ErrorCode.TIMEOUT, response.errorCode)
+        }
+    }
+
+    private fun sseResponse() = MockResponse()
+        .setResponseCode(200)
+        .setHeader("Content-Type", "text/event-stream")
+        .setBody(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"A\"}}]}\n\n" +
+            "data: {\"choices\":[{\"delta\":{\"content\":\"B\"}}]}\n\n" +
+            "data: [DONE]\n\n"
+        )
+
     private fun config(
         id: String,
         endpoint: String,

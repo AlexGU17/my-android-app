@@ -116,11 +116,12 @@ class Orchestrator(
         // вызывается отдельно JudgeValidator'ом на следующем этапе анализа (§20, §35).
         val llmRequests = route.selectedModels.map { model ->
             LLMRequest(
-                requestId = requestId,
+                requestId = UUID.randomUUID().toString(),
                 providerId = model.providerId,
                 modelId = model.modelId,
                 prompt = query,
-                timeoutMs = modelTimeoutMs.coerceIn(5_000L, 300_000L)
+                timeoutMs = modelTimeoutMs.coerceIn(5_000L, 300_000L),
+                operationId = requestId
             )
         }
 

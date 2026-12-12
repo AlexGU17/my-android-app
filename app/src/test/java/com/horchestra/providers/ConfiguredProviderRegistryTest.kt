@@ -154,6 +154,29 @@ class ConfiguredProviderRegistryTest : BoundedTest() {
         assertTrue(!security.hasSecret(ProviderSecrets.GIGACHAT_AUTHORIZATION_KEY))
     }
 
+    @Test fun nativeOpenAiUsesUnifiedRegistryAndRestoresAfterDatabaseReopen() = runBlocking {
+        var registry = registry()
+        registry.addOpenAi("openAiTestKey", listOf("gpt-test"))
+
+        assertTrue(manager.get("openai") is com.horchestra.providers.openai.OpenAIProvider)
+        assertEquals(listOf("gpt-test"), manager.getConfig("openai")?.supportedModelIds)
+        assertTrue(security.hasSecret(ProviderSecrets.OPENAI_API_KEY))
+
+        db.close()
+        db = openDatabase()
+        manager = InMemoryProviderManager()
+        registry = registry()
+        val restored = registry.restoreSavedProviders()
+
+        assertEquals(1, restored.restored)
+        assertTrue(manager.get("openai") is com.horchestra.providers.openai.OpenAIProvider)
+        assertEquals(listOf("gpt-test"), manager.getConfig("openai")?.supportedModelIds)
+
+        registry.removeProvider("openai")
+        assertNull(manager.get("openai"))
+        assertTrue(!security.hasSecret(ProviderSecrets.OPENAI_API_KEY))
+    }
+
     @Test fun invalidExternalHttpEndpointIsRejectedBeforePersisting() = runBlocking {
         val error = runCatching {
             registry().addOpenAiCompatible("bad-provider", "Bad", "http://example.test", "model", "key")
