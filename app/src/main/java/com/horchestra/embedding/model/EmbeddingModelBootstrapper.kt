@@ -31,5 +31,6 @@ class EmbeddingModelBootstrapper @Inject constructor(
 @InstallIn(SingletonComponent::class)
 interface EmbeddingRuntimeEntryPoint {
     fun embeddingModelManager(): EmbeddingModelManager
+    fun embeddingModelBootstrapper(): EmbeddingModelBootstrapper
     fun localEmbeddingProvider(): LocalEmbeddingProvider
 }
