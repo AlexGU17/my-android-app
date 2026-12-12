@@ -23,7 +23,7 @@ jobs:
   build:
     name: Verify and build APK
     # PR emulator-only fixes must not repeat the already successful APK build.
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/build/') || startsWith(github.ref, 'refs/heads/integration/')
     runs-on: ubuntu-latest
     timeout-minutes: 60
 
@@ -147,7 +147,7 @@ jobs:
     timeout-minutes: 60
     env:
       # Pin AVD storage explicitly; hosted runners may default to ~/.config/.android/avd.
-      ANDROID_AVD_HOME: ${{ runner.temp }}/android-avd
+      ANDROID_AVD_HOME: ${{ github.workspace }}/.android/avd
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
