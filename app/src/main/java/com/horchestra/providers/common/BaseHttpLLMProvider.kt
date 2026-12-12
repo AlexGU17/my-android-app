@@ -17,6 +17,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import okhttp3.OkHttpClient
@@ -74,32 +75,40 @@ abstract class BaseHttpLLMProvider(
             val started = System.nanoTime()
             val text = withTimeout(validated.timeoutMs) {
                 withContext(Dispatchers.IO) {
-                    activeCall.execute().use { response ->
-                        if (!response.isSuccessful) throw StreamingHttpException(response.code, response.body?.string().orEmpty())
-                        val source = response.body?.source() ?: throw IOException("Empty stream body")
-                        val output = StringBuilder()
-                        var data = StringBuilder()
-                        while (!source.exhausted()) {
-                            val line = source.readUtf8Line() ?: break
-                            if (line.isEmpty()) {
-                                val event = data.toString().trim()
-                                if (event == "[DONE]") break
-                                if (event.isNotEmpty()) {
-                                    val delta = extractStreamDelta(event)
-                                    if (!delta.isNullOrEmpty()) { output.append(delta); onDelta(delta) }
+                    try {
+                        activeCall.execute().use { response ->
+                            if (!response.isSuccessful) throw StreamingHttpException(response.code, response.body?.string().orEmpty())
+                            val source = response.body?.source() ?: throw IOException("Empty stream body")
+                            val output = StringBuilder()
+                            var data = StringBuilder()
+                            while (!source.exhausted()) {
+                                val line = source.readUtf8Line() ?: break
+                                if (line.isEmpty()) {
+                                    val event = data.toString().trim()
+                                    if (event == "[DONE]") break
+                                    if (event.isNotEmpty()) {
+                                        val delta = extractStreamDelta(event)
+                                        if (!delta.isNullOrEmpty()) { output.append(delta); onDelta(delta) }
+                                    }
+                                    data = StringBuilder()
+                                } else if (line.startsWith("data:")) {
+                                    if (data.isNotEmpty()) data.append('\n')
+                                    data.append(line.removePrefix("data:").trimStart())
                                 }
-                                data = StringBuilder()
-                            } else if (line.startsWith("data:")) {
-                                if (data.isNotEmpty()) data.append('\n')
-                                data.append(line.removePrefix("data:").trimStart())
                             }
+                            val tail = data.toString().trim()
+                            if (tail.isNotEmpty() && tail != "[DONE]") {
+                                val delta = extractStreamDelta(tail)
+                                if (!delta.isNullOrEmpty()) { output.append(delta); onDelta(delta) }
+                            }
+                            output.toString()
                         }
-                        val tail = data.toString().trim()
-                        if (tail.isNotEmpty() && tail != "[DONE]") {
-                            val delta = extractStreamDelta(tail)
-                            if (!delta.isNullOrEmpty()) { output.append(delta); onDelta(delta) }
-                        }
-                        output.toString()
+                    } catch (e: IOException) {
+                        // OkHttp reports Call.cancel() as IOException. Preserve the coroutine
+                        // cancellation cause (timeout or caller cancellation) instead of mapping
+                        // the cancelled call to a generic network ERROR.
+                        currentCoroutineContext().ensureActive()
+                        throw e
                     }
                 }
             }
