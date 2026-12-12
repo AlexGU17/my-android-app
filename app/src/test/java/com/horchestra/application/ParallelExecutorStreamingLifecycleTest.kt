@@ -73,6 +73,24 @@ class ParallelExecutorStreamingLifecycleTest : BoundedTest() {
         assertEquals(ResponseStatus.CANCELLED, terminal.single().status)
     }
 
+
+    @Test fun partialProviderFailureKeepsSuccessfulResponseAndInputOrdering() = runBlocking {
+        val provider = PartialFailureStreamingProvider()
+        val executor = executor(provider)
+        val ready = mutableListOf<String>()
+        val requests = listOf(
+            request(provider.providerId).copy(requestId = "attempt-first", modelId = "slow-success"),
+            request(provider.providerId).copy(requestId = "attempt-second", modelId = "fast-failure")
+        )
+
+        val responses = executor.executeStreaming(requests, { _, _ -> }) { ready += it.requestId }
+
+        assertEquals(listOf("attempt-first", "attempt-second"), responses.map { it.requestId })
+        assertEquals(listOf(ResponseStatus.SUCCESS, ResponseStatus.ERROR), responses.map { it.status })
+        assertEquals(listOf("attempt-second", "attempt-first"), ready)
+        assertTrue(responses.all { it.operationId == "operation-1" })
+    }
+
     private fun executor(provider: LLMProvider) = DefaultParallelExecutor(
         TestProviderManager(provider), NoopLogManager, DefaultExceptionSanitizer(), "test"
     )
@@ -124,4 +142,20 @@ private object NoopLogManager : ErrorLogManager {
     override suspend fun clear() = 0
     override suspend fun export(from: Long, to: Long, levels: Set<LogLevel>, format: ExportFormat, includeDebugAndTechnicalContext: Boolean, component: String?, providerId: String?) =
         ExportResult("test", "1", "test", "1970-01-01T00:00:00Z", ByteArray(0))
+}
+
+private class PartialFailureStreamingProvider : LLMProvider {
+    override val providerId = "partial-failure-stream"
+    override suspend fun getModels() = listOf(ModelInfo(providerId, "slow-success", "Slow"), ModelInfo(providerId, "fast-failure", "Fast"))
+    override suspend fun sendRequest(request: LLMRequest) =
+        LLMResponse(request.requestId, providerId, request.modelId, ResponseStatus.SUCCESS, rawText = "fallback")
+    override suspend fun sendRequestStreaming(request: LLMRequest, onDelta: suspend (String) -> Unit): LLMResponse {
+        if (request.modelId == "slow-success") {
+            kotlinx.coroutines.delay(50)
+            onDelta("kept")
+            return LLMResponse(request.requestId, providerId, request.modelId, ResponseStatus.SUCCESS, rawText = "kept")
+        }
+        error("isolated provider failure")
+    }
+    override suspend fun testConnection() = ConnectionResult(providerId, true)
 }
