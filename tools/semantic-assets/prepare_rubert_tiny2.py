@@ -191,7 +191,7 @@ def main() -> None:
         "maxInputTokens": MAX_LENGTH,
         "sha256": sha256(onnx_path),
         "minApiLevel": 35,
-        "license": "MIT (verify upstream model card before redistribution)",
+        "license": "MIT",
         "pooling": "CLS",
         "outputName": "sentence_embedding",
         "tokenizer": "WordPiece",
