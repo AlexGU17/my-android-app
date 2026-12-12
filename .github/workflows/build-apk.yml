@@ -161,7 +161,7 @@ jobs:
       - name: Set up Android SDK and install emulator image
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools emulator platforms;android-35 build-tools;35.0.0 system-images;android-35;google_apis;x86_64'
+          packages: 'platform-tools emulator platforms;android-35 build-tools;35.0.0 system-images;android-35;default;x86_64'
 
       - name: Install Linux libraries required by Android Emulator
         run: |
@@ -300,12 +300,12 @@ jobs:
             command -v sdkmanager
             emulator -version
             echo "===== Installed Android 35 system image ====="
-            sdkmanager --list_installed | grep -E 'system-images;android-35;google_apis;x86_64|platform-tools|emulator'
+            sdkmanager --list_installed | grep -E 'system-images;android-35;default;x86_64|platform-tools|emulator'
             echo "===== Existing AVDs before creation ====="
             timeout 30s avdmanager list avd
           } 2>&1 | tee "$AVD_LOG"
           echo "===== Creating Android API 35 AVD =====" | tee -a "$AVD_LOG"
-          if timeout 300s bash -o pipefail -c 'echo "no" | avdmanager create avd --force --name horchestra_api35 --package "system-images;android-35;google_apis;x86_64" --device "pixel_2"' 2>&1 | tee -a "$AVD_LOG"; then
+          if timeout 300s bash -o pipefail -c 'echo "no" | avdmanager create avd --force --name horchestra_api35 --package "system-images;android-35;default;x86_64" --device "pixel_2"' 2>&1 | tee -a "$AVD_LOG"; then
             echo "AVD_CREATE_EXIT=0" | tee -a "$RUNNER_TEMP/horchestra-emulator/diagnostics.txt"
           else
             rc=$?
@@ -337,7 +337,7 @@ jobs:
           fi
           emulator -avd horchestra_api35 -port 5554 -accel "$ACCEL" \
             -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim \
-            -camera-back none -no-snapshot -wipe-data >"$LOG" 2>&1 &
+            -camera-back none -no-snapshot -wipe-data -cores 2 -memory 2048 -skin 480x800 >"$LOG" 2>&1 &
           echo $! > "$RUNNER_TEMP/horchestra-emulator/emulator.pid"
           adb start-server
           adb devices -l
