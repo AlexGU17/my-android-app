@@ -17,16 +17,28 @@ import java.util.concurrent.TimeUnit
 @HiltAndroidApp
 class HOrchestraApplication : Application() {
     @Inject lateinit var embeddingModelBootstrapper: EmbeddingModelBootstrapper
+
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate() {
         super.onCreate()
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+
+        // Keep Application startup lightweight. Model restoration and WorkManager
+        // initialization both run off the main thread to avoid startup ANRs on
+        // slower devices and software-emulated Android instrumentation runners.
+        applicationScope.launch {
             runCatching { embeddingModelBootstrapper.restoreLastModel() }
+            runCatching {
+                val request = PeriodicWorkRequestBuilder<ErrorLogRetentionWorker>(
+                    1,
+                    TimeUnit.DAYS
+                ).build()
+                WorkManager.getInstance(applicationContext).enqueueUniquePeriodicWork(
+                    "h-orchestra-error-log-retention",
+                    ExistingPeriodicWorkPolicy.KEEP,
+                    request
+                )
+            }
         }
-        val request = PeriodicWorkRequestBuilder<ErrorLogRetentionWorker>(1, TimeUnit.DAYS).build()
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork(
-            "h-orchestra-error-log-retention",
-            ExistingPeriodicWorkPolicy.KEEP,
-            request
-        )
     }
 }
