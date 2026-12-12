@@ -123,6 +123,15 @@ private class NoOpOnnxTestErrorLogManager : ErrorLogManager {
 class ProcessRestartRestoreInstrumentedTest {
     @Test
     fun modelIsRestoredByApplicationAfterRealProcessRestart() = runBlocking {
+        val previousPid = InstrumentationRegistry.getArguments()
+            .getString("previousPid")
+            ?.toIntOrNull()
+        assertNotNull("Workflow must pass the PID of the process that was force-stopped", previousPid)
+        assertTrue(
+            "Instrumentation must execute in a new Android process",
+            previousPid != android.os.Process.myPid()
+        )
+
         val appContext = InstrumentationRegistry.getInstrumentation().targetContext
         val entryPoint = EntryPointAccessors.fromApplication(
             appContext,
