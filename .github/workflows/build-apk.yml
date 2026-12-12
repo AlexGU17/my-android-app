@@ -153,6 +153,16 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Set up Android SDK and install emulator image
+        uses: android-actions/setup-android@v4
+        with:
+          packages: |
+            platform-tools
+            emulator
+            platforms;android-35
+            build-tools;35.0.0
+            system-images;android-35;google_apis;x86_64
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
@@ -173,20 +183,86 @@ jobs:
           echo "Downloaded artifact ID: $ARTIFACT_ID"
           sha256sum app/src/androidTest/assets/rubert-tiny2/model.onnx
 
-      - name: Run real ONNX Runtime tests on Android emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_2
-          disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            set -euo pipefail
-            ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace --console=plain -Pandroid.testInstrumentationRunnerArguments.class=com.horchestra.embedding.RealOnnxRuntimeInstrumentedTest
-            adb shell am force-stop app.horchestra
-            ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace --console=plain -Pandroid.testInstrumentationRunnerArguments.class=com.horchestra.embedding.ProcessRestartRestoreInstrumentedTest
+      - name: Create Android API 35 AVD
+        run: |
+          set -euo pipefail
+          echo "Installed emulator:"
+          emulator -version
+          echo "Available system images:"
+          sdkmanager --list_installed | grep -E 'system-images;android-35;google_apis;x86_64|platform-tools|emulator'
+          echo "no" | avdmanager create avd --force --name horchestra_api35 --package "system-images;android-35;google_apis;x86_64" --device "pixel_2"
+          avdmanager list avd
+
+      - name: Start emulator explicitly and wait for Android boot
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/horchestra-emulator"
+          LOG="$RUNNER_TEMP/horchestra-emulator/emulator.log"
+          if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            ACCEL=on
+            echo "KVM is available; using hardware acceleration."
+          else
+            ACCEL=off
+            echo "KVM is unavailable; using software emulation."
+          fi
+          emulator -avd horchestra_api35 -port 5554 -accel "$ACCEL" \
+            -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim \
+            -camera-back none -no-snapshot -wipe-data >"$LOG" 2>&1 &
+          echo $! > "$RUNNER_TEMP/horchestra-emulator/emulator.pid"
+          adb start-server
+          adb devices -l
+          adb -s emulator-5554 wait-for-device
+          booted=false
+          for attempt in $(seq 1 600); do
+            if ! kill -0 "$(cat "$RUNNER_TEMP/horchestra-emulator/emulator.pid")" 2>/dev/null; then
+              echo "Emulator process exited unexpectedly."
+              cat "$LOG"
+              exit 1
+            fi
+            state="$(adb -s emulator-5554 get-state 2>/dev/null || true)"
+            complete="$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            if [[ "$state" == "device" && "$complete" == "1" ]]; then
+              booted=true
+              break
+            fi
+            if (( attempt % 15 == 0 )); then
+              echo "Waiting for emulator boot: attempt $attempt/600; state=$state; boot_completed=$complete"
+              adb devices -l || true
+            fi
+            sleep 2
+          done
+          if [[ "$booted" != "true" ]]; then
+            echo "Android emulator did not complete boot."
+            adb devices -l || true
+            cat "$LOG"
+            exit 1
+          fi
+          adb -s emulator-5554 shell settings put global window_animation_scale 0
+          adb -s emulator-5554 shell settings put global transition_animation_scale 0
+          adb -s emulator-5554 shell settings put global animator_duration_scale 0
+          echo "Android emulator boot completed successfully."
+          adb -s emulator-5554 shell getprop ro.build.version.release
+          adb -s emulator-5554 shell getprop ro.build.version.sdk
+
+      - name: Run real ONNX Runtime tests on the explicitly started emulator
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          adb devices -l
+          ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace --console=plain -Pandroid.testInstrumentationRunnerArguments.class=com.horchestra.embedding.RealOnnxRuntimeInstrumentedTest
+          adb -s emulator-5554 shell am force-stop app.horchestra
+          ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace --console=plain -Pandroid.testInstrumentationRunnerArguments.class=com.horchestra.embedding.ProcessRestartRestoreInstrumentedTest
+
+      - name: Collect emulator diagnostics
+        if: always()
+        run: |
+          set +e
+          adb devices -l
+          adb -s emulator-5554 logcat -d -t 3000 > "$RUNNER_TEMP/horchestra-emulator/logcat.txt" 2>&1
+          if [[ -f "$RUNNER_TEMP/horchestra-emulator/emulator.log" ]]; then
+            tail -n 500 "$RUNNER_TEMP/horchestra-emulator/emulator.log" > "$RUNNER_TEMP/horchestra-emulator/emulator-tail.txt"
+          fi
 
       - name: Upload Android instrumentation reports
         if: always()
@@ -196,5 +272,6 @@ jobs:
           path: |
             app/build/reports/androidTests/**
             app/build/outputs/androidTest-results/**
+            ${{ runner.temp }}/horchestra-emulator/**
           if-no-files-found: ignore
           retention-days: 14
