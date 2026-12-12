@@ -1045,3 +1045,5 @@ jobs:
             ${{ runner.temp }}/horchestra-emulator/**
           if-no-files-found: ignore
           retention-days: 14
+
+# Keep the stabilization branch covered by the Android ONNX CI trigger.
