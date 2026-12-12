@@ -81,9 +81,9 @@ class RealOnnxRuntimeInstrumentedTest {
         context.getSharedPreferences(EmbeddingModelImportViewModel.PREFS, Context.MODE_PRIVATE)
             .edit().putString(EmbeddingModelImportViewModel.KEY_ACTIVE_PACKAGE, packageDir.absolutePath).commit()
 
-        // Recreate manager/provider/bootstrapper over the persisted package and preferences.
-        // This verifies durable import state; the workflow also performs a separate app
-        // force-stop/relaunch phase before claiming a real OS process restart.
+        // Recreate manager/provider/bootstrapper over persisted package and preferences.
+        // This verifies durable storage and bootstrap logic, but is NOT an OS-level
+        // process restart; that stronger lifecycle check remains a separate acceptance item.
         val restoredProvider = LocalEmbeddingProvider()
         val restoredManager = manager(restoredProvider)
         EmbeddingModelBootstrapper(context, restoredManager, OnnxRuntimeFactory()).restoreLastModel()
