@@ -409,8 +409,8 @@ jobs:
           adb -s emulator-5554 shell settings put global transition_animation_scale 0
           adb -s emulator-5554 shell settings put global animator_duration_scale 0
           echo "Android emulator boot completed successfully."
-          ANDROID_API="$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\\r')"
-          BOOT_COMPLETE="$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\\r')"
+          ANDROID_API="$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')"
+          BOOT_COMPLETE="$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')"
           echo "ANDROID_API_LEVEL=$ANDROID_API"
           echo "SYS_BOOT_COMPLETED=$BOOT_COMPLETE"
           test "$ANDROID_API" = "35"
@@ -424,14 +424,14 @@ jobs:
           set -euo pipefail
           adb devices -l
           test "$(adb -s emulator-5554 get-state)" = "device"
-          test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\\r')" = "1"
-          test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\\r')" = "35"
+          test "$(adb -s emulator-5554 shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          test "$(adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = "35"
           ./gradlew connectedDebugAndroidTest --no-daemon --stacktrace --console=plain -Pandroid.testInstrumentationRunnerArguments.class=com.horchestra.embedding.RealOnnxRuntimeInstrumentedTest
           # Keep target-app data from the first instrumentation run. Do not invoke
           # connectedDebugAndroidTest again: Gradle may reinstall APKs and erase prefs.
           echo "Verifying installed packages before the real process-restart test."
           # adb shell may emit CRLF; normalize it before exact package matching.
-          installed_packages="$(adb -s emulator-5554 shell pm list packages | tr -d '\\r')"
+          installed_packages="$(adb -s emulator-5554 shell pm list packages | tr -d '\r')"
           printf '%s\\n' "$installed_packages"
           grep -Fxq "package:app.horchestra" <<< "$installed_packages"
           grep -Fxq "package:app.horchestra.test" <<< "$installed_packages"
