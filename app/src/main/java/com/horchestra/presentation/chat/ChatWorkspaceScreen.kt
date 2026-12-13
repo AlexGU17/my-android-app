@@ -6,6 +6,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -104,7 +105,7 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
     previewFile?.let { file -> AlertDialog(
         onDismissRequest = { previewFile = null }, title = { Text(file.displayName) },
         text = { Column {
-            Text(if (file.extractedText.isNullOrBlank()) "Текст не извлечён. Для изображений и сканированных документов пока не подключён OCR-модуль." else "Извлечённый текст:")
+            Text(if (file.extractedText.isNullOrBlank()) "Текст не распознан. Возможно, файл содержит рукописный текст, слишком низкое качество изображения или повреждённую страницу." else "Извлечённый текст:")
             Text(file.extractedText?.take(10000) ?: "Нет извлечённого текста")
         } },
         confirmButton = {
@@ -215,7 +216,7 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
                             Text(if (user) "Вы" else "H-Orchestra", style = MaterialTheme.typography.labelMedium,
                                 color = if (user) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.height(4.dp))
-                            Text(message.content)
+                            SelectionContainer { Text(message.content) }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 TextButton(onClick = { clipboard.setText(AnnotatedString(message.content)) }) {
                                     Text("Копировать")
