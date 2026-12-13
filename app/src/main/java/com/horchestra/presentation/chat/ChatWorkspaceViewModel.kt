@@ -255,12 +255,14 @@ class ChatWorkspaceViewModel @Inject constructor(
             _sending.value = true
             _streamingText.value = ""
             _status.value = "Подготовка запроса…"
+            logEvent("request_started", "Начата подготовка пользовательского запроса", _selectedProviderId.value, _selectedModelId.value)
             try {
                 providerRegistry.restoreSavedProviders()
                 refreshModels()
                 val models = _availableModels.value
                 if (models.isEmpty()) {
                     _status.value = "Нет подключённых LLM-провайдеров. Открой раздел «Модели» и добавь подключение."
+                    logEvent("request_blocked_no_providers", "Запрос остановлен: список подключённых моделей пуст")
                     return@launch
                 }
                 val chosenTarget = models.firstOrNull {
@@ -283,6 +285,7 @@ class ChatWorkspaceViewModel @Inject constructor(
                     usedExtendedRoute = mode != RouteMode.SINGLE_MODEL
                 )
                 _status.value = "Потоковая генерация: ${chosenTarget.providerId} / ${chosenTarget.modelId}"
+                logEvent("route_resolved", "Сформирован маршрут: mode=${mode.name}, targets=${chosenModels.size}", chosenTarget.providerId, chosenTarget.modelId)
                 val documentContext = runCatching { attachmentDao.getForConversation(id) }
                     .getOrDefault(emptyList())
                     .mapNotNull { item -> item.extractedText?.takeIf(String::isNotBlank)?.let { "Файл: ${item.displayName}\n$it" } }
@@ -310,10 +313,12 @@ class ChatWorkspaceViewModel @Inject constructor(
                         conversations.appendMessage(id, result.requestId, "assistant", answer, System.currentTimeMillis())
                     }
                     _status.value = "Ответ получен. Провайдер: ${chosenTarget.providerId}; модель: ${chosenTarget.modelId}; режим: ${result.route.mode.name}"
+                    logEvent("request_completed", "Генерация завершена успешно", chosenTarget.providerId, chosenTarget.modelId, result.requestId)
                 } else {
                     val failures = result.responses.joinToString { it.providerId + ": " + it.status.name +
                         (it.errorCode?.let { code -> " (" + code.name + ")" } ?: "") }
                     _status.value = "Генерация не завершена. " + failures
+                    logEvent("request_failed", "Генерация не завершена: $failures", chosenTarget.providerId, chosenTarget.modelId, result.requestId)
                 }
             } catch (cancelled: CancellationException) {
                 val partial = _streamingText.value
