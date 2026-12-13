@@ -22,7 +22,7 @@ class ChatDrawerUiTest {
         composeRule.waitUntil(timeoutMillis = 10_000) {
             runCatching {
                 val node = composeRule.onNodeWithTag("drawer-state-probe").fetchSemanticsNode()
-                node.config.getOrNull(SemanticsProperties.StateDescription) == expected
+                node.config[SemanticsProperties.StateDescription] == expected
             }.getOrDefault(false)
         }
         composeRule.waitForIdle()
