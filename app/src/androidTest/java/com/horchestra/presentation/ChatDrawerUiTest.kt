@@ -18,14 +18,17 @@ class ChatDrawerUiTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     private fun waitForDrawerOpen() {
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            runCatching {
-                composeRule.onNodeWithTag("drawer-new-chat-button").assertIsDisplayed()
-            }.isSuccess
-        }
+        // ModalNavigationDrawer animates on the Compose main clock. Advance it explicitly
+        // before querying the drawer content so the test does not wait on a frozen transition.
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer-new-chat-button").assertIsDisplayed()
     }
 
     private fun waitForDrawerClosed() {
+        // Finish the close animation before asserting that drawer content has left semantics.
+        composeRule.mainClock.advanceTimeBy(1_000)
+        composeRule.waitForIdle()
         composeRule.waitUntil(timeoutMillis = 10_000) {
             runCatching {
                 composeRule.onNodeWithTag("drawer-new-chat-button").assertDoesNotExist()
@@ -34,7 +37,7 @@ class ChatDrawerUiTest {
     }
 
     private fun openDrawer() {
-        composeRule.onNodeWithTag("main-menu-button").performClick()
+        composeRule.onNodeWithTag("main-menu-button").assertIsDisplayed().performClick()
         waitForDrawerOpen()
     }
 
