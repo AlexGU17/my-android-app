@@ -28,7 +28,6 @@ object DatabaseModule {
             db.execSQL("ALTER TABLE conversations ADD COLUMN project_id TEXT")
             db.execSQL("CREATE TABLE IF NOT EXISTS chat_projects (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL)")
             db.execSQL("CREATE TABLE IF NOT EXISTS chat_attachments (id TEXT NOT NULL PRIMARY KEY, conversation_id TEXT, display_name TEXT NOT NULL, mime_type TEXT, stored_path TEXT NOT NULL, size_bytes INTEGER NOT NULL, extracted_text TEXT, added_at INTEGER NOT NULL)")
-            db.execSQL("CREATE INDEX IF NOT EXISTS index_chat_attachments_conversation_id ON chat_attachments(conversation_id)")
         }
     }
 
