@@ -23,7 +23,11 @@ import com.horchestra.data.ConversationEntity
 import com.horchestra.domain.RouteMode
 
 @Composable
-fun ChatWorkspaceScreen(\n    viewModel: ChatWorkspaceViewModel = hiltViewModel(),\n    showSidebarControls: Boolean = true,\n    onOpenMenu: () -> Unit = {}\n) {
+fun ChatWorkspaceScreen(
+    viewModel: ChatWorkspaceViewModel = hiltViewModel(),
+    showSidebarControls: Boolean = true,
+    onOpenMenu: () -> Unit = {}
+) {
     val conversations by viewModel.conversationList.collectAsStateWithLifecycle()
     val messages by viewModel.messages.collectAsStateWithLifecycle()
     val selectedId by viewModel.selectedId.collectAsStateWithLifecycle()
@@ -113,7 +117,9 @@ fun ChatWorkspaceScreen(\n    viewModel: ChatWorkspaceViewModel = hiltViewModel(
                 TextButton(onClick = { file.extractedText?.let { clipboard.setText(AnnotatedString(it)) } }) {
                     Text("Копировать")
                 }
-                TextButton(onClick = { file.extractedText?.let { draft = (draft + "\n\n" + it).trim() }; previewFile = null }) {
+                TextButton(onClick = { file.extractedText?.let { draft = (draft + "
+
+" + it).trim() }; previewFile = null }) {
                     Text("Вставить в запрос")
                 }
             }
