@@ -237,6 +237,7 @@ class ChatWorkspaceViewModel @Inject constructor(
         val conversationId = _selectedId.value
         viewModelScope.launch {
             var imported = 0
+            var extractionFailures = 0
             uris.forEach { uri ->
                 runCatching {
                     val resolver = appContext.contentResolver
@@ -253,6 +254,10 @@ class ChatWorkspaceViewModel @Inject constructor(
                         runCatching { DocumentTextExtractor.extract(appContext, stored, mime) }
                     }
                     val extracted = extraction.getOrNull()
+                    if (extracted.isNullOrBlank() && (mime?.startsWith("image/") == true ||
+                            stored.extension.lowercase() in setOf("jpg", "jpeg", "png", "bmp"))) {
+                        extractionFailures++
+                    }
                     extraction.exceptionOrNull()?.let {
                         logFailure("DocumentTextExtractor", ErrorCode.UNKNOWN_ERROR, it)
                     }
@@ -267,7 +272,9 @@ class ChatWorkspaceViewModel @Inject constructor(
                     imported++
                 }.onFailure { _status.value = "Ошибка импорта файла: ${it.message ?: "неизвестная ошибка"}" }
             }
-            if (imported > 0) _status.value = "Добавлено файлов: $imported. Извлечённый текст доступен H-Orchestra как контекст запроса."
+            if (imported > 0) _status.value = "Добавлено файлов: $imported." +
+                if (extractionFailures > 0) " Для $extractionFailures изображений текст не распознан; проверь качество изображения и доступность OCR." 
+                else " Извлечённый текст доступен H-Orchestra как контекст запроса."
         }
     }
 
@@ -364,6 +371,7 @@ class ChatWorkspaceViewModel @Inject constructor(
                 val contextParts = listOfNotNull(
                     conversationContext.takeIf(String::isNotBlank), documentContextBlock, globalKnowledgeBlock
                 )
+                val boundedContext = contextParts.joinToString("\n\n").take(48_000)
                 persistChatSelection()
                 _status.value = "Запрос отправлен моделям: " + chosenModels.joinToString { "${it.providerId}/${it.modelId}" }
                 val result = orchestrator.processQuery(
