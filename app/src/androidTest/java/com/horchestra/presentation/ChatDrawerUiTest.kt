@@ -1,13 +1,13 @@
 package com.horchestra.presentation
 
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.junit4.waitUntil
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.waitUntil
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
@@ -25,7 +25,7 @@ class ChatDrawerUiTest {
     @Test
     fun helpButtonOpensAboutDialogWithVersion() {
         openDrawer()
-        composeRule.onAllNodesWithText("?").onFirst().performClick()
+        composeRule.onNodeWithText("?").performClick()
         composeRule.onNodeWithText("О программе").assertIsDisplayed()
         composeRule.onNodeWithText("Версия 2.7 (1)").assertIsDisplayed()
         composeRule.onNodeWithText("Закрыть").performClick()
@@ -36,22 +36,27 @@ class ChatDrawerUiTest {
         openDrawer()
         composeRule.onNodeWithText("Новый чат").performClick()
 
+        // Wait for the Room-backed conversation flow to publish the newly created row.
         composeRule.waitUntil(timeoutMillis = 10_000) {
-            composeRule.onAllNodesWithText("Новый диалог").fetchSemanticsNodes().isNotEmpty()
+            runCatching {
+                composeRule.onNodeWithTag("chat-row-Новый диалог").assertExists()
+            }.isSuccess
         }
-
         composeRule.onNodeWithTag("chat-row-Новый диалог").assertIsDisplayed()
         composeRule.onNodeWithTag("chat-row-Новый диалог").performClick()
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            composeRule.onNodeWithText("☰").fetchSemanticsNodes().isNotEmpty()
-        }
 
+        // Selecting a conversation closes the drawer; reopen it to verify selected semantics.
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            runCatching { composeRule.onNodeWithText("☰").assertExists() }.isSuccess
+        }
         openDrawer()
         composeRule.onNodeWithTag("chat-row-Новый диалог").assertIsSelected()
+
+        // The diagnostics screen reads persisted LogEntry rows from the same error-log store.
         composeRule.onNodeWithText("Диагностика").performClick()
         composeRule.onNodeWithText("Обновить").performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
-            composeRule.onAllNodesWithText("Выбран чат").fetchSemanticsNodes().isNotEmpty()
+            runCatching { composeRule.onNodeWithText("Выбран чат").assertExists() }.isSuccess
         }
         composeRule.onNodeWithText("Выбран чат").assertIsDisplayed()
     }
