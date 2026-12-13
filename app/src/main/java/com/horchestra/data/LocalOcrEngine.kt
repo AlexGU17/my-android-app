@@ -2,7 +2,7 @@ package com.horchestra.data
 
 import android.content.Context
 import android.graphics.Bitmap
-import cz.adaptech.tesseract4android.TessBaseAPI
+import com.googlecode.tesseract.android.TessBaseAPI
 import java.io.File
 
 /**
@@ -22,7 +22,7 @@ object LocalOcrEngine {
         val dataRoot = File(context.filesDir, "tesseract")
         val tessdata = File(dataRoot, "tessdata")
         val model = File(tessdata, "$LANGUAGE.traineddata")
-        if (!model.exists() || model.length() < 5_000_000L) {
+        if (!model.exists() || model.length() < 1_000_000L) {
             tessdata.mkdirs()
             context.assets.open("tessdata/$LANGUAGE.traineddata").use { input ->
                 model.outputStream().use { output -> input.copyTo(output) }
