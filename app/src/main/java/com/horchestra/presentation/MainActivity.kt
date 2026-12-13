@@ -15,6 +15,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.horchestra.BuildConfig
@@ -47,6 +50,7 @@ class MainActivity : ComponentActivity() {
 private fun HOrchestraApp() {
     val chatViewModel: ChatWorkspaceViewModel = hiltViewModel()
     val conversations by chatViewModel.conversationList.collectAsStateWithLifecycle()
+    val selectedConversationId by chatViewModel.selectedId.collectAsStateWithLifecycle()
     val projects by chatViewModel.projects.collectAsStateWithLifecycle()
     val library by chatViewModel.library.collectAsStateWithLifecycle()
     var destination by rememberSaveable { mutableStateOf(MainDestination.CHATS) }
@@ -67,6 +71,7 @@ private fun HOrchestraApp() {
                 HOrchestraDrawer(
                     destination = destination,
                     conversations = conversations,
+                    selectedConversationId = selectedConversationId,
                     onNavigate = { target ->
                         chatViewModel.recordUiEvent("navigation", "Переход в раздел: " + target.label)
                         destination = target
@@ -153,6 +158,7 @@ private fun DrawerPage(title: String, onOpenMenu: () -> Unit, content: @Composab
 private fun HOrchestraDrawer(
     destination: MainDestination,
     conversations: List<ConversationEntity>,
+    selectedConversationId: String?,
     onNavigate: (MainDestination) -> Unit,
     onSelectChat: (ConversationEntity) -> Unit,
     onNewChat: () -> Unit,
@@ -203,7 +209,7 @@ private fun HOrchestraDrawer(
         if (pinned.isEmpty()) {
             Text("Закреплённых чатов пока нет", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            pinned.forEach { chat -> DrawerChatRow(chat, onClick = { onSelectChat(chat) }, emphasized = true) }
+            pinned.forEach { chat -> DrawerChatRow(chat, onClick = { onSelectChat(chat) }, emphasized = true, selected = chat.id == selectedConversationId) }
         }
 
         Spacer(Modifier.height(8.dp))
@@ -216,7 +222,7 @@ private fun HOrchestraDrawer(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            filtered.forEach { chat -> DrawerChatRow(chat, onClick = { onSelectChat(chat) }) }
+            filtered.forEach { chat -> DrawerChatRow(chat, onClick = { onSelectChat(chat) }, selected = chat.id == selectedConversationId) }
             if (filtered.isEmpty()) {
                 Text(if (conversations.isEmpty()) "Пока нет чатов. Создайте новый чат." else "Чаты по запросу не найдены.", modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -257,10 +263,10 @@ private fun DrawerDestinationItem(icon: String, label: String, selected: Boolean
 }
 
 @Composable
-private fun DrawerChatRow(chat: ConversationEntity, onClick: () -> Unit, emphasized: Boolean = false) {
+private fun DrawerChatRow(chat: ConversationEntity, onClick: () -> Unit, emphasized: Boolean = false, selected: Boolean = false) {
     val title = chat.title?.takeIf(String::isNotBlank) ?: "Новый диалог"
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().selectable(selected = selected, onClick = onClick, role = Role.Tab).testTag("chat-row-$title").padding(horizontal = 8.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text("○", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
