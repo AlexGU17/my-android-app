@@ -49,6 +49,7 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
     var createProjectOpen by remember { mutableStateOf(false) }
     var projectDraft by remember { mutableStateOf("") }
     var previewFile by remember { mutableStateOf<ChatAttachmentEntity?>(null) }
+    var exportMenuOpen by remember { mutableStateOf(false) }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
         uris: List<Uri> -> if (uris.isNotEmpty()) viewModel.importAttachments(uris)
     }
@@ -151,8 +152,11 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
                         Text("Все файлы, добавленные в чаты", style = MaterialTheme.typography.bodySmall)
                         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                             items(library, key = { it.id }) { file ->
-                                TextButton(onClick = { previewFile = file }) {
-                                    Column { Text(file.displayName, maxLines = 2); Text("${file.sizeBytes / 1024} КБ", style = MaterialTheme.typography.labelSmall) }
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(onClick = { previewFile = file }, modifier = Modifier.weight(1f)) {
+                                        Column { Text(file.displayName, maxLines = 2); Text("${file.sizeBytes / 1024} КБ", style = MaterialTheme.typography.labelSmall) }
+                                    }
+                                    TextButton(onClick = { viewModel.deleteAttachment(file) }) { Text("×") }
                                 }
                             }
                         }
@@ -168,7 +172,17 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
                     Text(conversations.firstOrNull { it.id == selectedId }?.title?.takeIf(String::isNotBlank) ?: "Новый чат",
                         style = MaterialTheme.typography.titleLarge)
                 }
-                TextButton(onClick = { settingsOpen = true }) { Text("⚙", style = MaterialTheme.typography.headlineSmall) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { exportMenuOpen = true }, enabled = selectedId != null) { Text("Экспорт") }
+                    DropdownMenu(exportMenuOpen, { exportMenuOpen = false }) {
+                        listOf("TXT", "DOCX", "XLSX", "PDF").forEach { format ->
+                            DropdownMenuItem(text = { Text(format) }, onClick = {
+                                viewModel.exportCurrentConversation(format); exportMenuOpen = false
+                            })
+                        }
+                    }
+                    TextButton(onClick = { settingsOpen = true }) { Text("⚙", style = MaterialTheme.typography.headlineSmall) }
+                }
             }
             if (attachments.isNotEmpty()) {
                 LazyColumn(Modifier.fillMaxWidth().height(62.dp)) {

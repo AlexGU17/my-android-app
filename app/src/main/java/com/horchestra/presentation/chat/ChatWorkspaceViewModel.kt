@@ -27,6 +27,7 @@ import com.horchestra.providers.ConfiguredProviderRegistry
 import com.horchestra.providers.ModelInfo
 import com.horchestra.providers.ProviderManager
 import com.horchestra.routing.RouteSelection
+import com.horchestra.export.ChatExportService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.File
 import java.util.UUID
@@ -81,6 +82,7 @@ class ChatWorkspaceViewModel @Inject constructor(
     private val _selectedMode = MutableStateFlow(RouteMode.SINGLE_MODEL)
     val selectedMode: StateFlow<RouteMode> = _selectedMode.asStateFlow()
     private var messagesJob: Job? = null
+    private var attachmentsJob: Job? = null
     private var generationJob: Job? = null
 
     init {
@@ -224,7 +226,8 @@ class ChatWorkspaceViewModel @Inject constructor(
         messagesJob = viewModelScope.launch {
             conversations.observeMessages(id).collect { _messages.value = it }
         }
-        viewModelScope.launch {
+        attachmentsJob?.cancel()
+        attachmentsJob = viewModelScope.launch {
             attachmentDao.observeForConversation(id).collect { _attachments.value = it }
         }
     }
@@ -315,6 +318,37 @@ class ChatWorkspaceViewModel @Inject constructor(
                 _sending.value = false
                 generationJob = null
             }
+        }
+    }
+
+    fun exportCurrentConversation(formatName: String) {
+        val id = _selectedId.value ?: return
+        viewModelScope.launch {
+            runCatching {
+                val chat = conversations.getConversation(id) ?: error("Чат не найден")
+                val messages = conversations.getMessages(id)
+                val format = ChatExportService.Format.valueOf(formatName)
+                val bytes = ChatExportService.export(format, chat, messages)
+                val displayName = ChatExportService.suggestedFileName(
+                    format, listOf(ChatExportService.ChatData(chat, messages))
+                )
+                val directory = File(appContext.filesDir, "chat-library").apply { mkdirs() }
+                val output = File(directory, "${UUID.randomUUID()}-$displayName")
+                output.writeBytes(bytes)
+                val extracted = if (format == ChatExportService.Format.TXT) {
+                    bytes.toString(Charsets.UTF_8)
+                } else runCatching { DocumentTextExtractor.extract(appContext, output, format.mimeType) }.getOrNull()
+                attachmentDao.insert(
+                    ChatAttachmentEntity(
+                        id = UUID.randomUUID().toString(), conversationId = id,
+                        displayName = displayName, mimeType = format.mimeType,
+                        storedPath = output.absolutePath, sizeBytes = output.length(),
+                        extractedText = extracted, addedAt = System.currentTimeMillis()
+                    )
+                )
+                displayName
+            }.onSuccess { _status.value = "Файл создан и сохранён в библиотеке: $it" }
+                .onFailure { _status.value = "Не удалось создать файл: ${it.message ?: "ошибка экспорта"}" }
         }
     }
 
