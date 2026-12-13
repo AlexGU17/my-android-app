@@ -58,7 +58,26 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+// Russian Tesseract model is bundled into the APK so OCR works offline after installation.
+val downloadRussianOcrModel by tasks.registering {
+    val modelFile = layout.projectDirectory.file("src/main/assets/tessdata/rus.traineddata")
+    outputs.file(modelFile)
+    doLast {
+        val target = modelFile.asFile
+        if (!target.exists() || target.length() < 5_000_000L) {
+            target.parentFile.mkdirs()
+            val connection = java.net.URL("https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/rus.traineddata").openConnection()
+            connection.connectTimeout = 30_000
+            connection.readTimeout = 120_000
+            connection.getInputStream().use { input -> target.outputStream().use { output -> input.copyTo(output) } }
+            check(target.length() > 5_000_000L) { "Downloaded Russian OCR model is incomplete" }
+        }
+    }
+}
+tasks.named("preBuild").configure { dependsOn(downloadRussianOcrModel) }
+
 dependencies {
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")

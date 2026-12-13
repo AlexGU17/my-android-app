@@ -32,6 +32,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -203,7 +204,7 @@ class ChatWorkspaceViewModel @Inject constructor(
                     val stored = File(dir, "${UUID.randomUUID()}-$safeName")
                     resolver.openInputStream(uri)?.use { input -> stored.outputStream().use { output -> input.copyTo(output) } }
                         ?: error("Не удалось открыть выбранный файл")
-                    val extracted = runCatching { DocumentTextExtractor.extract(appContext, stored, mime) }.getOrNull()
+                    val extracted = runCatching { withContext(Dispatchers.IO) { DocumentTextExtractor.extract(appContext, stored, mime) } }.getOrNull()
                     attachmentDao.insert(
                         ChatAttachmentEntity(
                             id = UUID.randomUUID().toString(), conversationId = conversationId,

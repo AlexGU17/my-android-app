@@ -1,31 +1,89 @@
 package com.horchestra.data
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.util.Xml
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.rendering.PDFRenderer
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import org.xmlpull.v1.XmlPullParser
 import java.io.File
 import java.io.FileInputStream
 import java.util.zip.ZipInputStream
 
-/** Local text extraction for PDF text layers, DOCX, XLSX and plain text.
- * Image/scanned-document OCR is intentionally reported as unavailable until
- * a Russian-capable OCR model is bundled and verified. */
+/**
+ * Local document extraction. Text layers are preferred; scanned PDFs and raster
+ * images fall back to on-device Russian Tesseract OCR. No document bytes are
+ * uploaded to an OCR service.
+ */
 object DocumentTextExtractor {
+    private const val MAX_TEXT_CHARS = 200_000
+    private const val MAX_OCR_PDF_PAGES = 50
+
     fun extract(context: Context, file: File, mimeType: String?): String? {
         val ext = file.extension.lowercase()
         return when {
-            ext == "pdf" || mimeType == "application/pdf" -> {
-                PDFBoxResourceLoader.init(context)
-                PDDocument.load(file).use { PDFTextStripper().getText(it) }.trim().takeIf(String::isNotBlank)
-            }
+            ext == "pdf" || mimeType == "application/pdf" -> extractPdf(context, file)
+            ext in setOf("jpg", "jpeg", "png", "bmp") || mimeType?.startsWith("image/") == true ->
+                extractImage(context, file)
             ext == "docx" -> extractDocx(file)
             ext == "xlsx" -> extractXlsx(file)
             ext in setOf("txt", "md", "csv", "log", "json", "xml") ||
-                mimeType?.startsWith("text/") == true -> file.readText(Charsets.UTF_8).take(200_000)
+                mimeType?.startsWith("text/") == true -> file.readText(Charsets.UTF_8).take(MAX_TEXT_CHARS)
             else -> null
+        }
+    }
+
+    private fun extractPdf(context: Context, file: File): String? {
+        PDFBoxResourceLoader.init(context)
+        PDDocument.load(file).use { document ->
+            val textLayer = PDFTextStripper().getText(document).trim()
+            if (textLayer.isNotBlank()) return textLayer.take(MAX_TEXT_CHARS)
+
+            if (document.numberOfPages == 0) return null
+            val renderer = PDFRenderer(document)
+            return LocalOcrEngine.withRussianEngine(context) { api ->
+                buildString {
+                    val pages = minOf(document.numberOfPages, MAX_OCR_PDF_PAGES)
+                    for (page in 0 until pages) {
+                        val bitmap = renderer.renderImageWithDPI(page, 200f)
+                        try {
+                            api.setImage(bitmap)
+                            val pageText = api.getUTF8Text()?.trim().orEmpty()
+                            if (pageText.isNotBlank()) {
+                                if (isNotEmpty()) append("\n\n")
+                                append("[Страница ${page + 1}]\n")
+                                append(pageText)
+                            }
+                        } finally {
+                            bitmap.recycle()
+                        }
+                        if (length >= MAX_TEXT_CHARS) break
+                    }
+                }.take(MAX_TEXT_CHARS).trim().takeIf(String::isNotBlank)
+            }
+        }
+    }
+
+    private fun extractImage(context: Context, file: File): String? {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, options)
+        if (options.outWidth <= 0 || options.outHeight <= 0) return null
+        val maxDimension = maxOf(options.outWidth, options.outHeight)
+        val sample = when {
+            maxDimension > 7000 -> 4
+            maxDimension > 3500 -> 2
+            else -> 1
+        }
+        val bitmap = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888
+        }) ?: return null
+        return try {
+            LocalOcrEngine.recognize(context, bitmap)?.take(MAX_TEXT_CHARS)
+        } finally {
+            bitmap.recycle()
         }
     }
 

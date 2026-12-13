@@ -10,6 +10,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -34,6 +36,7 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
     val projects by viewModel.projects.collectAsStateWithLifecycle()
     val library by viewModel.library.collectAsStateWithLifecycle()
     val attachments by viewModel.attachments.collectAsStateWithLifecycle()
+    val clipboard = LocalClipboardManager.current
 
     var draft by remember { mutableStateOf("") }
     var settingsOpen by remember { mutableStateOf(false) }
@@ -104,7 +107,16 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
             Text(if (file.extractedText.isNullOrBlank()) "Текст не извлечён. Для изображений и сканированных документов пока не подключён OCR-модуль." else "Извлечённый текст:")
             Text(file.extractedText?.take(10000) ?: "Нет извлечённого текста")
         } },
-        confirmButton = { TextButton(onClick = { file.extractedText?.let { draft = (draft + "\n\n" + it).trim() }; previewFile = null }) { Text("Вставить в запрос") } },
+        confirmButton = {
+            Row {
+                TextButton(onClick = { file.extractedText?.let { clipboard.setText(AnnotatedString(it)) } }) {
+                    Text("Копировать")
+                }
+                TextButton(onClick = { file.extractedText?.let { draft = (draft + "\n\n" + it).trim() }; previewFile = null }) {
+                    Text("Вставить в запрос")
+                }
+            }
+        },
         dismissButton = { TextButton(onClick = { previewFile = null }) { Text("Закрыть") } }
     ) }
 
@@ -202,7 +214,13 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
                         Column(Modifier.padding(12.dp)) {
                             Text(if (user) "Вы" else "H-Orchestra", style = MaterialTheme.typography.labelMedium,
                                 color = if (user) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.height(4.dp)); Text(message.content)
+                            Spacer(Modifier.height(4.dp))
+                            Text(message.content)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                TextButton(onClick = { clipboard.setText(AnnotatedString(message.content)) }) {
+                                    Text("Копировать")
+                                }
+                            }
                         }
                     }
                 }
