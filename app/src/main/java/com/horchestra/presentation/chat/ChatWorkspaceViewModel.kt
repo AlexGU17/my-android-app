@@ -76,11 +76,11 @@ class ChatWorkspaceViewModel @Inject constructor(
     val streamingText: StateFlow<String> = _streamingText.asStateFlow()
     private val _availableModels = MutableStateFlow<List<ModelInfo>>(emptyList())
     val availableModels: StateFlow<List<ModelInfo>> = _availableModels.asStateFlow()
-    private val _selectedProviderId = MutableStateFlow<String?>(null)
+    private val _selectedProviderId = MutableStateFlow(userSettings.selectedProviderId())
     val selectedProviderId: StateFlow<String?> = _selectedProviderId.asStateFlow()
-    private val _selectedModelId = MutableStateFlow<String?>(null)
+    private val _selectedModelId = MutableStateFlow(userSettings.selectedModelId())
     val selectedModelId: StateFlow<String?> = _selectedModelId.asStateFlow()
-    private val _selectedMode = MutableStateFlow(RouteMode.SINGLE_MODEL)
+    private val _selectedMode = MutableStateFlow(userSettings.routeMode())
     val selectedMode: StateFlow<RouteMode> = _selectedMode.asStateFlow()
     private var messagesJob: Job? = null
     private var attachmentsJob: Job? = null
@@ -117,10 +117,15 @@ class ChatWorkspaceViewModel @Inject constructor(
     fun selectProvider(providerId: String) {
         _selectedProviderId.value = providerId
         _selectedModelId.value = _availableModels.value.firstOrNull { it.providerId == providerId }?.modelId
+        persistChatSelection()
     }
 
-    fun selectModel(modelId: String) { _selectedModelId.value = modelId }
-    fun selectMode(mode: RouteMode) { _selectedMode.value = mode }
+    fun selectModel(modelId: String) { _selectedModelId.value = modelId; persistChatSelection() }
+    fun selectMode(mode: RouteMode) { _selectedMode.value = mode; persistChatSelection() }
+
+    private fun persistChatSelection() {
+        userSettings.saveChatSelection(_selectedProviderId.value, _selectedModelId.value, _selectedMode.value)
+    }
 
     fun createConversation() {
         viewModelScope.launch {
@@ -260,6 +265,14 @@ class ChatWorkspaceViewModel @Inject constructor(
                     RouteMode.MULTI_MODEL_JUDGE, RouteMode.EXPERT_MODE ->
                         (listOf(chosenTarget) + models.filter { it != chosenTarget }).take(5)
                 }
+                if (mode == RouteMode.DUAL_MODEL && chosenModels.size != 2) {
+                    _status.value = "Режим «Две модели» требует два доступных подключения. Проверь GigaChat и YandexGPT в разделе «Модели»."
+                    return@launch
+                }
+                if (mode == RouteMode.MULTI_MODEL && chosenModels.size < 2) {
+                    _status.value = "Многомодельный режим требует не менее двух доступных моделей."
+                    return@launch
+                }
                 val manualRoute = RouteSelection(
                     mode = mode,
                     profile = userSettings.routeProfile(),
@@ -268,7 +281,7 @@ class ChatWorkspaceViewModel @Inject constructor(
                         models.firstOrNull { it !in chosenModels } ?: chosenModels.lastOrNull() else null,
                     usedExtendedRoute = mode != RouteMode.SINGLE_MODEL
                 )
-                _status.value = "Потоковая генерация: ${chosenTarget.providerId} / ${chosenTarget.modelId}"
+                persistChatSelection()
                 val documentContext = runCatching { attachmentDao.getForConversation(id) }
                     .getOrDefault(emptyList())
                     .mapNotNull { item -> item.extractedText?.takeIf(String::isNotBlank)?.let { "Файл: ${item.displayName}\n$it" } }
@@ -277,7 +290,8 @@ class ChatWorkspaceViewModel @Inject constructor(
                     "Контекст прикреплённых документов (используй при ответе на запрос пользователя):\n$documentContext\n\nЗапрос пользователя:\n$clean"
                 val result = orchestrator.processQuery(
                     conversationId = id,
-                    query = effectiveQuery,
+                    query = clean,
+                    conversationContext = contextParts.joinToString("\\n\\n"),
                     embeddingConfig = EmbeddingConfig(enabled = false, mode = EmbeddingMode.DISABLED,
                         localModelId = null, remoteProviderId = null, remoteModelId = null),
                     profile = userSettings.routeProfile(),
@@ -295,7 +309,12 @@ class ChatWorkspaceViewModel @Inject constructor(
                     if (result.report.finalResponse.isNullOrBlank()) {
                         conversations.appendMessage(id, result.requestId, "assistant", answer, System.currentTimeMillis())
                     }
-                    _status.value = "Ответ получен. Провайдер: ${chosenTarget.providerId}; модель: ${chosenTarget.modelId}; режим: ${result.route.mode.name}"
+                    val completed = result.responses.filter { it.status.name == "SUCCESS" }
+                    val failed = result.responses.filter { it.status.name != "SUCCESS" }
+                    _status.value = "Ответ получен. Успешно: " +
+                        completed.joinToString { "${it.providerId}/${it.modelId}" } +
+                        if (failed.isEmpty()) " (режим: ${result.route.mode.name})"
+                        else ". Ошибки: " + failed.joinToString { "${it.providerId}/${it.modelId}: ${it.status.name}" }
                 } else {
                     val failures = result.responses.joinToString { it.providerId + ": " + it.status.name +
                         (it.errorCode?.let { code -> " (" + code.name + ")" } ?: "") }
