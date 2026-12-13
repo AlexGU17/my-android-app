@@ -202,7 +202,7 @@ fun ChatWorkspaceScreen(
                 }
             }
             if (attachments.isNotEmpty()) {
-                LazyColumn(Modifier.fillMaxWidth().height(62.dp)) {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 160.dp)) {
                     items(attachments, key = { it.id }) { file ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = { previewFile = file }, modifier = Modifier.weight(1f)) { Text("📎 ${file.displayName}", maxLines = 1) }
