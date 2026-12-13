@@ -8,6 +8,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -22,6 +25,7 @@ import com.horchestra.data.ChatProjectEntity
 import com.horchestra.data.ConversationEntity
 import com.horchestra.domain.RouteMode
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatWorkspaceScreen(
     viewModel: ChatWorkspaceViewModel = hiltViewModel(),
@@ -69,19 +73,66 @@ fun ChatWorkspaceScreen(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Провайдер")
-                OutlinedButton(onClick = { providerMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(providerId ?: "Не выбран") }
-                DropdownMenu(providerMenu, { providerMenu = false }) {
-                    providers.forEach { id -> DropdownMenuItem(text = { Text(id) }, onClick = { viewModel.selectProvider(id); providerMenu = false }) }
+                ExposedDropdownMenuBox(
+                    expanded = providerMenu,
+                    onExpandedChange = { expanded -> providerMenu = expanded; viewModel.recordSettingsEvent("provider_menu", if (expanded) "Открыт список провайдеров" else "Закрыт список провайдеров") }
+                ) {
+                    OutlinedTextField(
+                        value = providerId ?: if (providers.isEmpty()) "Нет подключённых провайдеров" else "Не выбран",
+                        onValueChange = {},
+                        readOnly = true,
+                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        enabled = providers.isNotEmpty(),
+                        singleLine = true,
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = providerMenu) }
+                    )
+                    ExposedDropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
+                        providers.forEach { id ->
+                            DropdownMenuItem(text = { Text(id) }, onClick = {
+                                viewModel.selectProvider(id); providerMenu = false
+                            })
+                        }
+                    }
                 }
                 Text("Модель")
-                OutlinedButton(onClick = { modelMenu = true }, modifier = Modifier.fillMaxWidth(), enabled = providerModels.isNotEmpty()) { Text(modelId ?: "Не выбрана") }
-                DropdownMenu(modelMenu, { modelMenu = false }) {
-                    providerModels.forEach { m -> DropdownMenuItem(text = { Text(m.displayName) }, onClick = { viewModel.selectModel(m.modelId); modelMenu = false }) }
+                ExposedDropdownMenuBox(
+                    expanded = modelMenu,
+                    onExpandedChange = { expanded -> modelMenu = expanded; viewModel.recordSettingsEvent("model_menu", if (expanded) "Открыт список моделей" else "Закрыт список моделей") }
+                ) {
+                    OutlinedTextField(
+                        value = modelId ?: if (providerModels.isEmpty()) "Нет доступных моделей" else "Не выбрана",
+                        onValueChange = {},
+                        readOnly = true,
+                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        enabled = providerModels.isNotEmpty(),
+                        singleLine = true,
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modelMenu) }
+                    )
+                    ExposedDropdownMenu(expanded = modelMenu, onDismissRequest = { modelMenu = false }) {
+                        providerModels.forEach { model ->
+                            DropdownMenuItem(text = { Text(model.displayName) }, onClick = {
+                                viewModel.selectModel(model.modelId); modelMenu = false
+                            })
+                        }
+                    }
                 }
                 Text("Режим обработки")
-                OutlinedButton(onClick = { modeMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(modeLabel(mode)) }
-                DropdownMenu(modeMenu, { modeMenu = false }) {
-                    RouteMode.values().forEach { m -> DropdownMenuItem(text = { Text(modeLabel(m)) }, onClick = { viewModel.selectMode(m); modeMenu = false }) }
+                ExposedDropdownMenuBox(
+                    expanded = modeMenu,
+                    onExpandedChange = { expanded -> modeMenu = expanded; viewModel.recordSettingsEvent("route_mode_menu", if (expanded) "Открыт список режимов обработки" else "Закрыт список режимов обработки") }
+                ) {
+                    OutlinedTextField(
+                        value = modeLabel(mode), onValueChange = {}, readOnly = true,
+                        modifier = Modifier.menuAnchor().fillMaxWidth(), singleLine = true,
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modeMenu) }
+                    )
+                    ExposedDropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
+                        RouteMode.values().forEach { item ->
+                            DropdownMenuItem(text = { Text(modeLabel(item)) }, onClick = {
+                                viewModel.selectMode(item); modeMenu = false
+                            })
+                        }
+                    }
                 }
             }
         },
