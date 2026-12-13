@@ -23,7 +23,7 @@ import com.horchestra.data.ConversationEntity
 import com.horchestra.domain.RouteMode
 
 @Composable
-fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
+fun ChatWorkspaceScreen(\n    viewModel: ChatWorkspaceViewModel = hiltViewModel(),\n    showSidebarControls: Boolean = true,\n    onOpenMenu: () -> Unit = {}\n) {
     val conversations by viewModel.conversationList.collectAsStateWithLifecycle()
     val messages by viewModel.messages.collectAsStateWithLifecycle()
     val selectedId by viewModel.selectedId.collectAsStateWithLifecycle()
@@ -44,7 +44,7 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
     var providerMenu by remember { mutableStateOf(false) }
     var modelMenu by remember { mutableStateOf(false) }
     var modeMenu by remember { mutableStateOf(false) }
-    var sidebarVisible by rememberSaveable { mutableStateOf(true) }
+    var sidebarVisible by rememberSaveable { mutableStateOf(showSidebarControls) }
     var sidebarSection by rememberSaveable { mutableStateOf("Чаты") }
     var projectFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var renameTarget by remember { mutableStateOf<ConversationEntity?>(null) }
@@ -122,7 +122,7 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
     ) }
 
     Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (sidebarVisible) Card(Modifier.width(250.dp).fillMaxHeight()) {
+        if (sidebarVisible && showSidebarControls) Card(Modifier.width(250.dp).fillMaxHeight()) {
             Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Рабочее пространство", style = MaterialTheme.typography.titleMedium)
@@ -181,7 +181,7 @@ fun ChatWorkspaceScreen(viewModel: ChatWorkspaceViewModel = hiltViewModel()) {
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (!sidebarVisible) TextButton(onClick = { sidebarVisible = true }) { Text("☰ Меню") }
+                    TextButton(onClick = onOpenMenu) { Text("☰") }
                     Text(conversations.firstOrNull { it.id == selectedId }?.title?.takeIf(String::isNotBlank) ?: "Новый чат",
                         style = MaterialTheme.typography.titleLarge)
                 }
