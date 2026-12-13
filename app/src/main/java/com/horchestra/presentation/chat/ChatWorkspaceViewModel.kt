@@ -43,6 +43,13 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+data class ChatSearchResult(
+    val conversationId: String,
+    val sourceTitle: String,
+    val excerpt: String,
+    val isAttachment: Boolean
+)
+
 @HiltViewModel
 class ChatWorkspaceViewModel @Inject constructor(
     private val conversations: ConversationRepository,
@@ -64,6 +71,8 @@ class ChatWorkspaceViewModel @Inject constructor(
     val library: StateFlow<List<ChatAttachmentEntity>> = _library.asStateFlow()
     private val _attachments = MutableStateFlow<List<ChatAttachmentEntity>>(emptyList())
     val attachments: StateFlow<List<ChatAttachmentEntity>> = _attachments.asStateFlow()
+    private val _searchResults = MutableStateFlow<List<ChatSearchResult>>(emptyList())
+    val searchResults: StateFlow<List<ChatSearchResult>> = _searchResults.asStateFlow()
     private val _messages = MutableStateFlow<List<ConversationMessageEntity>>(emptyList())
     val messages: StateFlow<List<ConversationMessageEntity>> = _messages.asStateFlow()
     private val _selectedId = MutableStateFlow<String?>(null)
@@ -184,6 +193,37 @@ class ChatWorkspaceViewModel @Inject constructor(
         }
     }
 
+    fun searchAllContent(query: String) {
+        val clean = query.trim()
+        if (clean.length < 2) { _searchResults.value = emptyList(); return }
+        viewModelScope.launch {
+            _status.value = "Поиск по истории всех чатов и вложениям…"
+            val terms = clean.lowercase().split(Regex("[^\\\\p{L}\\\\p{N}]+"))
+                .filter { it.length >= 2 }.distinct().take(8)
+            val messagesFound = terms.flatMap { term ->
+                runCatching { conversations.searchAllConversations(term) }.getOrDefault(emptyList())
+            }.distinctBy { it.id }.take(30)
+            val filesFound = terms.flatMap { term ->
+                runCatching { attachmentDao.searchAllAttachments(term) }.getOrDefault(emptyList())
+            }.distinctBy { it.id }.take(30)
+            val results = buildList {
+                messagesFound.forEach { message ->
+                    val title = conversations.getConversation(message.conversationId)?.title
+                        ?.takeIf(String::isNotBlank) ?: "Чат ${message.conversationId.take(8)}"
+                    add(ChatSearchResult(message.conversationId, title, message.content.take(700), false))
+                }
+                filesFound.forEach { file ->
+                    val title = conversations.getConversation(file.conversationId.orEmpty())?.title
+                        ?.takeIf(String::isNotBlank) ?: "Чат с вложением"
+                    add(ChatSearchResult(file.conversationId.orEmpty(), "${file.displayName} — $title",
+                        file.extractedText.orEmpty().take(700), true))
+                }
+            }
+            _searchResults.value = results
+            _status.value = "Найдено результатов: ${results.size}"
+        }
+    }
+
     fun deleteAttachment(attachment: ChatAttachmentEntity) {
         viewModelScope.launch {
             runCatching {
@@ -209,7 +249,13 @@ class ChatWorkspaceViewModel @Inject constructor(
                     val stored = File(dir, "${UUID.randomUUID()}-$safeName")
                     resolver.openInputStream(uri)?.use { input -> stored.outputStream().use { output -> input.copyTo(output) } }
                         ?: error("Не удалось открыть выбранный файл")
-                    val extracted = runCatching { withContext(Dispatchers.IO) { DocumentTextExtractor.extract(appContext, stored, mime) } }.getOrNull()
+                    val extraction = withContext(Dispatchers.IO) {
+                        runCatching { DocumentTextExtractor.extract(appContext, stored, mime) }
+                    }
+                    val extracted = extraction.getOrNull()
+                    extraction.exceptionOrNull()?.let {
+                        logFailure("DocumentTextExtractor", ErrorCode.UNKNOWN_ERROR, it)
+                    }
                     attachmentDao.insert(
                         ChatAttachmentEntity(
                             id = UUID.randomUUID().toString(), conversationId = conversationId,
