@@ -76,10 +76,15 @@ class Orchestrator(
         availableModels: List<ModelInfo>,
         manualRouteOverride: RouteSelection? = null,
         modelTimeoutMs: Long = defaultModelTimeoutMs,
+        conversationContext: String? = null,
         onStreamDelta: suspend (ModelInfo, String) -> Unit = { _, _ -> }
     ): OrchestrationResult {
         val requestId = UUID.randomUUID().toString()
         val context = OrchestrationContext(requestId, conversationId, query, System.currentTimeMillis())
+        val effectivePrompt = conversationContext
+            ?.takeIf(String::isNotBlank)
+            ?.let { "Контекст предыдущего общения в этом чате:\\n$it\\n\\nТекущий запрос пользователя:\\n$query" }
+            ?: query
 
         repository.saveRequest(requestId, conversationId, query, context.createdAt)
         // Отображаемая история чата (экспорт/архивация — см. export.ChatExportService,
@@ -88,15 +93,15 @@ class Orchestrator(
         repository.appendMessage(conversationId, requestId, "user", query, context.createdAt)
 
         // 1) LexicalRouter — обязателен, выполняется всегда (§6, §28, §9.6).
-        val lexical = lexicalRouter.classify(query)
+        val lexical = lexicalRouter.classify(effectivePrompt)
 
         // 2) ComplexityEstimator — отдельная величина от классификации (§8, §9.6).
-        val complexity = complexityEstimator.estimate(query)
+        val complexity = complexityEstimator.estimate(effectivePrompt)
         repository.saveComplexity(requestId, complexity.score, complexity.usesExtendedRoute)
 
         // 3) SemanticRouter — только если эмбеддинги включены и доступны (§6: "если
         // эмбеддинги отключены или недоступны, семантические этапы пропускаются").
-        val semantic = tryClassifySemantic(requestId, query, embeddingConfig)
+        val semantic = tryClassifySemantic(requestId, effectivePrompt, embeddingConfig)
 
         // 4) HybridRouter — объединяет лексику и семантику; если семантика
         // недоступна, H_c = L_c (§9.6).
@@ -119,7 +124,7 @@ class Orchestrator(
                 requestId = UUID.randomUUID().toString(),
                 providerId = model.providerId,
                 modelId = model.modelId,
-                prompt = query,
+                prompt = effectivePrompt,
                 timeoutMs = modelTimeoutMs.coerceIn(5_000L, 300_000L),
                 operationId = requestId
             )
