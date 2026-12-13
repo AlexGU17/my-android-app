@@ -2,6 +2,7 @@ package com.horchestra.presentation
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -17,27 +18,26 @@ class ChatDrawerUiTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
 
-    private fun waitForDrawerOpen() {
-        // The header action proves that the sheet itself is open.
-        // The footer assertion separately verifies that short screens do not clip its actions.
+    private fun waitForDrawerState(expected: String) {
         composeRule.waitUntil(timeoutMillis = 10_000) {
             runCatching {
-                composeRule.onNodeWithTag("drawer-help-button").assertIsDisplayed()
-            }.isSuccess
+                val node = composeRule.onNodeWithTag("drawer-state-probe").fetchSemanticsNode()
+                node.config.getOrNull(SemanticsProperties.StateDescription) == expected
+            }.getOrDefault(false)
         }
         composeRule.waitForIdle()
+    }
+
+    private fun waitForDrawerOpen() {
+        // Assert the real DrawerState transition, then separately verify visible content.
+        waitForDrawerState("Open:Open")
+        composeRule.onNodeWithTag("drawer-help-button").assertIsDisplayed()
         composeRule.onNodeWithTag("drawer-new-chat-button").assertIsDisplayed()
     }
 
     private fun waitForDrawerClosed() {
-        // Finish the close animation before asserting that drawer content has left semantics.
-        composeRule.mainClock.advanceTimeBy(1_000)
-        composeRule.waitForIdle()
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            runCatching {
-                composeRule.onNodeWithTag("drawer-new-chat-button").assertDoesNotExist()
-            }.isSuccess
-        }
+        // Drawer content may remain composed off-screen; current/target state is authoritative.
+        waitForDrawerState("Closed:Closed")
     }
 
     private fun openDrawer() {
