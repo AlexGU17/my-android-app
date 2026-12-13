@@ -289,7 +289,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          ARTIFACT_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq '[.artifacts[] | select(.name == "rubert-tiny2-onnx-312-cls" and .expired == false)] | sort_by(.created_at) | last | .id')"
+          ARTIFACT_ID="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq 'add | [.artifacts[] | select(.name == "rubert-tiny2-onnx-312-cls" and .expired == false)] | sort_by(.created_at) | last | .id')"
           test -n "$ARTIFACT_ID" && test "$ARTIFACT_ID" != "null"
           gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$ARTIFACT_ID/zip" > /tmp/rubert-tiny2.zip
           unzip -t /tmp/rubert-tiny2.zip

@@ -270,10 +270,10 @@ class ChatWorkspaceViewModel @Inject constructor(
                 _status.value = "Потоковая генерация: ${chosenTarget.providerId} / ${chosenTarget.modelId}"
                 val documentContext = runCatching { attachmentDao.getForConversation(id) }
                     .getOrDefault(emptyList())
-                    .mapNotNull { item -> item.extractedText?.takeIf(String::isNotBlank)?.let { "Файл: ${item.displayName}\\n$it" } }
-                    .joinToString("\\n\\n").take(80_000)
+                    .mapNotNull { item -> item.extractedText?.takeIf(String::isNotBlank)?.let { "Файл: ${item.displayName}\n$it" } }
+                    .joinToString("\n\n").take(80_000)
                 val effectiveQuery = if (documentContext.isBlank()) clean else
-                    "Контекст прикреплённых документов (используй при ответе на запрос пользователя):\\n$documentContext\\n\\nЗапрос пользователя:\\n$clean"
+                    "Контекст прикреплённых документов (используй при ответе на запрос пользователя):\n$documentContext\n\nЗапрос пользователя:\n$clean"
                 val result = orchestrator.processQuery(
                     conversationId = id,
                     query = effectiveQuery,
