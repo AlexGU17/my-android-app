@@ -33,7 +33,9 @@ import com.horchestra.presentation.diagnostics.DiagnosticsScreen
 import com.horchestra.presentation.embedding.EmbeddingModelSetupScreen
 import com.horchestra.presentation.models.ProviderSetupScreen
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.snapshotFlow
 import kotlinx.coroutines.launch
 
 private enum class MainDestination(val label: String) {
@@ -59,12 +61,24 @@ private fun HOrchestraApp() {
     var destination by rememberSaveable { mutableStateOf(MainDestination.CHATS) }
     var selectedLibraryFile by remember { mutableStateOf<ChatAttachmentEntity?>(null) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
-    // Start the drawer transition in the click callback itself. UNDISTPATCHED
-    // avoids deferring the state transition until after the UI event frame.
-    val openDrawer: () -> Unit = {
-        scope.launch(start = CoroutineStart.UNDISPATCHED) { drawerState.open() }
+    var drawerOpenRequested by remember { mutableStateOf(false) }
+
+    // Drive drawer transitions from Compose state. Synchronize after a swipe or
+    // scrim dismissal so the menu button can always reopen the drawer.
+    LaunchedEffect(drawerOpenRequested) {
+        if (drawerOpenRequested) {
+            if (drawerState.targetValue != DrawerValue.Open) drawerState.open()
+        } else if (drawerState.targetValue != DrawerValue.Closed) {
+            drawerState.close()
+        }
     }
+    LaunchedEffect(drawerState) {
+        snapshotFlow { drawerState.currentValue }
+            .distinctUntilChanged()
+            .collect { value -> drawerOpenRequested = value == DrawerValue.Open }
+    }
+    val openDrawer: () -> Unit = { drawerOpenRequested = true }
+    val closeDrawer: () -> Unit = { drawerOpenRequested = false }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
 
     ModalNavigationDrawer(
@@ -83,17 +97,17 @@ private fun HOrchestraApp() {
                     onNavigate = { target ->
                         chatViewModel.recordUiEvent("navigation", "Переход в раздел: " + target.label)
                         destination = target
-                        scope.launch { drawerState.close() }
+                        closeDrawer()
                     },
                     onSelectChat = { chat ->
                         chatViewModel.selectConversation(chat.id)
                         destination = MainDestination.CHATS
-                        scope.launch { drawerState.close() }
+                        closeDrawer()
                     },
                     onNewChat = {
                         chatViewModel.createConversation()
                         destination = MainDestination.CHATS
-                        scope.launch { drawerState.close() }
+                        closeDrawer()
                     },
                     onAbout = { aboutOpen = true }
                 )
@@ -105,7 +119,7 @@ private fun HOrchestraApp() {
                 ChatWorkspaceScreen(
                     viewModel = chatViewModel,
                     showSidebarControls = false,
-                    onOpenMenu = { chatViewModel.recordUiEvent("menu_opened", "Открыто главное меню"); openDrawer() }
+                    onOpenMenu = { openDrawer(); chatViewModel.recordUiEvent("menu_opened", "Открыто главное меню") }
                 )
             } else {
                 DrawerPage(destination.label, onOpenMenu = openDrawer) {
