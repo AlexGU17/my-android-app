@@ -112,6 +112,10 @@ dependencies {
 // Keep Robolectric/Room tests deterministic and make failures actionable in CI.
 tasks.withType<Test>().configureEach {
     maxParallelForks = 1
+    // Robolectric downloads its Android SDK jar outside Gradle's normal dependency resolver.
+    // Use Google's Maven Central mirror to avoid repo1.maven.org HTTP 429 throttling in CI.
+    systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+    systemProperty("robolectric.dependency.repo.id", "google-maven-central-mirror")
     testLogging {
         events("failed", "skipped")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
