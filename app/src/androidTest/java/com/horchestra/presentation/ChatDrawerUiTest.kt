@@ -18,13 +18,15 @@ class ChatDrawerUiTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     private fun waitForDrawerOpen() {
-        // Wait for the drawer action itself, not just for the menu click to return.
+        // The header action proves that the sheet itself is open.
+        // The footer assertion separately verifies that short screens do not clip its actions.
         composeRule.waitUntil(timeoutMillis = 10_000) {
             runCatching {
-                composeRule.onNodeWithTag("drawer-new-chat-button").assertIsDisplayed()
+                composeRule.onNodeWithTag("drawer-help-button").assertIsDisplayed()
             }.isSuccess
         }
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer-new-chat-button").assertIsDisplayed()
     }
 
     private fun waitForDrawerClosed() {
