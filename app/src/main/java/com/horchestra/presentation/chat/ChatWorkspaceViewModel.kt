@@ -198,8 +198,7 @@ class ChatWorkspaceViewModel @Inject constructor(
         if (clean.length < 2) { _searchResults.value = emptyList(); return }
         viewModelScope.launch {
             _status.value = "Поиск по истории всех чатов и вложениям…"
-            val terms = clean.lowercase().split(Regex("[^\\p{L}\\p{N}]+"))
-                .filter { it.length >= 2 }.distinct().take(8)
+            val terms = ChatSearchTerms.tokenize(clean, minLength = 2, limit = 8)
             val messagesFound = terms.flatMap { term ->
                 runCatching { conversations.searchAllConversations(term) }.getOrDefault(emptyList())
             }.distinctBy { it.id }.take(30)
@@ -352,8 +351,7 @@ class ChatWorkspaceViewModel @Inject constructor(
                     val role = if (message.role == "assistant") "H-Orchestra" else "Пользователь"
                     "$role:\n${message.content.take(8_000)}"
                 }.take(32_000)
-                val searchTerms = clean.lowercase().split(Regex("[^\\p{L}\\p{N}]+"))
-                    .filter { it.length >= 4 }.distinct().take(6)
+                val searchTerms = ChatSearchTerms.tokenize(clean, minLength = 4, limit = 6)
                 val crossChatMessages = searchTerms.flatMap { term ->
                     runCatching { conversations.searchAllConversations(term) }.getOrDefault(emptyList())
                 }.distinctBy { it.id }.take(12)
