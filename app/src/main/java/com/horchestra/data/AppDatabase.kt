@@ -22,6 +22,8 @@ import androidx.room.RoomDatabase
     entities = [
         ConversationEntity::class,
         ConversationMessageEntity::class,
+        ChatProjectEntity::class,
+        ChatAttachmentEntity::class,
         RequestEntity::class,
         ProviderEntity::class,
         ModelEntity::class,
@@ -51,11 +53,13 @@ import androidx.room.RoomDatabase
         com.horchestra.hods.data.PullRequestEntity::class,
         com.horchestra.hods.data.AgentAuditEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun conversationDao(): com.horchestra.data.dao.ConversationDao
+    abstract fun chatProjectDao(): com.horchestra.data.dao.ChatProjectDao
+    abstract fun chatAttachmentDao(): com.horchestra.data.dao.ChatAttachmentDao
     abstract fun conversationMessageDao(): com.horchestra.data.dao.ConversationMessageDao
     abstract fun requestDao(): com.horchestra.data.dao.RequestDao
     abstract fun providerDao(): com.horchestra.data.dao.ProviderDao

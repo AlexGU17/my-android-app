@@ -16,7 +16,7 @@ interface ConversationDao {
     @Update
     suspend fun update(conversation: ConversationEntity)
 
-    @Query("SELECT * FROM conversations WHERE archived = 0 ORDER BY created_at DESC")
+    @Query("SELECT * FROM conversations WHERE archived = 0 ORDER BY is_pinned DESC, created_at DESC")
     fun observeActive(): Flow<List<ConversationEntity>>
 
     @Query("SELECT * FROM conversations WHERE archived = 1 ORDER BY archived_at DESC")
@@ -30,6 +30,12 @@ interface ConversationDao {
 
     @Query("UPDATE conversations SET title = :title WHERE id = :id")
     suspend fun rename(id: String, title: String)
+
+    @Query("UPDATE conversations SET is_pinned = :pinned WHERE id = :id")
+    suspend fun setPinned(id: String, pinned: Boolean)
+
+    @Query("UPDATE conversations SET project_id = :projectId WHERE id = :id")
+    suspend fun setProject(id: String, projectId: String?)
 
     @Query("UPDATE conversations SET archived = 1, archived_at = :archivedAt WHERE id = :id")
     suspend fun archive(id: String, archivedAt: Long)

@@ -1,0 +1,39 @@
+package com.horchestra.data.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import com.horchestra.data.ChatAttachmentEntity
+import com.horchestra.data.ChatProjectEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface ChatProjectDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(project: ChatProjectEntity)
+
+    @Query("SELECT * FROM chat_projects ORDER BY name COLLATE NOCASE")
+    fun observeAll(): Flow<List<ChatProjectEntity>>
+
+    @Query("DELETE FROM chat_projects WHERE id = :id")
+    suspend fun delete(id: String)
+}
+
+@Dao
+interface ChatAttachmentDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(attachment: ChatAttachmentEntity)
+
+    @Query("SELECT * FROM chat_attachments ORDER BY added_at DESC")
+    fun observeLibrary(): Flow<List<ChatAttachmentEntity>>
+
+    @Query("SELECT * FROM chat_attachments WHERE conversation_id = :conversationId ORDER BY added_at")
+    fun observeForConversation(conversationId: String): Flow<List<ChatAttachmentEntity>>
+
+    @Query("SELECT * FROM chat_attachments WHERE conversation_id = :conversationId ORDER BY added_at")
+    suspend fun getForConversation(conversationId: String): List<ChatAttachmentEntity>
+
+    @Query("DELETE FROM chat_attachments WHERE id = :id")
+    suspend fun delete(id: String)
+}
