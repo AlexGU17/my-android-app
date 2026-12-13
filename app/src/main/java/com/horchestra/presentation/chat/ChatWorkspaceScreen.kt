@@ -16,6 +16,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -235,7 +238,7 @@ fun ChatWorkspaceScreen(
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onOpenMenu) { Text("☰") }
+                    TextButton(onClick = onOpenMenu, modifier = Modifier.testTag("main-menu-button")) { Text("☰") }
                     Text(conversations.firstOrNull { it.id == selectedId }?.title?.takeIf(String::isNotBlank) ?: "Новый чат",
                         style = MaterialTheme.typography.titleLarge)
                 }
