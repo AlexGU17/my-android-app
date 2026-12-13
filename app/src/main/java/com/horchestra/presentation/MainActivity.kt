@@ -173,7 +173,8 @@ private fun HOrchestraDrawer(
         DrawerDestinationItem("▤", "Библиотека", destination == MainDestination.LIBRARY) { onNavigate(MainDestination.LIBRARY) }
         DrawerDestinationItem("⚙", "Настройки", destination == MainDestination.SETTINGS) { onNavigate(MainDestination.SETTINGS) }
         DrawerDestinationItem("▱", "Проекты", destination == MainDestination.PROJECTS) { onNavigate(MainDestination.PROJECTS) }
-        DrawerDestinationItem("⌘", "Модели и провайдеры", destination == MainDestination.MODELS) { onNavigate(MainDestination.MODELS) }\n        DrawerDestinationItem("◉", "Локальные эмбеддинги", destination == MainDestination.EMBEDDINGS) { onNavigate(MainDestination.EMBEDDINGS) }
+        DrawerDestinationItem("⌘", "Модели и провайдеры", destination == MainDestination.MODELS) { onNavigate(MainDestination.MODELS) }
+        DrawerDestinationItem("◉", "Локальные эмбеддинги", destination == MainDestination.EMBEDDINGS) { onNavigate(MainDestination.EMBEDDINGS) }
         DrawerDestinationItem("▣", "Разработка", destination == MainDestination.DEVELOPMENT) { onNavigate(MainDestination.DEVELOPMENT) }
         DrawerDestinationItem("◷", "Диагностика", destination == MainDestination.DIAGNOSTICS) { onNavigate(MainDestination.DIAGNOSTICS) }
 
