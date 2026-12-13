@@ -180,7 +180,7 @@ private fun HOrchestraDrawer(
         ) {
             Text("H-Orchestra", style = MaterialTheme.typography.headlineSmall)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onAbout, modifier = Modifier.size(40.dp)) {
+                IconButton(onClick = onAbout, modifier = Modifier.size(40.dp).testTag("drawer-help-button")) {
                     Text("?", style = MaterialTheme.typography.titleLarge)
                 }
                 IconButton(onClick = { searchOpen = !searchOpen; query = "" }) {
@@ -233,7 +233,7 @@ private fun HOrchestraDrawer(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Button(
-                onClick = onNewChat, modifier = Modifier.weight(1f).height(54.dp),
+                onClick = onNewChat, modifier = Modifier.weight(1f).height(54.dp).testTag("drawer-new-chat-button"),
                 shape = CircleShape, contentPadding = PaddingValues(horizontal = 18.dp)
             ) {
                 Text("✎", style = MaterialTheme.typography.titleLarge)
