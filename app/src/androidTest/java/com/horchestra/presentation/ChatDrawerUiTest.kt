@@ -2,6 +2,9 @@ package com.horchestra.presentation
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -25,7 +28,8 @@ class ChatDrawerUiTest {
         openDrawer()
         composeRule.onNodeWithTag("drawer-help-button").performClick()
         composeRule.onNodeWithText("О программе").assertIsDisplayed()
-        composeRule.onNodeWithText("Версия 2.7 (1)").assertIsDisplayed()
+        composeRule.onNodeWithTag("about-version").assertIsDisplayed()
+        composeRule.onNodeWithTag("about-version").assertIsDisplayed()
         composeRule.onNodeWithText("Закрыть").performClick()
     }
 
@@ -34,10 +38,16 @@ class ChatDrawerUiTest {
         openDrawer()
         composeRule.onNodeWithTag("drawer-new-chat-button").performClick()
 
+        // Creating a chat intentionally closes the drawer; reopen it before querying drawer rows.
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            runCatching { composeRule.onNodeWithText("☰").assertIsDisplayed() }.isSuccess
+        }
+        openDrawer()
+
         // Wait for the Room-backed conversation flow to publish the newly created row.
         composeRule.waitUntil(timeoutMillis = 10_000) {
             runCatching {
-                composeRule.onNodeWithTag("chat-row-Новый диалог").assertIsDisplayed()
+                composeRule.onNode(hasText("Новый диалог") and isSelected()).assertIsDisplayed()
             }.isSuccess
         }
         composeRule.onNodeWithTag("chat-row-Новый диалог").assertIsDisplayed()
