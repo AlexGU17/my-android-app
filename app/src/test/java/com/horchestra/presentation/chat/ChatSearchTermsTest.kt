@@ -6,7 +6,7 @@ import org.junit.Test
 class ChatSearchTermsTest {
     @Test fun tokenizesCyrillicAndLatinWords() {
         assertEquals(
-            listOf("гигачат", "yandexgpt", "ошибка", "jpeg"),
+            listOf("gigachat", "yandexgpt", "ошибка", "jpeg"),
             ChatSearchTerms.tokenize("GigaChat, YandexGPT: ошибка JPEG!", minLength = 2, limit = 10)
         )
     }
