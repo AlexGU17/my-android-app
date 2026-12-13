@@ -71,7 +71,7 @@ private fun HOrchestraApp() {
         }
     }
     LaunchedEffect(drawerState) {
-        snapshotFlow { drawerState.currentValue }
+        snapshotFlow { drawerState.targetValue }
             .distinctUntilChanged()
             .collect { value -> drawerOpenRequested = value == DrawerValue.Open }
     }
