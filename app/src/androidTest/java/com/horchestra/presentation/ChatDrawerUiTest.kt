@@ -18,11 +18,13 @@ class ChatDrawerUiTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     private fun waitForDrawerOpen() {
-        // ModalNavigationDrawer animates on the Compose main clock. Advance it explicitly
-        // before querying the drawer content so the test does not wait on a frozen transition.
-        composeRule.mainClock.advanceTimeBy(1_000)
+        // Wait for the drawer action itself, not just for the menu click to return.
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            runCatching {
+                composeRule.onNodeWithTag("drawer-new-chat-button").assertIsDisplayed()
+            }.isSuccess
+        }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("drawer-new-chat-button").assertIsDisplayed()
     }
 
     private fun waitForDrawerClosed() {
