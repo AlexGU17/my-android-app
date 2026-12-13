@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -113,23 +114,35 @@ private fun HOrchestraApp() {
         }
     ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            if (destination == MainDestination.CHATS) {
-                ChatWorkspaceScreen(
-                    viewModel = chatViewModel,
-                    showSidebarControls = false,
-                    onOpenMenu = { openDrawer(); chatViewModel.recordUiEvent("menu_opened", "Открыто главное меню") }
+            Box(Modifier.fillMaxSize()) {
+                // Expose the actual DrawerState to instrumentation tests. Drawer content
+                // can remain composed while translated off-screen, so node existence is
+                // not a reliable indication that the drawer is closed.
+                Box(
+                    Modifier.align(Alignment.TopStart).size(1.dp)
+                        .testTag("drawer-state-probe")
+                        .semantics {
+                            stateDescription = "${drawerState.currentValue.name}:${drawerState.targetValue.name}"
+                        }
                 )
-            } else {
-                DrawerPage(destination.label, onOpenMenu = openDrawer) {
-                    when (destination) {
-                        MainDestination.LIBRARY -> LibraryWorkspace(library) { selectedLibraryFile = it }
-                        MainDestination.PROJECTS -> ProjectsWorkspace(projects, conversations)
-                        MainDestination.MODELS -> ProviderSetupScreen()
-                        MainDestination.EMBEDDINGS -> EmbeddingModelSetupScreen()
-                        MainDestination.DEVELOPMENT -> GitConnectionScreen()
-                        MainDestination.DIAGNOSTICS -> DiagnosticsScreen()
-                        MainDestination.SETTINGS -> SettingsWorkspace()
-                        MainDestination.CHATS -> Unit
+                if (destination == MainDestination.CHATS) {
+                    ChatWorkspaceScreen(
+                        viewModel = chatViewModel,
+                        showSidebarControls = false,
+                        onOpenMenu = { openDrawer(); chatViewModel.recordUiEvent("menu_opened", "Открыто главное меню") }
+                    )
+                } else {
+                    DrawerPage(destination.label, onOpenMenu = openDrawer) {
+                        when (destination) {
+                            MainDestination.LIBRARY -> LibraryWorkspace(library) { selectedLibraryFile = it }
+                            MainDestination.PROJECTS -> ProjectsWorkspace(projects, conversations)
+                            MainDestination.MODELS -> ProviderSetupScreen()
+                            MainDestination.EMBEDDINGS -> EmbeddingModelSetupScreen()
+                            MainDestination.DEVELOPMENT -> GitConnectionScreen()
+                            MainDestination.DIAGNOSTICS -> DiagnosticsScreen()
+                            MainDestination.SETTINGS -> SettingsWorkspace()
+                            MainDestination.CHATS -> Unit
+                        }
                     }
                 }
             }
