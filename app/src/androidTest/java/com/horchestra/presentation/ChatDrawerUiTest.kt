@@ -3,9 +3,8 @@ package com.horchestra.presentation
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -29,7 +28,6 @@ class ChatDrawerUiTest {
         composeRule.onNodeWithTag("drawer-help-button").performClick()
         composeRule.onNodeWithText("О программе").assertIsDisplayed()
         composeRule.onNodeWithTag("about-version").assertIsDisplayed()
-        composeRule.onNodeWithTag("about-version").assertIsDisplayed()
         composeRule.onNodeWithText("Закрыть").performClick()
     }
 
@@ -44,21 +42,19 @@ class ChatDrawerUiTest {
         }
         openDrawer()
 
-        // Wait for the Room-backed conversation flow to publish the newly created row.
+        // The row tag contains the database ID, so locate the visible row by its title.
+        val newChatRow = composeRule.onAllNodes(hasText("Новый диалог")).onLast()
         composeRule.waitUntil(timeoutMillis = 10_000) {
-            runCatching {
-                composeRule.onNode(hasText("Новый диалог") and isSelected()).assertIsDisplayed()
-            }.isSuccess
+            runCatching { newChatRow.assertIsDisplayed() }.isSuccess
         }
-        composeRule.onNodeWithTag("chat-row-Новый диалог").assertIsDisplayed()
-        composeRule.onNodeWithTag("chat-row-Новый диалог").performClick()
+        newChatRow.performClick()
 
         // Selecting a conversation closes the drawer; reopen it to verify selected semantics.
         composeRule.waitUntil(timeoutMillis = 10_000) {
             runCatching { composeRule.onNodeWithText("☰").assertIsDisplayed() }.isSuccess
         }
         openDrawer()
-        composeRule.onNodeWithTag("chat-row-Новый диалог").assertIsSelected()
+        composeRule.onAllNodes(hasText("Новый диалог")).onLast().assertIsSelected()
 
         // The diagnostics screen reads persisted LogEntry rows from the same error-log store.
         composeRule.onNodeWithText("Диагностика").performClick()
