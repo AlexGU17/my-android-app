@@ -35,8 +35,6 @@ import com.horchestra.presentation.models.ProviderSetupScreen
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.snapshotFlow
-import kotlinx.coroutines.launch
 
 private enum class MainDestination(val label: String) {
     CHATS("Чаты"), LIBRARY("Библиотека"), SETTINGS("Настройки"), PROJECTS("Проекты"),
