@@ -120,7 +120,15 @@ private fun HOrchestraApp() {
         AlertDialog(
             onDismissRequest = { aboutOpen = false },
             title = { Text("О программе") },
-            text = { Text("H-Orchestra\\nВерсия ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("H-Orchestra")
+                    Text(
+                        "Версия ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        modifier = Modifier.testTag("about-version")
+                    )
+                }
+            },
             confirmButton = { TextButton(onClick = { aboutOpen = false }) { Text("Закрыть") } }
         )
     }
@@ -266,7 +274,7 @@ private fun DrawerDestinationItem(icon: String, label: String, selected: Boolean
 private fun DrawerChatRow(chat: ConversationEntity, onClick: () -> Unit, emphasized: Boolean = false, selected: Boolean = false) {
     val title = chat.title?.takeIf(String::isNotBlank) ?: "Новый диалог"
     Row(
-        Modifier.fillMaxWidth().selectable(selected = selected, onClick = onClick, role = Role.Tab).testTag("chat-row-$title").padding(horizontal = 8.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().selectable(selected = selected, onClick = onClick, role = Role.Tab).testTag("chat-row-${chat.id}").padding(horizontal = 8.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text("○", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
