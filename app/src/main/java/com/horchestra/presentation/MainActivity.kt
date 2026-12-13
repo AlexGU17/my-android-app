@@ -52,6 +52,7 @@ private fun HOrchestraApp() {
     var selectedLibraryFile by remember { mutableStateOf<ChatAttachmentEntity?>(null) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    var aboutOpen by rememberSaveable { mutableStateOf(false) }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
@@ -66,6 +67,7 @@ private fun HOrchestraApp() {
                     destination = destination,
                     conversations = conversations,
                     onNavigate = { target ->
+                        chatViewModel.recordUiEvent("navigation", "Переход в раздел: " + target.label)
                         destination = target
                         scope.launch { drawerState.close() }
                     },
@@ -78,7 +80,8 @@ private fun HOrchestraApp() {
                         chatViewModel.createConversation()
                         destination = MainDestination.CHATS
                         scope.launch { drawerState.close() }
-                    }
+                    },
+                    onAbout = { aboutOpen = true }
                 )
             }
         }
@@ -88,7 +91,7 @@ private fun HOrchestraApp() {
                 ChatWorkspaceScreen(
                     viewModel = chatViewModel,
                     showSidebarControls = false,
-                    onOpenMenu = { scope.launch { drawerState.open() } }
+                    onOpenMenu = { chatViewModel.recordUiEvent("menu_opened", "Открыто главное меню"); scope.launch { drawerState.open() } }
                 )
             } else {
                 DrawerPage(destination.label, onOpenMenu = { scope.launch { drawerState.open() } }) {
@@ -105,6 +108,15 @@ private fun HOrchestraApp() {
                 }
             }
         }
+    }
+
+    if (aboutOpen) {
+        AlertDialog(
+            onDismissRequest = { aboutOpen = false },
+            title = { Text("О программе") },
+            text = { Text("H-Orchestra\\nВерсия ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") },
+            confirmButton = { TextButton(onClick = { aboutOpen = false }) { Text("Закрыть") } }
+        )
     }
 
     selectedLibraryFile?.let { file ->
@@ -142,7 +154,8 @@ private fun HOrchestraDrawer(
     conversations: List<ConversationEntity>,
     onNavigate: (MainDestination) -> Unit,
     onSelectChat: (ConversationEntity) -> Unit,
-    onNewChat: () -> Unit
+    onNewChat: () -> Unit,
+    onAbout: () -> Unit
 ) {
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -159,8 +172,13 @@ private fun HOrchestraDrawer(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text("H-Orchestra", style = MaterialTheme.typography.headlineSmall)
-            IconButton(onClick = { searchOpen = !searchOpen; query = "" }) {
-                Text(if (searchOpen) "×" else "⌕", style = MaterialTheme.typography.headlineMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onAbout, modifier = Modifier.size(40.dp)) {
+                    Text("?", style = MaterialTheme.typography.titleLarge)
+                }
+                IconButton(onClick = { searchOpen = !searchOpen; query = "" }) {
+                    Text(if (searchOpen) "×" else "⌕", style = MaterialTheme.typography.headlineMedium)
+                }
             }
         }
         if (searchOpen) {
@@ -199,7 +217,7 @@ private fun HOrchestraDrawer(
         ) {
             filtered.forEach { chat -> DrawerChatRow(chat, onClick = { onSelectChat(chat) }) }
             if (filtered.isEmpty()) {
-                Text("Чаты не найдены", modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (conversations.isEmpty()) "Пока нет чатов. Создайте новый чат." else "Чаты по запросу не найдены.", modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -216,11 +234,11 @@ private fun HOrchestraDrawer(
                 Text("Новый чат", style = MaterialTheme.typography.titleMedium)
             }
             Surface(
-                modifier = Modifier.size(48.dp).clickable { onNavigate(MainDestination.SETTINGS) },
+                modifier = Modifier.size(48.dp).clickable(onClick = onAbout),
                 shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text("H", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                    Text("?", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
                 }
             }
         }
