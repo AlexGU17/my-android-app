@@ -80,6 +80,15 @@ class ChatDrawerUiTest {
         val selectedChatRowIndex = selectedChatRows.fetchSemanticsNodes().lastIndex
         selectedChatRows[selectedChatRowIndex].assertIsSelected()
 
+        // The drawer is open for the selection assertion. Dismiss it through the same
+        // back-dispatch path used by Android, then wait for the real DrawerState to settle
+        // before interacting with the diagnostics destination in the main content.
+        composeRule.runOnUiThread {
+            composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        waitForDrawerClosed()
+        composeRule.onNodeWithText("Диагностика").assertIsDisplayed()
+
         // Selecting a chat emits chat_selected / "Выбран чат" to the persistent Room log.
         composeRule.onNodeWithText("Диагностика").performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
