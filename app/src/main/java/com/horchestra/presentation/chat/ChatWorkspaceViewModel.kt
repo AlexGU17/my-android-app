@@ -284,10 +284,42 @@ class ChatWorkspaceViewModel @Inject constructor(
                 persistChatSelection()
                 val documentContext = runCatching { attachmentDao.getForConversation(id) }
                     .getOrDefault(emptyList())
-                    .mapNotNull { item -> item.extractedText?.takeIf(String::isNotBlank)?.let { "Файл: ${item.displayName}\n$it" } }
-                    .joinToString("\n\n").take(80_000)
-                val effectiveQuery = if (documentContext.isBlank()) clean else
-                    "Контекст прикреплённых документов (используй при ответе на запрос пользователя):\n$documentContext\n\nЗапрос пользователя:\n$clean"
+                    .mapNotNull { item -> item.extractedText?.takeIf(String::isNotBlank)?.let { "Файл: ${item.displayName}\\n$it" } }
+                    .joinToString("\\n\\n").take(48_000)
+                val priorMessages = runCatching { conversations.getMessages(id) }.getOrDefault(emptyList())
+                val conversationContext = priorMessages.takeLast(24).joinToString("\\n\\n") { message ->
+                    val role = if (message.role == "assistant") "H-Orchestra" else "Пользователь"
+                    "$role:\\n${message.content.take(8_000)}"
+                }.take(32_000)
+                val searchTerms = clean.lowercase().split(Regex("[^\\\\p{L}\\\\p{N}]+"))
+                    .filter { it.length >= 4 }.distinct().take(6)
+                val crossChatMessages = searchTerms.flatMap { term ->
+                    runCatching { conversations.searchAllConversations(term) }.getOrDefault(emptyList())
+                }.distinctBy { it.id }.take(12)
+                val crossChatFiles = searchTerms.flatMap { term ->
+                    runCatching { attachmentDao.searchAllAttachments(term) }.getOrDefault(emptyList())
+                }.distinctBy { it.id }.take(8)
+                val globalKnowledge = buildString {
+                    crossChatMessages.forEach { item ->
+                        append("Найдено в другом чате [").append(item.conversationId).append("], ")
+                            .append(if (item.role == "assistant") "ответ H-Orchestra" else "сообщение пользователя")
+                            .append(":\\n").append(item.content.take(2_000)).append("\\n\\n")
+                    }
+                    crossChatFiles.forEach { item ->
+                        append("Найдено во вложении [").append(item.displayName).append("] из чата ")
+                            .append(item.conversationId ?: "библиотеки").append(":\\n")
+                            .append(item.extractedText.orEmpty().take(3_000)).append("\\n\\n")
+                    }
+                }.take(24_000)
+                val documentContextBlock = documentContext.takeIf(String::isNotBlank)
+                    ?.let { "Прикреплённые документы этого чата:\\n$it" }
+                val globalKnowledgeBlock = globalKnowledge.takeIf(String::isNotBlank)
+                    ?.let { "Релевантные материалы из других чатов и файлов (используй только если относятся к запросу):\\n$it" }
+                val contextParts = listOfNotNull(
+                    conversationContext.takeIf(String::isNotBlank), documentContextBlock, globalKnowledgeBlock
+                )
+                persistChatSelection()
+                _status.value = "Запрос отправлен моделям: " + chosenModels.joinToString { "${it.providerId}/${it.modelId}" }
                 val result = orchestrator.processQuery(
                     conversationId = id,
                     query = clean,
