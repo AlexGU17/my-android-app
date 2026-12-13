@@ -3,44 +3,35 @@ package com.horchestra.presentation
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.horchestra.data.ChatAttachmentEntity
+import com.horchestra.data.ChatProjectEntity
+import com.horchestra.data.ConversationEntity
 import com.horchestra.hods.presentation.GitConnectionScreen
 import com.horchestra.presentation.chat.ChatWorkspaceScreen
+import com.horchestra.presentation.chat.ChatWorkspaceViewModel
 import com.horchestra.presentation.diagnostics.DiagnosticsScreen
 import com.horchestra.presentation.embedding.EmbeddingModelSetupScreen
 import com.horchestra.presentation.models.ProviderSetupScreen
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
 
 private enum class MainDestination(val label: String) {
-    HOME("Главная"), CHATS("Чаты"), MODELS("Модели"), EMBEDDINGS("Эмбеддинги"),
-    DEVELOPMENT("Разработка"), DIAGNOSTICS("Диагностика"), SETTINGS("Настройки")
+    CHATS("Чаты"), LIBRARY("Библиотека"), SETTINGS("Настройки"), PROJECTS("Проекты"),
+    MODELS("Модели и провайдеры"), DEVELOPMENT("Разработка"), DIAGNOSTICS("Диагностика")
 }
 
 @AndroidEntryPoint
@@ -53,86 +44,231 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun HOrchestraApp() {
-    var destination by remember { mutableStateOf(MainDestination.HOME) }
-    Scaffold(bottomBar = {
-        NavigationBar {
-            MainDestination.values().forEach { item ->
-                NavigationBarItem(selected = destination == item, onClick = { destination = item },
-                    icon = { Text(item.label.take(1)) }, label = { Text(item.label) })
+    val chatViewModel: ChatWorkspaceViewModel = hiltViewModel()
+    val conversations by chatViewModel.conversationList.collectAsStateWithLifecycle()
+    val projects by chatViewModel.projects.collectAsStateWithLifecycle()
+    val library by chatViewModel.library.collectAsStateWithLifecycle()
+    var destination by rememberSaveable { mutableStateOf(MainDestination.CHATS) }
+    var selectedLibraryFile by remember { mutableStateOf<ChatAttachmentEntity?>(null) }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = true,
+        scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.48f),
+        drawerContent = {
+            ModalDrawerSheet(
+                modifier = Modifier.fillMaxHeight().widthIn(max = 330.dp),
+                drawerContainerColor = MaterialTheme.colorScheme.surface
+            ) {
+                HOrchestraDrawer(
+                    destination = destination,
+                    conversations = conversations,
+                    onNavigate = { target ->
+                        destination = target
+                        scope.launch { drawerState.close() }
+                    },
+                    onSelectChat = { chat ->
+                        chatViewModel.selectConversation(chat.id)
+                        destination = MainDestination.CHATS
+                        scope.launch { drawerState.close() }
+                    },
+                    onNewChat = {
+                        chatViewModel.createConversation()
+                        destination = MainDestination.CHATS
+                        scope.launch { drawerState.close() }
+                    }
+                )
             }
         }
-    }) { padding ->
-        Surface(Modifier.fillMaxSize().padding(padding)) {
+    ) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             when (destination) {
-                MainDestination.HOME -> HomeWorkspace(
-                    onOpenChats = { destination = MainDestination.CHATS },
-                    onOpenModels = { destination = MainDestination.MODELS },
-                    onOpenDevelopment = { destination = MainDestination.DEVELOPMENT },
-                    onOpenEmbeddings = { destination = MainDestination.EMBEDDINGS }
+                MainDestination.CHATS -> ChatWorkspaceScreen(
+                    viewModel = chatViewModel,
+                    showSidebarControls = false,
+                    onOpenMenu = { scope.launch { drawerState.open() } }
                 )
-                MainDestination.CHATS -> ChatWorkspaceScreen()
+                MainDestination.LIBRARY -> LibraryWorkspace(library) { selectedLibraryFile = it }
+                MainDestination.PROJECTS -> ProjectsWorkspace(projects, conversations)
                 MainDestination.MODELS -> ProviderSetupScreen()
-                MainDestination.EMBEDDINGS -> EmbeddingModelSetupScreen()
                 MainDestination.DEVELOPMENT -> GitConnectionScreen()
                 MainDestination.DIAGNOSTICS -> DiagnosticsScreen()
                 MainDestination.SETTINGS -> SettingsWorkspace()
             }
         }
     }
+
+    selectedLibraryFile?.let { file ->
+        AlertDialog(
+            onDismissRequest = { selectedLibraryFile = null },
+            title = { Text(file.displayName) },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    Text(file.extractedText?.takeIf(String::isNotBlank) ?: "Текст не извлечён.")
+                }
+            },
+            confirmButton = { TextButton(onClick = { selectedLibraryFile = null }) { Text("Закрыть") } }
+        )
+    }
 }
 
 @Composable
-private fun HomeWorkspace(onOpenChats: () -> Unit, onOpenModels: () -> Unit, onOpenDevelopment: () -> Unit, onOpenEmbeddings: () -> Unit) {
-    var aboutOpen by rememberSaveable { mutableStateOf(false) }
-    if (aboutOpen) AlertDialog(
-        onDismissRequest = { aboutOpen = false },
-        title = { Text("О программе H-Orchestra") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Версия 2.7")
-                Text("H-Orchestra — рабочее пространство для общения с языковыми моделями, управления диалогами, анализа документов и локальной семантической обработки.")
-                Text("Конфиденциальность: чаты и прикреплённые файлы хранятся в закрытом хранилище приложения на устройстве. При отправке запроса внешнему провайдеру текст запроса и добавленный к нему извлечённый текст документов передаются выбранному провайдеру и обрабатываются по его правилам конфиденциальности. Не прикрепляйте секретные данные без проверки условий провайдера.")
-                Text("Автор и правообладатель: Гуляев Алексей Алексеевич. © 2026. Все права защищены.")
-                Text("Лицензионные права: программное обеспечение и его элементы предоставляются для использования в соответствии с лицензией, сопровождающей конкретный выпуск. Копирование, распространение и изменение за пределами предоставленных лицензией прав требуют разрешения правообладателя.")
-                Text("Условия использования: пользователь отвечает за законность загружаемых материалов, проверку ответов ИИ и соблюдение условий подключённых сервисов. Программа предоставляется «как есть»; доступность внешних моделей зависит от их провайдеров.")
+private fun HOrchestraDrawer(
+    destination: MainDestination,
+    conversations: List<ConversationEntity>,
+    onNavigate: (MainDestination) -> Unit,
+    onSelectChat: (ConversationEntity) -> Unit,
+    onNewChat: () -> Unit
+) {
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    val filtered = conversations.filter {
+        query.isBlank() || (it.title ?: "Новый диалог").contains(query, ignoreCase = true)
+    }
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 58.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("H-Orchestra", style = MaterialTheme.typography.headlineSmall)
+            IconButton(onClick = { searchOpen = !searchOpen; query = "" }) {
+                Text(if (searchOpen) "×" else "⌕", style = MaterialTheme.typography.headlineMedium)
             }
-        },
-        confirmButton = { TextButton(onClick = { aboutOpen = false }) { Text("Закрыть") } }
-    )
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("H-Orchestra", style = MaterialTheme.typography.headlineLarge)
-            Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer) {
-                IconButton(onClick = { aboutOpen = true }) {
-                    Text("?", style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer)
+        }
+        if (searchOpen) {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
+                singleLine = true, placeholder = { Text("Поиск по чатам") }
+            )
+        }
+
+        DrawerDestinationItem("▤", "Библиотека", destination == MainDestination.LIBRARY) { onNavigate(MainDestination.LIBRARY) }
+        DrawerDestinationItem("⚙", "Настройки", destination == MainDestination.SETTINGS) { onNavigate(MainDestination.SETTINGS) }
+        DrawerDestinationItem("▱", "Проекты", destination == MainDestination.PROJECTS) { onNavigate(MainDestination.PROJECTS) }
+        DrawerDestinationItem("⌘", "Модели и провайдеры", destination == MainDestination.MODELS) { onNavigate(MainDestination.MODELS) }
+        DrawerDestinationItem("▣", "Разработка", destination == MainDestination.DEVELOPMENT) { onNavigate(MainDestination.DEVELOPMENT) }
+        DrawerDestinationItem("◷", "Диагностика", destination == MainDestination.DIAGNOSTICS) { onNavigate(MainDestination.DIAGNOSTICS) }
+
+        Spacer(Modifier.height(10.dp))
+        Text("Закреплённые", style = MaterialTheme.typography.titleMedium)
+        val pinned = filtered.filter { it.isPinned }
+        if (pinned.isEmpty()) {
+            Text("Закреплённых чатов пока нет", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            pinned.forEach { chat -> DrawerChatRow(chat, onClick = { onSelectChat(chat) }, emphasized = true) }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Чаты", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.weight(1f))
+            Text("${filtered.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            filtered.forEach { chat -> DrawerChatRow(chat, onClick = { onSelectChat(chat) }) }
+            if (filtered.isEmpty()) {
+                Text("Чаты не найдены", modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(
+            Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Button(
+                onClick = onNewChat, modifier = Modifier.weight(1f).height(54.dp),
+                shape = CircleShape, contentPadding = PaddingValues(horizontal = 18.dp)
+            ) {
+                Text("✎", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.width(8.dp))
+                Text("Новый чат", style = MaterialTheme.typography.titleMedium)
+            }
+            Surface(
+                modifier = Modifier.size(48.dp).clickable { onNavigate(MainDestination.SETTINGS) },
+                shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text("H", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
                 }
             }
         }
-        Text("Рабочее пространство интеллектуального оркестратора", style = MaterialTheme.typography.bodyLarge)
-        Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Диалоги", style = MaterialTheme.typography.titleMedium)
-            Text("История сохраняется локально на устройстве.")
-            Button(onClick = onOpenChats) { Text("Открыть чаты") }
-        } }
-        Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Модели и провайдеры", style = MaterialTheme.typography.titleMedium)
-            Button(onClick = onOpenModels) { Text("Открыть модели") }
-        } }
-        Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Локальная семантическая модель", style = MaterialTheme.typography.titleMedium)
-            Text("Импорт ONNX-модели эмбеддингов и проверка её пакета.")
-            Button(onClick = onOpenEmbeddings) { Text("Настроить эмбеддинги") }
-            Text("Разработка ПО", style = MaterialTheme.typography.titleMedium)
-            Button(onClick = onOpenDevelopment) { Text("Открыть разработку") }
-        } }
+    }
+}
+
+@Composable
+private fun DrawerDestinationItem(icon: String, label: String, selected: Boolean, onClick: () -> Unit) {
+    NavigationDrawerItem(
+        icon = { Text(icon, style = MaterialTheme.typography.titleLarge) },
+        label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        selected = selected, onClick = onClick, modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large
+    )
+}
+
+@Composable
+private fun DrawerChatRow(chat: ConversationEntity, onClick: () -> Unit, emphasized: Boolean = false) {
+    val title = chat.title?.takeIf(String::isNotBlank) ?: "Новый диалог"
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text("○", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(14.dp))
+        Text(
+            title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = if (emphasized) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium
+        )
+        if (emphasized) Text("•", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleLarge)
+    }
+}
+
+@Composable
+private fun LibraryWorkspace(files: List<ChatAttachmentEntity>, onSelect: (ChatAttachmentEntity) -> Unit) {
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
+        Text("Библиотека", style = MaterialTheme.typography.headlineMedium)
+        Spacer(Modifier.height(12.dp))
+        if (files.isEmpty()) Text("Здесь будут файлы, добавленные в чаты.")
+        else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            files.forEach { file ->
+                ListItem(
+                    headlineContent = { Text(file.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = { Text("${file.sizeBytes / 1024} КБ") },
+                    modifier = Modifier.clickable { onSelect(file) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProjectsWorkspace(projects: List<ChatProjectEntity>, conversations: List<ConversationEntity>) {
+    Column(Modifier.fillMaxSize().padding(20.dp)) {
+        Text("Проекты", style = MaterialTheme.typography.headlineMedium)
+        Spacer(Modifier.height(12.dp))
+        if (projects.isEmpty()) Text("Проектов пока нет. Создать проект можно из рабочего пространства чатов.")
+        else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            projects.forEach { project ->
+                ListItem(
+                    headlineContent = { Text(project.name) },
+                    supportingContent = { Text("${conversations.count { it.projectId == project.id }} чатов") }
+                )
+            }
+        }
     }
 }
 
 @Composable
 private fun SettingsWorkspace() {
-    val context = LocalContext.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { context.getSharedPreferences("orchestration_settings", 0) }
     val profiles = listOf("ECONOMY", "BALANCED", "HIGH_QUALITY", "EXPERT")
     var profile by rememberSaveable { mutableStateOf(prefs.getString("route_profile", "ECONOMY")?.takeIf { it in profiles } ?: "ECONOMY") }
@@ -146,22 +282,21 @@ private fun SettingsWorkspace() {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             profiles.forEachIndexed { index, value ->
                 SegmentedButton(
-                    selected = profile == value,
-                    onClick = { profile = value },
+                    selected = profile == value, onClick = { profile = value },
                     shape = SegmentedButtonDefaults.itemShape(index, profiles.size)
-                ) { Text(when (value) {
-                    "ECONOMY" -> "Экономный"
-                    "BALANCED" -> "Сбаланс."
-                    "HIGH_QUALITY" -> "Качество"
-                    else -> "Эксперт"
-                }) }
+                ) {
+                    Text(when (value) {
+                        "ECONOMY" -> "Экономный"
+                        "BALANCED" -> "Сбаланс."
+                        "HIGH_QUALITY" -> "Качество"
+                        else -> "Эксперт"
+                    })
+                }
             }
         }
         OutlinedTextField(
-            value = timeout,
-            onValueChange = { timeout = it.filter(Char::isDigit).take(3) },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Тайм-аут одной модели, секунд (5–300)") },
+            value = timeout, onValueChange = { timeout = it.filter(Char::isDigit).take(3) },
+            modifier = Modifier.fillMaxWidth(), label = { Text("Тайм-аут одной модели, секунд (5–300)") },
             singleLine = true
         )
         Text("Семантическая маршрутизация использует лексический fallback, пока локальные эмбеддинги не настроены и не откалиброваны.")
@@ -169,10 +304,7 @@ private fun SettingsWorkspace() {
         Button(onClick = {
             val seconds = timeout.toIntOrNull()?.coerceIn(5, 300) ?: 30
             timeout = seconds.toString()
-            prefs.edit()
-                .putString("route_profile", profile)
-                .putInt("model_timeout_seconds", seconds)
-                .apply()
+            prefs.edit().putString("route_profile", profile).putInt("model_timeout_seconds", seconds).apply()
             status = "Сохранено. Профиль и тайм-аут применяются к новым запросам."
         }) { Text("Сохранить настройки") }
         Text(status, style = MaterialTheme.typography.bodySmall)
