@@ -121,6 +121,10 @@ class ChatWorkspaceViewModel @Inject constructor(
         logEvent(stage, message, _selectedProviderId.value, _selectedModelId.value)
     }
 
+    fun recordUiEvent(stage: String, message: String) {
+        logEvent(stage, message, _selectedProviderId.value, _selectedModelId.value)
+    }
+
     fun selectProvider(providerId: String) {
         _selectedProviderId.value = providerId
         _selectedModelId.value = _availableModels.value.firstOrNull { it.providerId == providerId }?.modelId
@@ -137,9 +141,10 @@ class ChatWorkspaceViewModel @Inject constructor(
     }
 
     fun createConversation() {
+        logEvent("chat_create_requested", "Запрошено создание чата")
         viewModelScope.launch {
             runCatching { conversations.createConversation("Новый диалог") }
-                .onSuccess { selectConversation(it.id); _status.value = "Диалог создан." }
+                .onSuccess { logEvent("chat_created", "Чат создан", requestId = it.id); selectConversation(it.id); _status.value = "Диалог создан." }
                 .onFailure { logFailure("ConversationRepository", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось создать диалог." }
         }
     }
@@ -147,8 +152,8 @@ class ChatWorkspaceViewModel @Inject constructor(
     fun renameConversation(id: String, title: String) {
         viewModelScope.launch {
             runCatching { conversations.renameConversation(id, title.trim()) }
-                .onSuccess { _status.value = "Название чата изменено." }
-                .onFailure { _status.value = "Не удалось переименовать чат." }
+                .onSuccess { logEvent("chat_renamed", "Чат переименован", requestId = id); _status.value = "Название чата изменено." }
+                .onFailure { logFailure("ConversationRepository", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось переименовать чат." }
         }
     }
 
@@ -156,6 +161,7 @@ class ChatWorkspaceViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching { conversations.deleteConversation(id) }
                 .onSuccess {
+                    logEvent("chat_deleted", "Чат удалён", requestId = id)
                     if (_selectedId.value == id) {
                         _selectedId.value = null
                         _messages.value = emptyList()
@@ -163,22 +169,23 @@ class ChatWorkspaceViewModel @Inject constructor(
                     }
                     _status.value = "Чат удалён."
                 }
-                .onFailure { _status.value = "Не удалось удалить чат." }
+                .onFailure { logFailure("ConversationRepository", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось удалить чат." }
         }
     }
 
     fun togglePinned(conversation: ConversationEntity) {
         viewModelScope.launch {
             runCatching { conversations.setPinned(conversation.id, !conversation.isPinned) }
-                .onFailure { _status.value = "Не удалось изменить закрепление." }
+                .onSuccess { logEvent("chat_pin_changed", if (conversation.isPinned) "Чат откреплён" else "Чат закреплён", requestId = conversation.id) }
+                .onFailure { logFailure("ConversationRepository", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось изменить закрепление." }
         }
     }
 
     fun moveToProject(conversationId: String, projectId: String?) {
         viewModelScope.launch {
             runCatching { conversations.moveToProject(conversationId, projectId) }
-                .onSuccess { _status.value = "Чат перемещён в проект." }
-                .onFailure { _status.value = "Не удалось переместить чат." }
+                .onSuccess { logEvent("chat_moved_to_project", "Изменён проект чата: " + (projectId ?: "без проекта"), requestId = conversationId); _status.value = "Чат перемещён в проект." }
+                .onFailure { logFailure("ConversationRepository", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось переместить чат." }
         }
     }
 
@@ -198,7 +205,8 @@ class ChatWorkspaceViewModel @Inject constructor(
             runCatching {
                 attachmentDao.delete(attachment.id)
                 File(attachment.storedPath).delete()
-            }.onFailure { _status.value = "Не удалось удалить файл из библиотеки." }
+                logEvent("file_deleted", "Файл удалён из библиотеки: " + attachment.displayName, requestId = attachment.id)
+            }.onFailure { logFailure("ChatAttachmentDao", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось удалить файл из библиотеки." }
         }
     }
 
@@ -237,6 +245,7 @@ class ChatWorkspaceViewModel @Inject constructor(
     fun selectConversation(id: String) {
         if (_sending.value) cancelGeneration()
         _selectedId.value = id
+        logEvent("chat_selected", "Выбран чат", requestId = id)
         messagesJob?.cancel()
         messagesJob = viewModelScope.launch {
             conversations.observeMessages(id).collect { _messages.value = it }
