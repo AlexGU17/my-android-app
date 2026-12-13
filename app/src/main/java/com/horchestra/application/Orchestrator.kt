@@ -83,7 +83,7 @@ class Orchestrator(
         val context = OrchestrationContext(requestId, conversationId, query, System.currentTimeMillis())
         val effectivePrompt = conversationContext
             ?.takeIf(String::isNotBlank)
-            ?.let { "Контекст предыдущего общения в этом чате:\\n$it\\n\\nТекущий запрос пользователя:\\n$query" }
+            ?.let { "Контекст предыдущего общения в этом чате:\n$it\n\nТекущий запрос пользователя:\n$query" }
             ?: query
 
         repository.saveRequest(requestId, conversationId, query, context.createdAt)
