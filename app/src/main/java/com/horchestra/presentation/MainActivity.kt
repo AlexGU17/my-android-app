@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.horchestra.BuildConfig
 import com.horchestra.data.ChatAttachmentEntity
 import com.horchestra.data.ChatProjectEntity
 import com.horchestra.data.ConversationEntity
