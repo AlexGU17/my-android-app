@@ -33,6 +33,7 @@ import com.horchestra.presentation.diagnostics.DiagnosticsScreen
 import com.horchestra.presentation.embedding.EmbeddingModelSetupScreen
 import com.horchestra.presentation.models.ProviderSetupScreen
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 
 private enum class MainDestination(val label: String) {
@@ -59,6 +60,11 @@ private fun HOrchestraApp() {
     var selectedLibraryFile by remember { mutableStateOf<ChatAttachmentEntity?>(null) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    // Start the drawer transition in the click callback itself. UNDISTPATCHED
+    // avoids deferring the state transition until after the UI event frame.
+    val openDrawer: () -> Unit = {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { drawerState.open() }
+    }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
 
     ModalNavigationDrawer(
@@ -99,10 +105,10 @@ private fun HOrchestraApp() {
                 ChatWorkspaceScreen(
                     viewModel = chatViewModel,
                     showSidebarControls = false,
-                    onOpenMenu = { chatViewModel.recordUiEvent("menu_opened", "Открыто главное меню"); scope.launch { drawerState.open() } }
+                    onOpenMenu = { chatViewModel.recordUiEvent("menu_opened", "Открыто главное меню"); openDrawer() }
                 )
             } else {
-                DrawerPage(destination.label, onOpenMenu = { scope.launch { drawerState.open() } }) {
+                DrawerPage(destination.label, onOpenMenu = openDrawer) {
                     when (destination) {
                         MainDestination.LIBRARY -> LibraryWorkspace(library) { selectedLibraryFile = it }
                         MainDestination.PROJECTS -> ProjectsWorkspace(projects, conversations)
