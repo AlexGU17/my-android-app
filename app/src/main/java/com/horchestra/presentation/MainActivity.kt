@@ -274,7 +274,7 @@ private fun DrawerDestinationItem(icon: String, label: String, selected: Boolean
 private fun DrawerChatRow(chat: ConversationEntity, onClick: () -> Unit, emphasized: Boolean = false, selected: Boolean = false) {
     val title = chat.title?.takeIf(String::isNotBlank) ?: "Новый диалог"
     Row(
-        Modifier.fillMaxWidth().selectable(selected = selected, onClick = onClick, role = Role.Tab).testTag("chat-row-${chat.id}").padding(horizontal = 8.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().selectable(selected = selected, onClick = onClick, role = Role.Tab).testTag("chat-row-${chat.id}").semantics(mergeDescendants = true) { contentDescription = title }.padding(horizontal = 8.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text("○", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
