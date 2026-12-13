@@ -136,7 +136,7 @@ fun ChatWorkspaceScreen(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { settingsOpen = false }) { Text("Готово") } }
+        confirmButton = { TextButton(onClick = { viewModel.recordSettingsEvent("settings_closed", "Закрыто окно параметров запроса"); settingsOpen = false }) { Text("Готово") } }
     )
 
     renameTarget?.let { target -> AlertDialog(
@@ -249,7 +249,7 @@ fun ChatWorkspaceScreen(
                             })
                         }
                     }
-                    TextButton(onClick = { settingsOpen = true }) { Text("⚙", style = MaterialTheme.typography.headlineSmall) }
+                    TextButton(onClick = { viewModel.recordSettingsEvent("settings_opened", "Открыто окно параметров запроса"); settingsOpen = true }) { Text("⚙", style = MaterialTheme.typography.headlineSmall) }
                 }
             }
             if (attachments.isNotEmpty()) {
