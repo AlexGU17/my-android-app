@@ -223,33 +223,35 @@ private fun HOrchestraDrawer(
             )
         }
 
-        DrawerDestinationItem("▤", "Библиотека", destination == MainDestination.LIBRARY) { onNavigate(MainDestination.LIBRARY) }
-        DrawerDestinationItem("⚙", "Настройки", destination == MainDestination.SETTINGS) { onNavigate(MainDestination.SETTINGS) }
-        DrawerDestinationItem("▱", "Проекты", destination == MainDestination.PROJECTS) { onNavigate(MainDestination.PROJECTS) }
-        DrawerDestinationItem("⌘", "Модели и провайдеры", destination == MainDestination.MODELS) { onNavigate(MainDestination.MODELS) }
-        DrawerDestinationItem("◉", "Локальные эмбеддинги", destination == MainDestination.EMBEDDINGS) { onNavigate(MainDestination.EMBEDDINGS) }
-        DrawerDestinationItem("▣", "Разработка", destination == MainDestination.DEVELOPMENT) { onNavigate(MainDestination.DEVELOPMENT) }
-        DrawerDestinationItem("◷", "Диагностика", destination == MainDestination.DIAGNOSTICS) { onNavigate(MainDestination.DIAGNOSTICS) }
-
-        Spacer(Modifier.height(10.dp))
-        Text("Закреплённые", style = MaterialTheme.typography.titleMedium)
-        val pinned = filtered.filter { it.isPinned }
-        if (pinned.isEmpty()) {
-            Text("Закреплённых чатов пока нет", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            pinned.forEach { chat -> DrawerChatRow(chat, onClick = { onSelectChat(chat) }, emphasized = true, selected = chat.id == selectedConversationId) }
-        }
-
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Чаты", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.weight(1f))
-            Text("${filtered.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        // Keep navigation and chat content in one bounded scroll region.
+        // The footer actions remain pinned and visible on short screens.
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            DrawerDestinationItem("▤", "Библиотека", destination == MainDestination.LIBRARY) { onNavigate(MainDestination.LIBRARY) }
+            DrawerDestinationItem("⚙", "Настройки", destination == MainDestination.SETTINGS) { onNavigate(MainDestination.SETTINGS) }
+            DrawerDestinationItem("▱", "Проекты", destination == MainDestination.PROJECTS) { onNavigate(MainDestination.PROJECTS) }
+            DrawerDestinationItem("⌘", "Модели и провайдеры", destination == MainDestination.MODELS) { onNavigate(MainDestination.MODELS) }
+            DrawerDestinationItem("◉", "Локальные эмбеддинги", destination == MainDestination.EMBEDDINGS) { onNavigate(MainDestination.EMBEDDINGS) }
+            DrawerDestinationItem("▣", "Разработка", destination == MainDestination.DEVELOPMENT) { onNavigate(MainDestination.DEVELOPMENT) }
+            DrawerDestinationItem("◷", "Диагностика", destination == MainDestination.DIAGNOSTICS) { onNavigate(MainDestination.DIAGNOSTICS) }
+
+            Spacer(Modifier.height(6.dp))
+            Text("Закреплённые", style = MaterialTheme.typography.titleMedium)
+            val pinned = filtered.filter { it.isPinned }
+            if (pinned.isEmpty()) {
+                Text("Закреплённых чатов пока нет", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                pinned.forEach { chat -> DrawerChatRow(chat, onClick = { onSelectChat(chat) }, emphasized = true, selected = chat.id == selectedConversationId) }
+            }
+
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Чаты", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.weight(1f))
+                Text("${filtered.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             filtered.forEach { chat -> DrawerChatRow(chat, onClick = { onSelectChat(chat) }, selected = chat.id == selectedConversationId) }
             if (filtered.isEmpty()) {
                 Text(if (conversations.isEmpty()) "Пока нет чатов. Создайте новый чат." else "Чаты по запросу не найдены.", modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
