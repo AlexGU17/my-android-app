@@ -1,10 +1,8 @@
 package com.horchestra.presentation
 
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.junit4.waitUntil
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -39,7 +37,7 @@ class ChatDrawerUiTest {
         // Wait for the Room-backed conversation flow to publish the newly created row.
         composeRule.waitUntil(timeoutMillis = 10_000) {
             runCatching {
-                composeRule.onNodeWithTag("chat-row-Новый диалог").assertExists()
+                composeRule.onNodeWithTag("chat-row-Новый диалог").assertIsDisplayed()
             }.isSuccess
         }
         composeRule.onNodeWithTag("chat-row-Новый диалог").assertIsDisplayed()
@@ -47,7 +45,7 @@ class ChatDrawerUiTest {
 
         // Selecting a conversation closes the drawer; reopen it to verify selected semantics.
         composeRule.waitUntil(timeoutMillis = 10_000) {
-            runCatching { composeRule.onNodeWithText("☰").assertExists() }.isSuccess
+            runCatching { composeRule.onNodeWithText("☰").assertIsDisplayed() }.isSuccess
         }
         openDrawer()
         composeRule.onNodeWithTag("chat-row-Новый диалог").assertIsSelected()
@@ -56,7 +54,7 @@ class ChatDrawerUiTest {
         composeRule.onNodeWithText("Диагностика").performClick()
         composeRule.onNodeWithText("Обновить").performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
-            runCatching { composeRule.onNodeWithText("Выбран чат").assertExists() }.isSuccess
+            runCatching { composeRule.onNodeWithText("Выбран чат").assertIsDisplayed() }.isSuccess
         }
         composeRule.onNodeWithText("Выбран чат").assertIsDisplayed()
     }
