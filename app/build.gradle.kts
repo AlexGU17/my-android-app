@@ -45,6 +45,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     // Run Room/SQLite persistence tests on the JVM through Robolectric.
