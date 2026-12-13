@@ -1,6 +1,5 @@
 package com.horchestra.presentation
 
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -17,15 +16,15 @@ class ChatDrawerUiTest {
     @Test
     fun helpButtonOpensAboutDialogWithVersion() {
         composeRule.onNodeWithText("☰").performClick()
-        composeRule.onNodeWithText("?").assertExists().performClick()
-        composeRule.onNodeWithText("О программе").assertExists()
-        composeRule.onNodeWithText("Версия 2.7 (1)").assertExists()
+        composeRule.onNodeWithText("?").performClick()
+        composeRule.onNodeWithText("О программе").performClick()
+        composeRule.onNodeWithText("Версия 2.7 (1)").performClick()
     }
 
     @Test
     fun chatDrawerShowsChatSectionAndEmptyStateOrChatRows() {
         composeRule.onNodeWithText("☰").performClick()
-        composeRule.onNodeWithText("Чаты").assertExists()
-        composeRule.onNodeWithText("Новый чат").assertExists()
+        composeRule.onNodeWithText("Чаты").performClick()
+        composeRule.onNodeWithText("Новый чат").performClick()
     }
 }
