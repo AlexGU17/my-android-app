@@ -313,8 +313,16 @@ class ChatWorkspaceViewModel @Inject constructor(
                 val mode = _selectedMode.value
                 val chosenModels = when (mode) {
                     RouteMode.SINGLE_MODEL -> listOf(chosenTarget)
-                    RouteMode.DUAL_MODEL -> (listOf(chosenTarget) + models.filter { it != chosenTarget }).take(2)
-                    RouteMode.MULTI_MODEL -> (listOf(chosenTarget) + models.filter { it != chosenTarget }).take(3)
+                    RouteMode.DUAL_MODEL -> {
+                        val second = models.firstOrNull { it != chosenTarget && it.providerId != chosenTarget.providerId }
+                            ?: models.firstOrNull { it != chosenTarget }
+                        listOfNotNull(chosenTarget, second)
+                    }
+                    RouteMode.MULTI_MODEL -> {
+                        val crossProviderFirst = models.filter { it != chosenTarget }
+                            .sortedBy { if (it.providerId == chosenTarget.providerId) 1 else 0 }
+                        (listOf(chosenTarget) + crossProviderFirst).take(3)
+                    }
                     RouteMode.MULTI_MODEL_JUDGE, RouteMode.EXPERT_MODE ->
                         (listOf(chosenTarget) + models.filter { it != chosenTarget }).take(5)
                 }
