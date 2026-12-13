@@ -32,6 +32,24 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      - name: Download and validate Russian Tesseract OCR model
+        run: |
+          set -euo pipefail
+          MODEL_DIR="app/src/main/assets/tessdata"
+          MODEL_FILE="$MODEL_DIR/rus.traineddata"
+          mkdir -p "$MODEL_DIR"
+          curl --fail --location --retry 3 --retry-delay 2 \
+            "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/rus.traineddata" \
+            --output "$MODEL_FILE"
+          test -s "$MODEL_FILE"
+          MODEL_SIZE="$(stat -c '%s' "$MODEL_FILE")"
+          if [ "$MODEL_SIZE" -le 5000000 ]; then
+            echo "Russian OCR model is incomplete: ${MODEL_SIZE} bytes" >&2
+            exit 1
+          fi
+          echo "Russian OCR model size: ${MODEL_SIZE} bytes"
+          sha256sum "$MODEL_FILE"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
