@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
 
 private enum class MainDestination(val label: String) {
     CHATS("Чаты"), LIBRARY("Библиотека"), SETTINGS("Настройки"), PROJECTS("Проекты"),
-    MODELS("Модели и провайдеры"), DEVELOPMENT("Разработка"), DIAGNOSTICS("Диагностика")
+    MODELS("Модели и провайдеры"), EMBEDDINGS("Локальные эмбеддинги"), DEVELOPMENT("Разработка"), DIAGNOSTICS("Диагностика")
 }
 
 @AndroidEntryPoint
@@ -92,7 +92,7 @@ private fun HOrchestraApp() {
                 )
                 MainDestination.LIBRARY -> LibraryWorkspace(library) { selectedLibraryFile = it }
                 MainDestination.PROJECTS -> ProjectsWorkspace(projects, conversations)
-                MainDestination.MODELS -> ProviderSetupScreen()
+                MainDestination.MODELS -> ProviderSetupScreen()\n                MainDestination.EMBEDDINGS -> EmbeddingModelSetupScreen()
                 MainDestination.DEVELOPMENT -> GitConnectionScreen()
                 MainDestination.DIAGNOSTICS -> DiagnosticsScreen()
                 MainDestination.SETTINGS -> SettingsWorkspace()
@@ -151,7 +151,7 @@ private fun HOrchestraDrawer(
         DrawerDestinationItem("▤", "Библиотека", destination == MainDestination.LIBRARY) { onNavigate(MainDestination.LIBRARY) }
         DrawerDestinationItem("⚙", "Настройки", destination == MainDestination.SETTINGS) { onNavigate(MainDestination.SETTINGS) }
         DrawerDestinationItem("▱", "Проекты", destination == MainDestination.PROJECTS) { onNavigate(MainDestination.PROJECTS) }
-        DrawerDestinationItem("⌘", "Модели и провайдеры", destination == MainDestination.MODELS) { onNavigate(MainDestination.MODELS) }
+        DrawerDestinationItem("⌘", "Модели и провайдеры", destination == MainDestination.MODELS) { onNavigate(MainDestination.MODELS) }\n        DrawerDestinationItem("◉", "Локальные эмбеддинги", destination == MainDestination.EMBEDDINGS) { onNavigate(MainDestination.EMBEDDINGS) }
         DrawerDestinationItem("▣", "Разработка", destination == MainDestination.DEVELOPMENT) { onNavigate(MainDestination.DEVELOPMENT) }
         DrawerDestinationItem("◷", "Диагностика", destination == MainDestination.DIAGNOSTICS) { onNavigate(MainDestination.DIAGNOSTICS) }
 
