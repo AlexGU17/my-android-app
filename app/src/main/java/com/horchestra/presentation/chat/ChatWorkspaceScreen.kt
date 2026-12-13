@@ -117,9 +117,7 @@ fun ChatWorkspaceScreen(
                 TextButton(onClick = { file.extractedText?.let { clipboard.setText(AnnotatedString(it)) } }) {
                     Text("Копировать")
                 }
-                TextButton(onClick = { file.extractedText?.let { draft = (draft + "
-
-" + it).trim() }; previewFile = null }) {
+                TextButton(onClick = { file.extractedText?.let { draft = (draft + "\n" + it).trim() }; previewFile = null }) {
                     Text("Вставить в запрос")
                 }
             }
