@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +22,7 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -79,8 +81,30 @@ private fun HOrchestraApp() {
 
 @Composable
 private fun HomeWorkspace(onOpenChats: () -> Unit, onOpenModels: () -> Unit, onOpenDevelopment: () -> Unit, onOpenEmbeddings: () -> Unit) {
+    var aboutOpen by rememberSaveable { mutableStateOf(false) }
+    if (aboutOpen) AlertDialog(
+        onDismissRequest = { aboutOpen = false },
+        title = { Text("О программе H-Orchestra") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Версия 2.7")
+                Text("H-Orchestra — рабочее пространство для общения с языковыми моделями, управления диалогами, анализа документов и локальной семантической обработки.")
+                Text("Конфиденциальность: чаты и прикреплённые файлы хранятся в закрытом хранилище приложения на устройстве. При отправке запроса внешнему провайдеру текст запроса и добавленный к нему извлечённый текст документов передаются выбранному провайдеру и обрабатываются по его правилам конфиденциальности. Не прикрепляйте секретные данные без проверки условий провайдера.")
+                Text("Автор и правообладатель: Гуляев Алексей Алексеевич. © 2026. Все права защищены.")
+                Text("Лицензионные права: программное обеспечение и его элементы предоставляются для использования в соответствии с лицензией, сопровождающей конкретный выпуск. Копирование, распространение и изменение за пределами предоставленных лицензией прав требуют разрешения правообладателя.")
+                Text("Условия использования: пользователь отвечает за законность загружаемых материалов, проверку ответов ИИ и соблюдение условий подключённых сервисов. Программа предоставляется «как есть»; доступность внешних моделей зависит от их провайдеров.")
+            }
+        },
+        confirmButton = { TextButton(onClick = { aboutOpen = false }) { Text("Закрыть") } }
+    )
     Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("H-Orchestra", style = MaterialTheme.typography.headlineLarge)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("H-Orchestra", style = MaterialTheme.typography.headlineLarge)
+            IconButton(onClick = { aboutOpen = true }) {
+                Text("ⓘ", style = MaterialTheme.typography.headlineMedium)
+            }
+        }
         Text("Рабочее пространство интеллектуального оркестратора", style = MaterialTheme.typography.bodyLarge)
         Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Диалоги", style = MaterialTheme.typography.titleMedium)
