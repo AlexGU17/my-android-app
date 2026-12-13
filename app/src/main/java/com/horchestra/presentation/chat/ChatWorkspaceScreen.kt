@@ -41,10 +41,13 @@ fun ChatWorkspaceScreen(
     val projects by viewModel.projects.collectAsStateWithLifecycle()
     val library by viewModel.library.collectAsStateWithLifecycle()
     val attachments by viewModel.attachments.collectAsStateWithLifecycle()
+    val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
 
     var draft by remember { mutableStateOf("") }
     var settingsOpen by remember { mutableStateOf(false) }
+    var globalSearchOpen by remember { mutableStateOf(false) }
+    var globalSearchQuery by rememberSaveable { mutableStateOf("") }
     var providerMenu by remember { mutableStateOf(false) }
     var modelMenu by remember { mutableStateOf(false) }
     var modeMenu by remember { mutableStateOf(false) }
@@ -63,6 +66,42 @@ fun ChatWorkspaceScreen(
     }
     val providers = models.map { it.providerId }.distinct()
     val providerModels = models.filter { it.providerId == providerId }
+
+    if (globalSearchOpen) AlertDialog(
+        onDismissRequest = { globalSearchOpen = false },
+        title = { Text("Поиск по всем чатам и файлам") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = globalSearchQuery,
+                    onValueChange = { globalSearchQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Что найти") },
+                    singleLine = true
+                )
+                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = { viewModel.searchAllContent(globalSearchQuery) }) { Text("Найти") }
+                }
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(searchResults) { result ->
+                        TextButton(
+                            onClick = {
+                                if (result.conversationId.isNotBlank()) viewModel.selectConversation(result.conversationId)
+                                globalSearchOpen = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.fillMaxWidth()) {
+                                Text((if (result.isAttachment) "📎 " else "Чат · ") + result.sourceTitle)
+                                Text(result.excerpt, maxLines = 3, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { globalSearchOpen = false }) { Text("Закрыть") } }
+    )
 
     if (settingsOpen) AlertDialog(
         onDismissRequest = { settingsOpen = false }, title = { Text("Параметры запроса") },
@@ -190,6 +229,7 @@ fun ChatWorkspaceScreen(
                         style = MaterialTheme.typography.titleLarge)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { globalSearchOpen = true }) { Text("Поиск") }
                     TextButton(onClick = { exportMenuOpen = true }, enabled = selectedId != null) { Text("Экспорт") }
                     DropdownMenu(exportMenuOpen, { exportMenuOpen = false }) {
                         listOf("TXT", "DOCX", "XLSX", "PDF").forEach { format ->
