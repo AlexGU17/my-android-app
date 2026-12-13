@@ -23,7 +23,7 @@ class ChatDrawerUiTest {
     @Test
     fun helpButtonOpensAboutDialogWithVersion() {
         openDrawer()
-        composeRule.onNodeWithText("?").performClick()
+        composeRule.onNodeWithTag("drawer-help-button").performClick()
         composeRule.onNodeWithText("О программе").assertIsDisplayed()
         composeRule.onNodeWithText("Версия 2.7 (1)").assertIsDisplayed()
         composeRule.onNodeWithText("Закрыть").performClick()
@@ -32,7 +32,7 @@ class ChatDrawerUiTest {
     @Test
     fun selectingConcreteChatUpdatesSelectionAndWritesUserEvent() {
         openDrawer()
-        composeRule.onNodeWithText("Новый чат").performClick()
+        composeRule.onNodeWithTag("drawer-new-chat-button").performClick()
 
         // Wait for the Room-backed conversation flow to publish the newly created row.
         composeRule.waitUntil(timeoutMillis = 10_000) {
