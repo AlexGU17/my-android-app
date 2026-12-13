@@ -377,7 +377,7 @@ class ChatWorkspaceViewModel @Inject constructor(
                 val result = orchestrator.processQuery(
                     conversationId = id,
                     query = clean,
-                    conversationContext = contextParts.joinToString("\\n\\n"),
+                    conversationContext = boundedContext,
                     embeddingConfig = EmbeddingConfig(enabled = false, mode = EmbeddingMode.DISABLED,
                         localModelId = null, remoteProviderId = null, remoteModelId = null),
                     profile = userSettings.routeProfile(),
