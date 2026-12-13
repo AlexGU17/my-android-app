@@ -88,7 +88,9 @@ class ChatWorkspaceViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
+            logEvent("startup", "Начато восстановление подключений провайдеров")
             runCatching { providerRegistry.restoreSavedProviders() }
+                .onSuccess { result -> logEvent("provider_restore", "Восстановление провайдеров завершено: restored=${result.restored}, missingCredentials=${result.missingCredentials}, invalidEntries=${result.invalidEntries}") }
                 .onFailure { logFailure("ProviderRegistry", ErrorCode.STORAGE_ERROR, it) }
             refreshModels()
             launch { projectDao.observeAll().collect { _projects.value = it } }
@@ -105,6 +107,7 @@ class ChatWorkspaceViewModel @Inject constructor(
             config.supportedModelIds.map { ModelInfo(config.providerId, it, it) }
         }
         _availableModels.value = models
+        logEvent("models_refresh", "Обновлён список моделей: providers=${models.map { it.providerId }.distinct().size}, models=${models.size}")
         if (_selectedProviderId.value == null || models.none { it.providerId == _selectedProviderId.value }) {
             _selectedProviderId.value = models.firstOrNull()?.providerId
         }
@@ -114,13 +117,24 @@ class ChatWorkspaceViewModel @Inject constructor(
         }
     }
 
+    fun recordSettingsEvent(stage: String, message: String) {
+        logEvent(stage, message, _selectedProviderId.value, _selectedModelId.value)
+    }
+
     fun selectProvider(providerId: String) {
         _selectedProviderId.value = providerId
         _selectedModelId.value = _availableModels.value.firstOrNull { it.providerId == providerId }?.modelId
+        logEvent("provider_selected", "Выбран провайдер; доступных моделей=${_availableModels.value.count { it.providerId == providerId }}", providerId, _selectedModelId.value)
     }
 
-    fun selectModel(modelId: String) { _selectedModelId.value = modelId }
-    fun selectMode(mode: RouteMode) { _selectedMode.value = mode }
+    fun selectModel(modelId: String) {
+        _selectedModelId.value = modelId
+        logEvent("model_selected", "Выбрана модель", _selectedProviderId.value, modelId)
+    }
+    fun selectMode(mode: RouteMode) {
+        _selectedMode.value = mode
+        logEvent("route_mode_selected", "Выбран режим обработки: ${mode.name}", _selectedProviderId.value, _selectedModelId.value)
+    }
 
     fun createConversation() {
         viewModelScope.launch {
@@ -355,6 +369,16 @@ class ChatWorkspaceViewModel @Inject constructor(
 
     fun cancelGeneration() {
         generationJob?.cancel(CancellationException("Cancelled from chat UI"))
+    }
+
+    private fun logEvent(stage: String, message: String, providerId: String? = null, modelId: String? = null, requestId: String? = null) {
+        errorLogs.log(LogEntry(
+            id = UUID.randomUUID().toString(), timestamp = System.currentTimeMillis(),
+            level = LogLevel.INFO, errorCode = ErrorCode.UNKNOWN_ERROR, component = "ChatWorkspace",
+            providerId = providerId, modelId = modelId, requestId = requestId,
+            message = message, appVersion = appVersion, relatedToUserOperation = true,
+            operationStage = stage
+        ))
     }
 
     private fun logFailure(component: String, code: ErrorCode, error: Throwable) {
