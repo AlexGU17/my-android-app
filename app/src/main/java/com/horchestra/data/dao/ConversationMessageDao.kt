@@ -18,6 +18,9 @@ interface ConversationMessageDao {
     @Query("SELECT * FROM conversation_messages WHERE conversation_id = :conversationId ORDER BY created_at ASC")
     suspend fun getForConversation(conversationId: String): List<ConversationMessageEntity>
 
+    @Query("SELECT * FROM conversation_messages WHERE content LIKE '%' || :query || '%' ORDER BY created_at DESC LIMIT 30")
+    suspend fun searchAllConversations(query: String): List<ConversationMessageEntity>
+
     @Query("SELECT COUNT(*) FROM conversation_messages WHERE conversation_id = :conversationId")
     suspend fun countForConversation(conversationId: String): Int
 
