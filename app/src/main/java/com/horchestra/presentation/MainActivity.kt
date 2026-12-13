@@ -84,18 +84,25 @@ private fun HOrchestraApp() {
         }
     ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            when (destination) {
-                MainDestination.CHATS -> ChatWorkspaceScreen(
+            if (destination == MainDestination.CHATS) {
+                ChatWorkspaceScreen(
                     viewModel = chatViewModel,
                     showSidebarControls = false,
                     onOpenMenu = { scope.launch { drawerState.open() } }
                 )
-                MainDestination.LIBRARY -> LibraryWorkspace(library) { selectedLibraryFile = it }
-                MainDestination.PROJECTS -> ProjectsWorkspace(projects, conversations)
-                MainDestination.MODELS -> ProviderSetupScreen()\n                MainDestination.EMBEDDINGS -> EmbeddingModelSetupScreen()
-                MainDestination.DEVELOPMENT -> GitConnectionScreen()
-                MainDestination.DIAGNOSTICS -> DiagnosticsScreen()
-                MainDestination.SETTINGS -> SettingsWorkspace()
+            } else {
+                DrawerPage(destination.label, onOpenMenu = { scope.launch { drawerState.open() } }) {
+                    when (destination) {
+                        MainDestination.LIBRARY -> LibraryWorkspace(library) { selectedLibraryFile = it }
+                        MainDestination.PROJECTS -> ProjectsWorkspace(projects, conversations)
+                        MainDestination.MODELS -> ProviderSetupScreen()
+                        MainDestination.EMBEDDINGS -> EmbeddingModelSetupScreen()
+                        MainDestination.DEVELOPMENT -> GitConnectionScreen()
+                        MainDestination.DIAGNOSTICS -> DiagnosticsScreen()
+                        MainDestination.SETTINGS -> SettingsWorkspace()
+                        MainDestination.CHATS -> Unit
+                    }
+                }
             }
         }
     }
@@ -111,6 +118,21 @@ private fun HOrchestraApp() {
             },
             confirmButton = { TextButton(onClick = { selectedLibraryFile = null }) { Text("Закрыть") } }
         )
+    }
+}
+
+@Composable
+private fun DrawerPage(title: String, onOpenMenu: () -> Unit, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onOpenMenu) { Text("☰", style = MaterialTheme.typography.titleLarge) }
+            Text(title, style = MaterialTheme.typography.titleLarge)
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
     }
 }
 
