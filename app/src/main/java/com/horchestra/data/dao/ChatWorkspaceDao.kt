@@ -44,9 +44,6 @@ interface ChatAttachmentDao {
     @Query("DELETE FROM chat_attachments WHERE id = :id")
     suspend fun delete(id: String)
 
-    @Query("SELECT * FROM chat_attachments WHERE conversation_id = :conversationId")
-    suspend fun getForConversation(conversationId: String): List<ChatAttachmentEntity>
-
     @Query("DELETE FROM chat_attachments WHERE conversation_id = :conversationId")
     suspend fun deleteForConversation(conversationId: String): Int
 }
