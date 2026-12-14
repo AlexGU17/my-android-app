@@ -74,6 +74,9 @@ private fun HOrchestraApp() {
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
 
     ModalNavigationDrawer(
+        modifier = Modifier.testTag("drawer-state-probe").semantics {
+            stateDescription = "${drawerState.currentValue.name}:${drawerState.targetValue.name}"
+        },
         drawerState = drawerState,
         gesturesEnabled = true,
         scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.48f),
@@ -113,16 +116,6 @@ private fun HOrchestraApp() {
     ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(Modifier.fillMaxSize()) {
-                // Expose the actual DrawerState to instrumentation tests. Drawer content
-                // can remain composed while translated off-screen, so node existence is
-                // not a reliable indication that the drawer is closed.
-                Box(
-                    Modifier.align(Alignment.TopStart).size(1.dp)
-                        .testTag("drawer-state-probe")
-                        .semantics {
-                            stateDescription = "${drawerState.currentValue.name}:${drawerState.targetValue.name}"
-                        }
-                )
                 if (destination == MainDestination.CHATS) {
                     ChatWorkspaceScreen(
                         viewModel = chatViewModel,
