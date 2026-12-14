@@ -82,9 +82,9 @@ class ChatDrawerUiTest {
 
         // Verify the same selection emitted a persisted user event by opening Diagnostics.
         openDrawer()
-        composeRule.onNodeWithText("Диагностика").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("drawer-destination-Диагностика").performScrollTo().assertIsDisplayed().performClick()
         waitForDrawerClosed()
-        composeRule.onNodeWithText("Диагностика").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer-page-title").assertIsDisplayed()
         composeRule.waitUntil(timeoutMillis = 10_000) {
             runCatching { composeRule.onNodeWithText("Обновить").assertIsDisplayed() }.isSuccess
         }
