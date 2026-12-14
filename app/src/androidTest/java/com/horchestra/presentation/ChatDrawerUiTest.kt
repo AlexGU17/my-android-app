@@ -1,7 +1,7 @@
 package com.horchestra.presentation
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -88,12 +88,15 @@ class ChatDrawerUiTest {
         ).build()
         try {
             val errorLogDao = testDatabase.errorLogDao()
+            // Selecting a chat closes the modal drawer immediately after the
+            // selection event is committed. Do not poll a drawer row after it has
+            // intentionally left the semantics tree; verify the selected chat in
+            // the persistent workspace header instead.
             chatRows[selectedRowIndex].performScrollTo().assertIsDisplayed().performClick()
-            composeRule.waitUntil(timeoutMillis = 10_000) {
-                runCatching { chatRows[selectedRowIndex].assertIsSelected() }.isSuccess
-        }
-            chatRows[selectedRowIndex].assertIsSelected()
             waitForDrawerClosed()
+            composeRule.onNodeWithTag("selected-chat-title")
+                .assertIsDisplayed()
+                .assertTextEquals("Новый диалог")
 
             // Stage 1: inspect the Room table with broad filters. This distinguishes a
             // missing write from a later DAO-filter or Compose rendering problem.
