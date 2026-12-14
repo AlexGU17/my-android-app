@@ -151,10 +151,16 @@ class ChatDrawerUiTest {
         }
 
             composeRule.onNodeWithText("Обновить").performScrollTo().performClick()
+            // Wait for the asynchronous ViewModel query to finish. LazyColumn
+            // composes only visible rows, so an off-screen row is absent from
+            // the semantics tree until the list is scrolled to it.
             composeRule.waitUntil(timeoutMillis = 10_000) {
-                composeRule.onAllNodes(hasTestTag(entryTag)).fetchSemanticsNodes().isNotEmpty()
-        }
+                runCatching {
+                    composeRule.onNodeWithText("Записей:", substring = true).assertIsDisplayed()
+                }.isSuccess
+            }
             composeRule.onNodeWithTag("diagnostics-entries-list")
+                .performScrollTo()
                 .performScrollToNode(hasTestTag(entryTag))
             composeRule.onNodeWithTag(entryTag).assertIsDisplayed()
             composeRule.onNodeWithText("Выбран чат").assertIsDisplayed()
