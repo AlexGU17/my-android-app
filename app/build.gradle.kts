@@ -45,6 +45,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     // Run Room/SQLite persistence tests on the JVM through Robolectric.
@@ -58,7 +59,10 @@ ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
+// Russian OCR model is downloaded and validated by CI before Gradle tasks run.
+
 dependencies {
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
@@ -81,6 +85,7 @@ dependencies {
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
@@ -107,6 +112,10 @@ dependencies {
 // Keep Robolectric/Room tests deterministic and make failures actionable in CI.
 tasks.withType<Test>().configureEach {
     maxParallelForks = 1
+    // Robolectric downloads its Android SDK jar outside Gradle's normal dependency resolver.
+    // Use Google's Maven Central mirror to avoid repo1.maven.org HTTP 429 throttling in CI.
+    systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+    systemProperty("robolectric.dependency.repo.id", "google-maven-central-mirror")
     testLogging {
         events("failed", "skipped")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

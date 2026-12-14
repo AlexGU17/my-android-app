@@ -1,10 +1,19 @@
 package com.horchestra.presentation.chat
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.ViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.lifecycle.viewModelScope
 import com.horchestra.application.Orchestrator
 import com.horchestra.application.UserSettingsRepository
 import com.horchestra.data.ConversationEntity
+import com.horchestra.data.ChatAttachmentEntity
+import com.horchestra.data.ChatProjectEntity
+import com.horchestra.data.DocumentTextExtractor
+import com.horchestra.data.dao.ChatAttachmentDao
+import com.horchestra.data.dao.ChatProjectDao
 import com.horchestra.data.ConversationMessageEntity
 import com.horchestra.data.repository.ConversationRepository
 import com.horchestra.domain.EmbeddingMode
@@ -18,9 +27,12 @@ import com.horchestra.providers.ConfiguredProviderRegistry
 import com.horchestra.providers.ModelInfo
 import com.horchestra.providers.ProviderManager
 import com.horchestra.routing.RouteSelection
+import com.horchestra.export.ChatExportService
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.File
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -39,10 +51,19 @@ class ChatWorkspaceViewModel @Inject constructor(
     private val providerManager: ProviderManager,
     private val errorLogs: ErrorLogManager,
     private val appVersion: String,
-    private val userSettings: UserSettingsRepository
+    private val userSettings: UserSettingsRepository,
+    private val projectDao: ChatProjectDao,
+    private val attachmentDao: ChatAttachmentDao,
+    @ApplicationContext private val appContext: Context
 ) : ViewModel() {
     private val _conversationList = MutableStateFlow<List<ConversationEntity>>(emptyList())
     val conversationList: StateFlow<List<ConversationEntity>> = _conversationList.asStateFlow()
+    private val _projects = MutableStateFlow<List<ChatProjectEntity>>(emptyList())
+    val projects: StateFlow<List<ChatProjectEntity>> = _projects.asStateFlow()
+    private val _library = MutableStateFlow<List<ChatAttachmentEntity>>(emptyList())
+    val library: StateFlow<List<ChatAttachmentEntity>> = _library.asStateFlow()
+    private val _attachments = MutableStateFlow<List<ChatAttachmentEntity>>(emptyList())
+    val attachments: StateFlow<List<ChatAttachmentEntity>> = _attachments.asStateFlow()
     private val _messages = MutableStateFlow<List<ConversationMessageEntity>>(emptyList())
     val messages: StateFlow<List<ConversationMessageEntity>> = _messages.asStateFlow()
     private val _selectedId = MutableStateFlow<String?>(null)
@@ -62,13 +83,18 @@ class ChatWorkspaceViewModel @Inject constructor(
     private val _selectedMode = MutableStateFlow(RouteMode.SINGLE_MODEL)
     val selectedMode: StateFlow<RouteMode> = _selectedMode.asStateFlow()
     private var messagesJob: Job? = null
+    private var attachmentsJob: Job? = null
     private var generationJob: Job? = null
 
     init {
         viewModelScope.launch {
+            logEvent("startup", "Начато восстановление подключений провайдеров")
             runCatching { providerRegistry.restoreSavedProviders() }
+                .onSuccess { result -> logEvent("provider_restore", "Восстановление провайдеров завершено: restored=${result.restored}, missingCredentials=${result.missingCredentials}, invalidEntries=${result.invalidEntries}") }
                 .onFailure { logFailure("ProviderRegistry", ErrorCode.STORAGE_ERROR, it) }
             refreshModels()
+            launch { projectDao.observeAll().collect { _projects.value = it } }
+            launch { attachmentDao.observeLibrary().collect { _library.value = it } }
             conversations.observeActive().collect { list ->
                 _conversationList.value = list
                 if (_selectedId.value == null && list.isNotEmpty()) selectConversation(list.first().id)
@@ -81,6 +107,7 @@ class ChatWorkspaceViewModel @Inject constructor(
             config.supportedModelIds.map { ModelInfo(config.providerId, it, it) }
         }
         _availableModels.value = models
+        logEvent("models_refresh", "Обновлён список моделей: providers=${models.map { it.providerId }.distinct().size}, models=${models.size}")
         if (_selectedProviderId.value == null || models.none { it.providerId == _selectedProviderId.value }) {
             _selectedProviderId.value = models.firstOrNull()?.providerId
         }
@@ -90,28 +117,151 @@ class ChatWorkspaceViewModel @Inject constructor(
         }
     }
 
+    fun recordSettingsEvent(stage: String, message: String) {
+        logEvent(stage, message, _selectedProviderId.value, _selectedModelId.value)
+    }
+
+    fun recordUiEvent(stage: String, message: String) {
+        logEvent(stage, message, _selectedProviderId.value, _selectedModelId.value)
+    }
+
     fun selectProvider(providerId: String) {
         _selectedProviderId.value = providerId
         _selectedModelId.value = _availableModels.value.firstOrNull { it.providerId == providerId }?.modelId
+        logEvent("provider_selected", "Выбран провайдер; доступных моделей=${_availableModels.value.count { it.providerId == providerId }}", providerId, _selectedModelId.value)
     }
 
-    fun selectModel(modelId: String) { _selectedModelId.value = modelId }
-    fun selectMode(mode: RouteMode) { _selectedMode.value = mode }
+    fun selectModel(modelId: String) {
+        _selectedModelId.value = modelId
+        logEvent("model_selected", "Выбрана модель", _selectedProviderId.value, modelId)
+    }
+    fun selectMode(mode: RouteMode) {
+        _selectedMode.value = mode
+        logEvent("route_mode_selected", "Выбран режим обработки: ${mode.name}", _selectedProviderId.value, _selectedModelId.value)
+    }
 
     fun createConversation() {
+        logEvent("chat_create_requested", "Запрошено создание чата")
         viewModelScope.launch {
             runCatching { conversations.createConversation("Новый диалог") }
-                .onSuccess { selectConversation(it.id); _status.value = "Диалог создан." }
+                .onSuccess { logEvent("chat_created", "Чат создан", requestId = it.id); selectConversation(it.id); _status.value = "Диалог создан." }
                 .onFailure { logFailure("ConversationRepository", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось создать диалог." }
         }
     }
 
+    fun renameConversation(id: String, title: String) {
+        viewModelScope.launch {
+            runCatching { conversations.renameConversation(id, title.trim()) }
+                .onSuccess { logEvent("chat_renamed", "Чат переименован", requestId = id); _status.value = "Название чата изменено." }
+                .onFailure { logFailure("ConversationRepository", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось переименовать чат." }
+        }
+    }
+
+    fun deleteConversation(id: String) {
+        viewModelScope.launch {
+            runCatching { conversations.deleteConversation(id) }
+                .onSuccess {
+                    logEvent("chat_deleted", "Чат удалён", requestId = id)
+                    if (_selectedId.value == id) {
+                        _selectedId.value = null
+                        _messages.value = emptyList()
+                        _attachments.value = emptyList()
+                    }
+                    _status.value = "Чат удалён."
+                }
+                .onFailure { logFailure("ConversationRepository", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось удалить чат." }
+        }
+    }
+
+    fun togglePinned(conversation: ConversationEntity) {
+        viewModelScope.launch {
+            runCatching { conversations.setPinned(conversation.id, !conversation.isPinned) }
+                .onSuccess { logEvent("chat_pin_changed", if (conversation.isPinned) "Чат откреплён" else "Чат закреплён", requestId = conversation.id) }
+                .onFailure { logFailure("ConversationRepository", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось изменить закрепление." }
+        }
+    }
+
+    fun moveToProject(conversationId: String, projectId: String?) {
+        viewModelScope.launch {
+            runCatching { conversations.moveToProject(conversationId, projectId) }
+                .onSuccess { logEvent("chat_moved_to_project", "Изменён проект чата: " + (projectId ?: "без проекта"), requestId = conversationId); _status.value = "Чат перемещён в проект." }
+                .onFailure { logFailure("ConversationRepository", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось переместить чат." }
+        }
+    }
+
+    fun createProject(name: String) {
+        val clean = name.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            runCatching {
+                projectDao.insert(ChatProjectEntity(UUID.randomUUID().toString(), clean, System.currentTimeMillis()))
+            }.onSuccess { _status.value = "Проект создан." }
+                .onFailure { _status.value = "Не удалось создать проект." }
+        }
+    }
+
+    fun deleteAttachment(attachment: ChatAttachmentEntity) {
+        viewModelScope.launch {
+            runCatching {
+                attachmentDao.delete(attachment.id)
+                File(attachment.storedPath).delete()
+                logEvent("file_deleted", "Файл удалён из библиотеки: " + attachment.displayName, requestId = attachment.id)
+            }.onFailure { logFailure("ChatAttachmentDao", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось удалить файл из библиотеки." }
+        }
+    }
+
+    fun importAttachments(uris: List<Uri>) {
+        val conversationId = _selectedId.value
+        viewModelScope.launch {
+            var imported = 0
+            uris.forEach { uri ->
+                runCatching {
+                    val resolver = appContext.contentResolver
+                    val displayName = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                        ?: "document-${System.currentTimeMillis()}"
+                    val mime = resolver.getType(uri)
+                    val dir = File(appContext.filesDir, "chat-library").apply { mkdirs() }
+                    val safeName = displayName.replace(Regex("[^A-Za-zА-Яа-я0-9._-]"), "_").take(100)
+                    val stored = File(dir, "${UUID.randomUUID()}-$safeName")
+                    resolver.openInputStream(uri)?.use { input -> stored.outputStream().use { output -> input.copyTo(output) } }
+                        ?: error("Не удалось открыть выбранный файл")
+                    val extracted = runCatching { withContext(Dispatchers.IO) { DocumentTextExtractor.extract(appContext, stored, mime) } }.getOrNull()
+                    attachmentDao.insert(
+                        ChatAttachmentEntity(
+                            id = UUID.randomUUID().toString(), conversationId = conversationId,
+                            displayName = displayName, mimeType = mime, storedPath = stored.absolutePath,
+                            sizeBytes = stored.length(), extractedText = extracted,
+                            addedAt = System.currentTimeMillis()
+                        )
+                    )
+                    imported++
+                }.onFailure { _status.value = "Ошибка импорта файла: ${it.message ?: "неизвестная ошибка"}" }
+            }
+            if (imported > 0) _status.value = "Добавлено файлов: $imported. Извлечённый текст доступен H-Orchestra как контекст запроса."
+        }
+    }
+
     fun selectConversation(id: String) {
+        viewModelScope.launch { selectConversationAndAwait(id) }
+    }
+
+    /**
+     * Updates the selected chat and durably records the user action before
+     * returning. Navigation callers can await this method to avoid racing
+     * Diagnostics against an asynchronous Room write.
+     */
+    suspend fun selectConversationAndAwait(id: String) {
         if (_sending.value) cancelGeneration()
         _selectedId.value = id
+        logEventAndAwait("chat_selected", "Выбран чат", requestId = id)
         messagesJob?.cancel()
         messagesJob = viewModelScope.launch {
             conversations.observeMessages(id).collect { _messages.value = it }
+        }
+        attachmentsJob?.cancel()
+        attachmentsJob = viewModelScope.launch {
+            attachmentDao.observeForConversation(id).collect { _attachments.value = it }
         }
     }
 
@@ -123,12 +273,14 @@ class ChatWorkspaceViewModel @Inject constructor(
             _sending.value = true
             _streamingText.value = ""
             _status.value = "Подготовка запроса…"
+            logEvent("request_started", "Начата подготовка пользовательского запроса", _selectedProviderId.value, _selectedModelId.value)
             try {
                 providerRegistry.restoreSavedProviders()
                 refreshModels()
                 val models = _availableModels.value
                 if (models.isEmpty()) {
                     _status.value = "Нет подключённых LLM-провайдеров. Открой раздел «Модели» и добавь подключение."
+                    logEvent("request_blocked_no_providers", "Запрос остановлен: список подключённых моделей пуст")
                     return@launch
                 }
                 val chosenTarget = models.firstOrNull {
@@ -151,9 +303,16 @@ class ChatWorkspaceViewModel @Inject constructor(
                     usedExtendedRoute = mode != RouteMode.SINGLE_MODEL
                 )
                 _status.value = "Потоковая генерация: ${chosenTarget.providerId} / ${chosenTarget.modelId}"
+                logEvent("route_resolved", "Сформирован маршрут: mode=${mode.name}, targets=${chosenModels.size}", chosenTarget.providerId, chosenTarget.modelId)
+                val documentContext = runCatching { attachmentDao.getForConversation(id) }
+                    .getOrDefault(emptyList())
+                    .mapNotNull { item -> item.extractedText?.takeIf(String::isNotBlank)?.let { "Файл: ${item.displayName}\n$it" } }
+                    .joinToString("\n\n").take(80_000)
+                val effectiveQuery = if (documentContext.isBlank()) clean else
+                    "Контекст прикреплённых документов (используй при ответе на запрос пользователя):\n$documentContext\n\nЗапрос пользователя:\n$clean"
                 val result = orchestrator.processQuery(
                     conversationId = id,
-                    query = clean,
+                    query = effectiveQuery,
                     embeddingConfig = EmbeddingConfig(enabled = false, mode = EmbeddingMode.DISABLED,
                         localModelId = null, remoteProviderId = null, remoteModelId = null),
                     profile = userSettings.routeProfile(),
@@ -172,10 +331,12 @@ class ChatWorkspaceViewModel @Inject constructor(
                         conversations.appendMessage(id, result.requestId, "assistant", answer, System.currentTimeMillis())
                     }
                     _status.value = "Ответ получен. Провайдер: ${chosenTarget.providerId}; модель: ${chosenTarget.modelId}; режим: ${result.route.mode.name}"
+                    logEvent("request_completed", "Генерация завершена успешно", chosenTarget.providerId, chosenTarget.modelId, result.requestId)
                 } else {
                     val failures = result.responses.joinToString { it.providerId + ": " + it.status.name +
                         (it.errorCode?.let { code -> " (" + code.name + ")" } ?: "") }
                     _status.value = "Генерация не завершена. " + failures
+                    logEvent("request_failed", "Генерация не завершена: $failures", chosenTarget.providerId, chosenTarget.modelId, result.requestId)
                 }
             } catch (cancelled: CancellationException) {
                 val partial = _streamingText.value
@@ -198,9 +359,57 @@ class ChatWorkspaceViewModel @Inject constructor(
         }
     }
 
+    fun exportCurrentConversation(formatName: String) {
+        val id = _selectedId.value ?: return
+        viewModelScope.launch {
+            runCatching {
+                val chat = conversations.getConversation(id) ?: error("Чат не найден")
+                val messages = conversations.getMessages(id)
+                val format = ChatExportService.Format.valueOf(formatName)
+                val bytes = ChatExportService.export(format, chat, messages)
+                val displayName = ChatExportService.suggestedFileName(
+                    format, listOf(ChatExportService.ChatData(chat, messages))
+                )
+                val directory = File(appContext.filesDir, "chat-library").apply { mkdirs() }
+                val output = File(directory, "${UUID.randomUUID()}-$displayName")
+                output.writeBytes(bytes)
+                val extracted = if (format == ChatExportService.Format.TXT) {
+                    bytes.toString(Charsets.UTF_8)
+                } else runCatching { DocumentTextExtractor.extract(appContext, output, format.mimeType) }.getOrNull()
+                attachmentDao.insert(
+                    ChatAttachmentEntity(
+                        id = UUID.randomUUID().toString(), conversationId = id,
+                        displayName = displayName, mimeType = format.mimeType,
+                        storedPath = output.absolutePath, sizeBytes = output.length(),
+                        extractedText = extracted, addedAt = System.currentTimeMillis()
+                    )
+                )
+                displayName
+            }.onSuccess { _status.value = "Файл создан и сохранён в библиотеке: $it" }
+                .onFailure { _status.value = "Не удалось создать файл: ${it.message ?: "ошибка экспорта"}" }
+        }
+    }
+
     fun cancelGeneration() {
         generationJob?.cancel(CancellationException("Cancelled from chat UI"))
     }
+
+    private fun logEvent(stage: String, message: String, providerId: String? = null, modelId: String? = null, requestId: String? = null) {
+        errorLogs.log(createLogEntry(stage, message, providerId, modelId, requestId))
+    }
+
+    private suspend fun logEventAndAwait(stage: String, message: String, providerId: String? = null, modelId: String? = null, requestId: String? = null) {
+        errorLogs.logAndAwait(createLogEntry(stage, message, providerId, modelId, requestId))
+    }
+
+    private fun createLogEntry(stage: String, message: String, providerId: String?, modelId: String?, requestId: String?) =
+        LogEntry(
+            id = UUID.randomUUID().toString(), timestamp = System.currentTimeMillis(),
+            level = LogLevel.INFO, errorCode = ErrorCode.UNKNOWN_ERROR, component = "ChatWorkspace",
+            providerId = providerId, modelId = modelId, requestId = requestId,
+            message = message, appVersion = appVersion, relatedToUserOperation = true,
+            operationStage = stage
+        )
 
     private fun logFailure(component: String, code: ErrorCode, error: Throwable) {
         errorLogs.log(LogEntry(

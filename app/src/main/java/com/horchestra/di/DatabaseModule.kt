@@ -2,6 +2,8 @@ package com.horchestra.di
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.horchestra.data.AppDatabase
 import com.horchestra.data.dao.*
 import dagger.Module
@@ -20,15 +22,25 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
+    private val MIGRATION_1_2 = object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE conversations ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE conversations ADD COLUMN project_id TEXT")
+            db.execSQL("CREATE TABLE IF NOT EXISTS chat_projects (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS chat_attachments (id TEXT NOT NULL PRIMARY KEY, conversation_id TEXT, display_name TEXT NOT NULL, mime_type TEXT, stored_path TEXT NOT NULL, size_bytes INTEGER NOT NULL, extracted_text TEXT, added_at INTEGER NOT NULL)")
+        }
+    }
 
     @Provides
     @Singleton
     fun provideAppDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db")
-            // .addMigrations(MIGRATION_1_2, ...) — добавлять сюда при каждом будущем изменении схемы.
+            .addMigrations(MIGRATION_1_2)
             .build()
 
     @Provides fun provideConversationDao(db: AppDatabase): ConversationDao = db.conversationDao()
+    @Provides fun provideChatProjectDao(db: AppDatabase): ChatProjectDao = db.chatProjectDao()
+    @Provides fun provideChatAttachmentDao(db: AppDatabase): ChatAttachmentDao = db.chatAttachmentDao()
     @Provides fun provideConversationMessageDao(db: AppDatabase): ConversationMessageDao = db.conversationMessageDao()
     @Provides fun provideRequestDao(db: AppDatabase): RequestDao = db.requestDao()
     @Provides fun provideProviderDao(db: AppDatabase): ProviderDao = db.providerDao()

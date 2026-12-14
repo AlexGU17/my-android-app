@@ -21,6 +21,8 @@ interface ConversationRepository {
 
     suspend fun createConversation(title: String? = null, createdAt: Long = System.currentTimeMillis()): ConversationEntity
     suspend fun renameConversation(id: String, title: String)
+    suspend fun setPinned(id: String, pinned: Boolean)
+    suspend fun moveToProject(id: String, projectId: String?)
     suspend fun archiveConversation(id: String, archivedAt: Long = System.currentTimeMillis())
     suspend fun restoreConversation(id: String)
 
@@ -58,6 +60,8 @@ class RoomConversationRepository(
     }
 
     override suspend fun renameConversation(id: String, title: String) = conversationDao.rename(id, title)
+    override suspend fun setPinned(id: String, pinned: Boolean) = conversationDao.setPinned(id, pinned)
+    override suspend fun moveToProject(id: String, projectId: String?) = conversationDao.setProject(id, projectId)
     override suspend fun archiveConversation(id: String, archivedAt: Long) = conversationDao.archive(id, archivedAt)
     override suspend fun restoreConversation(id: String) = conversationDao.restore(id)
 

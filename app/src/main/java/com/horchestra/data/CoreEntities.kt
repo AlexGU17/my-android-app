@@ -19,7 +19,9 @@ data class ConversationEntity(
     // не являющийся удалением (добавлено по явному запросу пользователя: "отдельные
     // чаты" с архивацией и экспортом — сверх базового перечня §23).
     @ColumnInfo(name = "archived", defaultValue = "0") val archived: Boolean = false,
-    @ColumnInfo(name = "archived_at") val archivedAt: Long? = null
+    @ColumnInfo(name = "archived_at") val archivedAt: Long? = null,
+    @ColumnInfo(name = "is_pinned", defaultValue = "0") val isPinned: Boolean = false,
+    @ColumnInfo(name = "project_id") val projectId: String? = null
 )
 
 @Entity(tableName = "requests")

@@ -12,6 +12,7 @@ import com.horchestra.providers.gigachat.GigaChatAuthenticationManager
 import com.horchestra.providers.gigachat.GigaChatHttpClientFactory
 import com.horchestra.providers.gigachat.GigaChatProvider
 import com.horchestra.providers.openaicompatible.OpenAICompatibleProvider
+import com.horchestra.providers.openai.OpenAIProvider
 import com.horchestra.providers.qwen.QwenProvider
 import com.horchestra.providers.yandexgpt.YandexGptProvider
 import com.horchestra.security.ProviderSecrets
@@ -28,7 +29,7 @@ import javax.inject.Singleton
 
 data class ProviderRestoreResult(val restored: Int, val missingCredentials: Int, val invalidEntries: Int)
 
-enum class ManagedProviderType { OPENAI_COMPATIBLE, DEEPSEEK, QWEN, GIGACHAT, YANDEXGPT }
+enum class ManagedProviderType { OPENAI, OPENAI_COMPATIBLE, DEEPSEEK, QWEN, GIGACHAT, YANDEXGPT }
 
 /** Persistent registry: metadata in Room, API keys only in Android Keystore. */
 @Singleton
@@ -47,6 +48,11 @@ class ConfiguredProviderRegistry @Inject constructor(
         validateCommon(providerId, endpoint, modelId, apiKey)
         saveAndRegister(providerId, displayName, endpoint.trim().trimEnd('/'), listOf(modelId.trim()),
             ProviderSecrets.openAiCompatibleSecretId(providerId), apiKey, ManagedProviderType.OPENAI_COMPATIBLE, null)
+    }
+
+    suspend fun addOpenAi(apiKey: String, modelIds: List<String>, endpoint: String = "https://api.openai.com") {
+        addApiKeyProvider("openai", "OpenAI", endpoint, modelIds, apiKey,
+            ProviderSecrets.OPENAI_API_KEY, ManagedProviderType.OPENAI)
     }
 
     suspend fun addDeepSeek(apiKey: String, modelIds: List<String>, endpoint: String = "https://api.deepseek.com") {
@@ -155,6 +161,7 @@ class ConfiguredProviderRegistry @Inject constructor(
     }
 
     private fun secretIdFor(type: ManagedProviderType, id: String): String = when (type) {
+        ManagedProviderType.OPENAI -> ProviderSecrets.OPENAI_API_KEY
         ManagedProviderType.OPENAI_COMPATIBLE -> ProviderSecrets.openAiCompatibleSecretId(id)
         ManagedProviderType.DEEPSEEK -> ProviderSecrets.DEEPSEEK_API_KEY
         ManagedProviderType.QWEN -> ProviderSecrets.QWEN_API_KEY
@@ -169,12 +176,14 @@ class ConfiguredProviderRegistry @Inject constructor(
                 ManagedProviderType.YANDEXGPT -> YandexGptProvider.defaultParameterRanges()
                 ManagedProviderType.DEEPSEEK -> DeepSeekProvider.defaultParameterRanges()
                 ManagedProviderType.QWEN -> QwenProvider.defaultParameterRanges()
+                ManagedProviderType.OPENAI -> OpenAIProvider.defaultParameterRanges()
                 ManagedProviderType.OPENAI_COMPATIBLE -> SupportedParameterRanges(0.0..2.0, 0.0..1.0, 1..128_000, true)
             })
 
     private fun register(config: ProviderConfig, secretId: String, type: ManagedProviderType, metadata: String?, folderId: String? = null) {
         val secret = ProviderSecrets.apiKeyProvider(securityManager, secretId)
         val provider: LLMProvider = when (type) {
+            ManagedProviderType.OPENAI -> OpenAIProvider(config, httpClient, errorLogManager, exceptionSanitizer, appVersion, secret)
             ManagedProviderType.OPENAI_COMPATIBLE -> OpenAICompatibleProvider(config, httpClient, errorLogManager, exceptionSanitizer, appVersion, secret)
             ManagedProviderType.DEEPSEEK -> DeepSeekProvider(config, httpClient, errorLogManager, exceptionSanitizer, appVersion, secret)
             ManagedProviderType.QWEN -> QwenProvider(config, httpClient, errorLogManager, exceptionSanitizer, appVersion, secret)

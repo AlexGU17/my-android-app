@@ -7,13 +7,17 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.horchestra.data.AppDatabase
 import com.horchestra.data.ErrorLogEntity
+import com.horchestra.domain.ErrorCode
 import com.horchestra.domain.LogLevel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -41,6 +45,69 @@ class RoomErrorLogManagerTest : BoundedTest() {
     @After fun tearDown() {
         if (::db.isInitialized && db.isOpen) db.close()
         context.deleteDatabase("error-log-test.db")
+    }
+
+
+    @Test fun logIsVisibleToAnImmediateQuery() = runBlocking {
+        val writerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val asyncManager = RoomErrorLogManager(
+                db.errorLogDao(), DefaultExceptionSanitizer(), "test-version", writerScope
+            )
+            val now = System.currentTimeMillis()
+            asyncManager.log(
+                LogEntry(
+                    id = "chat-selected", timestamp = now, level = LogLevel.INFO,
+                    errorCode = ErrorCode.UNKNOWN_ERROR, component = "ChatWorkspace",
+                    requestId = "conversation-1", message = "Выбран чат",
+                    appVersion = "test-version", relatedToUserOperation = true,
+                    operationStage = "chat_selected"
+                )
+            )
+
+            val result = asyncManager.query(
+                now - 1_000L, now + 1_000L, setOf(LogLevel.INFO), "ChatWorkspace", null
+            )
+
+            assertTrue(result.any { it.id == "chat-selected" && it.message == "Выбран чат" })
+        } finally {
+            writerScope.cancel()
+        }
+    }
+
+    @Test fun logAndAwaitPersistsChatSelectionAndDaoReturnsDiagnosticsFilters() = runBlocking {
+        val timestamp = System.currentTimeMillis()
+        val entry = LogEntry(
+            id = "chat-selected-await",
+            timestamp = timestamp,
+            level = LogLevel.INFO,
+            errorCode = ErrorCode.UNKNOWN_ERROR,
+            component = "ChatWorkspace",
+            requestId = "conversation-await",
+            message = "Выбран чат",
+            appVersion = "test-version",
+            relatedToUserOperation = true,
+            operationStage = "chat_selected"
+        )
+        val beforeCount = db.errorLogDao().countTotal()
+
+        // Stage 1: the awaited Room write must commit a row before returning.
+        manager.logAndAwait(entry)
+        assertEquals(beforeCount + 1, db.errorLogDao().countTotal())
+
+        // Stage 2: the exact level/component filters used by Diagnostics must return it.
+        val filtered = db.errorLogDao().getFiltered(
+            timestamp - 1_000L,
+            timestamp + 1_000L,
+            listOf(LogLevel.INFO.name),
+            "ChatWorkspace",
+            null
+        )
+        val persisted = filtered.singleOrNull { it.id == entry.id }
+        assertNotNull("Room row exists, but Diagnostics DAO filters excluded it", persisted)
+        assertEquals("chat_selected", persisted!!.operationStage)
+        assertEquals("Выбран чат", persisted.message)
+        assertEquals("conversation-await", persisted.requestId)
     }
 
     @Test fun jsonAndTxtExportsContainFilteredSanitisedRecords() = runBlocking {
