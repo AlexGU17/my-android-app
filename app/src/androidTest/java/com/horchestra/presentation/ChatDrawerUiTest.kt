@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -99,10 +100,10 @@ class ChatDrawerUiTest {
                 eventVisible = runCatching {
                     composeRule.onNodeWithTag("diagnostics-entries-list")
                         .performScrollToNode(hasText("Выбран чат"))
-                    composeRule.onNodeWithText("Выбран чат").assertIsDisplayed()
+                    composeRule.onAllNodesWithText("Выбран чат").onFirst().assertIsDisplayed()
                 }.isSuccess
             }
         }
-        composeRule.onNodeWithText("Выбран чат").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Выбран чат").onFirst().assertIsDisplayed()
     }
 }
