@@ -1,25 +1,19 @@
 package com.horchestra.presentation
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
-import dagger.hilt.EntryPoint
-import dagger.hilt.InstallIn
-import dagger.hilt.android.EntryPointAccessors
-import dagger.hilt.components.SingletonComponent
-import com.horchestra.data.dao.ErrorLogDao
+import com.horchestra.data.AppDatabase
 import com.horchestra.domain.LogLevel
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
@@ -84,10 +78,16 @@ class ChatDrawerUiTest {
         val chatRows = composeRule.onAllNodes(hasContentDescription("Новый диалог"))
         val selectedRowIndex = chatRows.fetchSemanticsNodes().lastIndex
         val selectionStartedAt = System.currentTimeMillis()
-        val errorLogDao = EntryPointAccessors.fromApplication(
-            InstrumentationRegistry.getInstrumentation().targetContext,
-            DiagnosticsLogTestEntryPoint::class.java
-        ).errorLogDao()
+        val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
+        // Open the same on-disk Room database used by the app. The androidTest
+        // source set is not part of the production SingletonComponent graph.
+        val testDatabase = Room.databaseBuilder(
+            targetContext,
+            AppDatabase::class.java,
+            "h-orchestra.db"
+        ).build()
+        try {
+            val errorLogDao = testDatabase.errorLogDao()
         chatRows[selectedRowIndex].performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
             runCatching { chatRows[selectedRowIndex].assertIsSelected() }.isSuccess
@@ -99,9 +99,24 @@ class ChatDrawerUiTest {
         // missing write from a later DAO-filter or Compose rendering problem.
         val queryFrom = selectionStartedAt - 1_000L
         val queryTo = System.currentTimeMillis() + 10_000L
+        // The logger writes asynchronously; wait for persistence instead of
+        // mistaking a scheduling race for a missing Room event.
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            runBlocking {
+                errorLogDao.getFiltered(
+                    queryFrom, System.currentTimeMillis() + 10_000L,
+                    LogLevel.values().map { it.name }, null, null
+                ).any {
+                    it.operationStage == "chat_selected" &&
+                        it.component == "ChatWorkspace" &&
+                        it.message == "Выбран чат"
+                }
+            }
+        }
         val roomRows = runBlocking {
             errorLogDao.getFiltered(
-                queryFrom, queryTo, LogLevel.values().map { it.name }, null, null
+                queryFrom, System.currentTimeMillis() + 10_000L,
+                LogLevel.values().map { it.name }, null, null
             )
         }
         val persistedEvent = roomRows.lastOrNull {
@@ -143,12 +158,8 @@ class ChatDrawerUiTest {
             .performScrollToNode(hasTestTag(entryTag))
         composeRule.onNodeWithTag(entryTag).assertIsDisplayed()
         composeRule.onNodeWithText("Выбран чат").assertIsDisplayed()
+        } finally {
+            testDatabase.close()
+        }
     }
-}
-
-
-@EntryPoint
-@InstallIn(SingletonComponent::class)
-interface DiagnosticsLogTestEntryPoint {
-    fun errorLogDao(): ErrorLogDao
 }
