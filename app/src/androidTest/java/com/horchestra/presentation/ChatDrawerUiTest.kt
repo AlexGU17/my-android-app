@@ -86,11 +86,17 @@ class ChatDrawerUiTest {
         composeRule.runOnUiThread {
             composeRule.activity.onBackPressedDispatcher.onBackPressed()
         }
+        // Back dismisses the modal drawer but does not change the current destination.
+        waitForDrawerClosed()
+
+        // Navigate to Diagnostics through the drawer item; this changes the destination
+        // and closes the drawer through the app's onNavigate handler.
+        openDrawer()
+        composeRule.onNodeWithText("Диагностика").assertIsDisplayed().performClick()
         waitForDrawerClosed()
         composeRule.onNodeWithText("Диагностика").assertIsDisplayed()
 
         // Selecting a chat emits chat_selected / "Выбран чат" to the persistent Room log.
-        composeRule.onNodeWithText("Диагностика").performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
             runCatching { composeRule.onNodeWithText("Обновить").assertIsDisplayed() }.isSuccess
         }
