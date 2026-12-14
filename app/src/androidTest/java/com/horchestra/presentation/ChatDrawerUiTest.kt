@@ -10,8 +10,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.horchestra.data.AppDatabase
 import com.horchestra.domain.LogLevel
@@ -88,76 +88,76 @@ class ChatDrawerUiTest {
         ).build()
         try {
             val errorLogDao = testDatabase.errorLogDao()
-        chatRows[selectedRowIndex].performScrollTo().assertIsDisplayed().performClick()
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            runCatching { chatRows[selectedRowIndex].assertIsSelected() }.isSuccess
+            chatRows[selectedRowIndex].performScrollTo().assertIsDisplayed().performClick()
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                runCatching { chatRows[selectedRowIndex].assertIsSelected() }.isSuccess
         }
-        chatRows[selectedRowIndex].assertIsSelected()
-        waitForDrawerClosed()
+            chatRows[selectedRowIndex].assertIsSelected()
+            waitForDrawerClosed()
 
-        // Stage 1: inspect the Room table with broad filters. This distinguishes a
-        // missing write from a later DAO-filter or Compose rendering problem.
-        val queryFrom = selectionStartedAt - 1_000L
-        val queryTo = System.currentTimeMillis() + 10_000L
-        // The logger writes asynchronously; wait for persistence instead of
-        // mistaking a scheduling race for a missing Room event.
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            runBlocking {
+            // Stage 1: inspect the Room table with broad filters. This distinguishes a
+            // missing write from a later DAO-filter or Compose rendering problem.
+            val queryFrom = selectionStartedAt - 1_000L
+            // The logger writes asynchronously; wait for persistence instead of
+            // mistaking a scheduling race for a missing Room event.
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                runBlocking {
+                    errorLogDao.getFiltered(
+                        queryFrom, System.currentTimeMillis() + 10_000L,
+                        LogLevel.values().map { it.name }, null, null
+                    ).any {
+                        it.operationStage == "chat_selected" &&
+                            it.component == "ChatWorkspace" &&
+                            it.message == "Выбран чат"
+                    }
+                }
+        }
+            val queryTo = System.currentTimeMillis() + 10_000L
+            val roomRows = runBlocking {
                 errorLogDao.getFiltered(
                     queryFrom, System.currentTimeMillis() + 10_000L,
                     LogLevel.values().map { it.name }, null, null
-                ).any {
-                    it.operationStage == "chat_selected" &&
-                        it.component == "ChatWorkspace" &&
-                        it.message == "Выбран чат"
-                }
-            }
+                )
         }
-        val roomRows = runBlocking {
-            errorLogDao.getFiltered(
-                queryFrom, System.currentTimeMillis() + 10_000L,
-                LogLevel.values().map { it.name }, null, null
-            )
-        }
-        val persistedEvent = roomRows.lastOrNull {
-            it.operationStage == "chat_selected" &&
-                it.component == "ChatWorkspace" &&
-                it.message == "Выбран чат"
+            val persistedEvent = roomRows.lastOrNull {
+                it.operationStage == "chat_selected" &&
+                    it.component == "ChatWorkspace" &&
+                    it.message == "Выбран чат"
         } ?: throw AssertionError(
-            "ROOM WRITE FAILED: no chat_selected row found. Total rows=${runBlocking { errorLogDao.countTotal() }}"
-        )
-
-        // Stage 2: repeat the Diagnostics level/component filters against the DAO.
-        val diagnosticsRows = runBlocking {
-            errorLogDao.getFiltered(
-                queryFrom, queryTo, listOf(LogLevel.INFO.name), "ChatWorkspace", null
+                "ROOM WRITE FAILED: no chat_selected row found. Total rows=${runBlocking { errorLogDao.countTotal() }}"
             )
-        }
-        assert(
-            diagnosticsRows.any { it.id == persistedEvent.id }
-        ) { "DAO FILTER FAILED: Room contains event ${persistedEvent.id}, but Diagnostics filters excluded it." }
 
-        // Stage 3: verify Compose renders the exact persisted row, not merely any
-        // record with the same message.
-        val entryTag = "diagnostics-entry-${persistedEvent.id}"
+            // Stage 2: repeat the Diagnostics level/component filters against the DAO.
+            val diagnosticsRows = runBlocking {
+                errorLogDao.getFiltered(
+                    queryFrom, queryTo, listOf(LogLevel.INFO.name), "ChatWorkspace", null
+                )
+        }
+            assert(
+                diagnosticsRows.any { it.id == persistedEvent.id }
+            ) { "DAO FILTER FAILED: Room contains event ${persistedEvent.id}, but Diagnostics filters excluded it." }
 
-        // Verify the same selection emitted a persisted user event by opening Diagnostics.
-        openDrawer()
-        composeRule.onNodeWithTag("drawer-destination-Диагностика").performScrollTo().assertIsDisplayed().performClick()
-        waitForDrawerClosed()
-        composeRule.onNodeWithTag("drawer-page-title").assertIsDisplayed()
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            runCatching { composeRule.onNodeWithText("Обновить").performScrollTo().assertIsDisplayed() }.isSuccess
+            // Stage 3: verify Compose renders the exact persisted row, not merely any
+            // record with the same message.
+            val entryTag = "diagnostics-entry-${persistedEvent.id}"
+
+            // Verify the same selection emitted a persisted user event by opening Diagnostics.
+            openDrawer()
+            composeRule.onNodeWithTag("drawer-destination-Диагностика").performScrollTo().assertIsDisplayed().performClick()
+            waitForDrawerClosed()
+            composeRule.onNodeWithTag("drawer-page-title").assertIsDisplayed()
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                runCatching { composeRule.onNodeWithText("Обновить").performScrollTo().assertIsDisplayed() }.isSuccess
         }
 
-        composeRule.onNodeWithText("Обновить").performScrollTo().performClick()
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            composeRule.onAllNodes(hasTestTag(entryTag)).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onNodeWithText("Обновить").performScrollTo().performClick()
+            composeRule.waitUntil(timeoutMillis = 10_000) {
+                composeRule.onAllNodes(hasTestTag(entryTag)).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("diagnostics-entries-list")
-            .performScrollToNode(hasTestTag(entryTag))
-        composeRule.onNodeWithTag(entryTag).assertIsDisplayed()
-        composeRule.onNodeWithText("Выбран чат").assertIsDisplayed()
+            composeRule.onNodeWithTag("diagnostics-entries-list")
+                .performScrollToNode(hasTestTag(entryTag))
+            composeRule.onNodeWithTag(entryTag).assertIsDisplayed()
+            composeRule.onNodeWithText("Выбран чат").assertIsDisplayed()
         } finally {
             testDatabase.close()
         }
