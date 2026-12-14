@@ -137,7 +137,7 @@ class ChatDrawerUiTest {
 
         composeRule.onNodeWithText("Обновить").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
-            composeRule.onAllNodesWithTag(entryTag).fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodes(hasTestTag(entryTag)).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("diagnostics-entries-list")
             .performScrollToNode(hasTestTag(entryTag))
