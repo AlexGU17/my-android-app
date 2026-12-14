@@ -33,13 +33,11 @@ class ChatDrawerUiTest {
     }
 
     private fun waitForDrawerClosed() {
-        // Material3 keeps drawer content composed during its transition. The footer
-        // is a real child of the sheet, so its off-screen visibility is the reliable
-        // UI-level signal that the modal drawer has finished closing. Do not query
-        // a diagnostic node outside the drawer's semantics tree.
+        // Wait for DrawerState itself to settle at Closed. Sheet children can become
+        // non-displayed before the closing animation has actually completed.
         composeRule.waitUntil(timeoutMillis = 10_000) {
             runCatching {
-                composeRule.onNodeWithTag("drawer-new-chat-button").assertIsNotDisplayed()
+                composeRule.onNodeWithTag("main-drawer-closed").assertIsDisplayed()
             }.isSuccess
         }
         composeRule.waitForIdle()

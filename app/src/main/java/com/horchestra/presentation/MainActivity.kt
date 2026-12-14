@@ -73,7 +73,11 @@ private fun HOrchestraApp() {
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
 
     ModalNavigationDrawer(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().testTag(
+            if (drawerState.currentValue == DrawerValue.Closed &&
+                drawerState.targetValue == DrawerValue.Closed
+            ) "main-drawer-closed" else "main-drawer-open"
+        ),
         drawerState = drawerState,
         gesturesEnabled = true,
         scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.48f),
@@ -92,12 +96,12 @@ private fun HOrchestraApp() {
                         closeDrawer()
                     },
                     onSelectChat = { chat ->
-                        // Serialize the drawer transition with chat selection. Start and
-                        // complete the close on the same coroutine before changing the
-                        // destination or starting message observers.
+                        // Record the selection before waiting for the drawer animation.
+                        // The event must not depend on UI transition timing; the chat
+                        // workspace can safely update behind the modal drawer.
+                        chatViewModel.selectConversation(chat.id)
                         drawerScope.launch {
                             drawerState.close()
-                            chatViewModel.selectConversation(chat.id)
                             destination = MainDestination.CHATS
                         }
                     },
