@@ -18,6 +18,8 @@ data class LogEntry(
 
 interface ErrorLogManager {
     fun log(entry: LogEntry)
+    /** Persists a user-critical event before the caller proceeds with navigation. */
+    suspend fun logAndAwait(entry: LogEntry) { log(entry) }
     suspend fun query(
         from: Long, to: Long,
         levels: Set<LogLevel> = setOf(LogLevel.WARNING, LogLevel.ERROR, LogLevel.CRITICAL),

@@ -243,9 +243,18 @@ class ChatWorkspaceViewModel @Inject constructor(
     }
 
     fun selectConversation(id: String) {
+        viewModelScope.launch { selectConversationAndAwait(id) }
+    }
+
+    /**
+     * Updates the selected chat and durably records the user action before
+     * returning. Navigation callers can await this method to avoid racing
+     * Diagnostics against an asynchronous Room write.
+     */
+    suspend fun selectConversationAndAwait(id: String) {
         if (_sending.value) cancelGeneration()
         _selectedId.value = id
-        logEvent("chat_selected", "Выбран чат", requestId = id)
+        logEventAndAwait("chat_selected", "Выбран чат", requestId = id)
         messagesJob?.cancel()
         messagesJob = viewModelScope.launch {
             conversations.observeMessages(id).collect { _messages.value = it }
@@ -386,14 +395,21 @@ class ChatWorkspaceViewModel @Inject constructor(
     }
 
     private fun logEvent(stage: String, message: String, providerId: String? = null, modelId: String? = null, requestId: String? = null) {
-        errorLogs.log(LogEntry(
+        errorLogs.log(createLogEntry(stage, message, providerId, modelId, requestId))
+    }
+
+    private suspend fun logEventAndAwait(stage: String, message: String, providerId: String? = null, modelId: String? = null, requestId: String? = null) {
+        errorLogs.logAndAwait(createLogEntry(stage, message, providerId, modelId, requestId))
+    }
+
+    private fun createLogEntry(stage: String, message: String, providerId: String?, modelId: String?, requestId: String?) =
+        LogEntry(
             id = UUID.randomUUID().toString(), timestamp = System.currentTimeMillis(),
             level = LogLevel.INFO, errorCode = ErrorCode.UNKNOWN_ERROR, component = "ChatWorkspace",
             providerId = providerId, modelId = modelId, requestId = requestId,
             message = message, appVersion = appVersion, relatedToUserOperation = true,
             operationStage = stage
-        ))
-    }
+        )
 
     private fun logFailure(component: String, code: ErrorCode, error: Throwable) {
         errorLogs.log(LogEntry(

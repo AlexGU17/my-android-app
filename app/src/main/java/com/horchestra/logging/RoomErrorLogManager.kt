@@ -26,17 +26,7 @@ class RoomErrorLogManager(
     override fun log(entry: LogEntry) {
         val write = writerScope.launch {
             try {
-                val safe = entry.copy(
-                    message = exceptionSanitizer.sanitizeMessage(entry.message, emptySet()),
-                    sanitizedExceptionMessage = entry.sanitizedExceptionMessage?.let {
-                        exceptionSanitizer.sanitizeMessage(it, emptySet())
-                    },
-                    stackSummary = entry.stackSummary?.let { exceptionSanitizer.sanitizeStackSummary(it) },
-                    safeServerDescription = entry.safeServerDescription?.let { exceptionSanitizer.sanitizeMessage(it, emptySet()) },
-                    attemptSequence = entry.attemptSequence?.let { exceptionSanitizer.sanitizeMessage(it, emptySet()) },
-                    recommendation = entry.recommendation?.let { exceptionSanitizer.sanitizeMessage(it, emptySet()) }
-                )
-                errorLogDao.insert(safe.toEntity())
+                errorLogDao.insert(entry.sanitized().toEntity())
             } catch (e: Exception) {
                 android.util.Log.e("RoomErrorLogManager", "Не удалось записать запись журнала (${e::class.simpleName})")
             }
@@ -45,6 +35,26 @@ class RoomErrorLogManager(
         // immediately after log() returns, even if the IO coroutine has not run yet.
         pendingWrites.add(write)
     }
+
+    /**
+     * Durable ordering point for events that must exist before a UI transition.
+     * Unlike log(), this method returns only after Room has committed the row.
+     */
+    override suspend fun logAndAwait(entry: LogEntry) {
+        awaitPendingWrites()
+        errorLogDao.insert(entry.sanitized().toEntity())
+    }
+
+    private fun LogEntry.sanitized() = copy(
+        message = exceptionSanitizer.sanitizeMessage(message, emptySet()),
+        sanitizedExceptionMessage = sanitizedExceptionMessage?.let {
+            exceptionSanitizer.sanitizeMessage(it, emptySet())
+        },
+        stackSummary = stackSummary?.let { exceptionSanitizer.sanitizeStackSummary(it) },
+        safeServerDescription = safeServerDescription?.let { exceptionSanitizer.sanitizeMessage(it, emptySet()) },
+        attemptSequence = attemptSequence?.let { exceptionSanitizer.sanitizeMessage(it, emptySet()) },
+        recommendation = recommendation?.let { exceptionSanitizer.sanitizeMessage(it, emptySet()) }
+    )
 
     private suspend fun awaitPendingWrites() {
         while (true) {

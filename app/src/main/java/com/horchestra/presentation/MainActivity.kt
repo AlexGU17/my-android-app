@@ -99,10 +99,15 @@ private fun HOrchestraApp() {
                         // Record the selection before waiting for the drawer animation.
                         // The event must not depend on UI transition timing; the chat
                         // workspace can safely update behind the modal drawer.
-                        chatViewModel.selectConversation(chat.id)
                         drawerScope.launch {
-                            drawerState.close()
-                            destination = MainDestination.CHATS
+                            try {
+                                // Do not expose Diagnostics navigation until the selection
+                                // event has been committed to Room.
+                                chatViewModel.selectConversationAndAwait(chat.id)
+                            } finally {
+                                drawerState.close()
+                                destination = MainDestination.CHATS
+                            }
                         }
                     },
                     onNewChat = {
