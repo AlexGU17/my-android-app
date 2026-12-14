@@ -92,18 +92,26 @@ class ChatDrawerUiTest {
             runCatching { composeRule.onNodeWithText("Обновить").performScrollTo().assertIsDisplayed() }.isSuccess
         }
 
+        // Log writes are persisted asynchronously. Refresh and wait for the
+        // event to arrive instead of issuing several refreshes in one UI frame.
         var eventVisible = false
         repeat(10) {
             if (!eventVisible) {
                 composeRule.onNodeWithText("Обновить").performScrollTo().performClick()
-                composeRule.waitForIdle()
-                eventVisible = runCatching {
+                runCatching {
+                    composeRule.waitUntil(timeoutMillis = 1_000) {
+                        composeRule.onAllNodesWithText("Выбран чат")
+                            .fetchSemanticsNodes().isNotEmpty()
+                    }
                     composeRule.onNodeWithTag("diagnostics-entries-list")
                         .performScrollToNode(hasText("Выбран чат"))
-                    composeRule.onAllNodesWithText("Выбран чат")[0].assertIsDisplayed()
-                }.isSuccess
+                    val matchingEvents = composeRule.onAllNodesWithText("Выбран чат")
+                    eventVisible = matchingEvents.fetchSemanticsNodes().indices.any { index ->
+                        runCatching { matchingEvents[index].assertIsDisplayed() }.isSuccess
+                    }
+                }
             }
         }
-        composeRule.onAllNodesWithText("Выбран чат")[0].assertIsDisplayed()
+        assert(eventVisible) { "Persisted chat-selection event was not visible in Diagnostics after refresh." }
     }
 }
