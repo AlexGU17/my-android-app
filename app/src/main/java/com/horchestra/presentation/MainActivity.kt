@@ -73,10 +73,15 @@ private fun HOrchestraApp() {
     }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
 
-    ModalNavigationDrawer(
-        modifier = Modifier.testTag("drawer-state-probe").semantics {
+    // Keep diagnostic semantics outside Material3's internal drawer layout.
+    // The stable parent exposes the real DrawerState without changing drawer behavior.
+    Box(
+        modifier = Modifier.fillMaxSize().testTag("drawer-state-probe").semantics {
             stateDescription = "${drawerState.currentValue.name}:${drawerState.targetValue.name}"
-        },
+        }
+    ) {
+    ModalNavigationDrawer(
+        modifier = Modifier.fillMaxSize(),
         drawerState = drawerState,
         gesturesEnabled = true,
         scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.48f),
@@ -138,6 +143,7 @@ private fun HOrchestraApp() {
                 }
             }
         }
+    }
     }
 
     if (aboutOpen) {
