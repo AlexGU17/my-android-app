@@ -22,7 +22,7 @@ class ChatDrawerUiTest {
     private fun waitForDrawerState(expected: String) {
         composeRule.waitUntil(timeoutMillis = 10_000) {
             runCatching {
-                val node = composeRule.onNodeWithTag("drawer-state-probe").fetchSemanticsNode()
+                val node = composeRule.onNodeWithTag("drawer-state-probe", useUnmergedTree = true).fetchSemanticsNode()
                 node.config[SemanticsProperties.StateDescription] == expected
             }.getOrDefault(false)
         }
@@ -42,7 +42,7 @@ class ChatDrawerUiTest {
             waitForDrawerState("Closed:Closed")
         } catch (failure: Throwable) {
             val actual = runCatching {
-                composeRule.onNodeWithTag("drawer-state-probe")
+                composeRule.onNodeWithTag("drawer-state-probe", useUnmergedTree = true)
                     .fetchSemanticsNode().config[SemanticsProperties.StateDescription]
             }.getOrNull()
             throw AssertionError("Drawer did not close; actual DrawerState=$actual", failure)
