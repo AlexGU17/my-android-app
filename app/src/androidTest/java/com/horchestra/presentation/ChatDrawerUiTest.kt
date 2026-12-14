@@ -38,7 +38,15 @@ class ChatDrawerUiTest {
 
     private fun waitForDrawerClosed() {
         // Drawer content may remain composed off-screen; current/target state is authoritative.
-        waitForDrawerState("Closed:Closed")
+        try {
+            waitForDrawerState("Closed:Closed")
+        } catch (failure: Throwable) {
+            val actual = runCatching {
+                composeRule.onNodeWithTag("drawer-state-probe")
+                    .fetchSemanticsNode().config[SemanticsProperties.StateDescription]
+            }.getOrNull()
+            throw AssertionError("Drawer did not close; actual DrawerState=$actual", failure)
+        }
     }
 
     private fun openDrawer() {
@@ -73,6 +81,13 @@ class ChatDrawerUiTest {
         val chatRows = composeRule.onAllNodes(hasContentDescription("Новый диалог"))
         val selectedRowIndex = chatRows.fetchSemanticsNodes().lastIndex
         chatRows[selectedRowIndex].performScrollTo().assertIsDisplayed().performClick()
+
+        // Confirm the selection callback updated the selected state before testing
+        // the independent DrawerState close transition.
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            runCatching { chatRows[selectedRowIndex].assertIsSelected() }.isSuccess
+        }
+        chatRows[selectedRowIndex].assertIsSelected()
 
         // Selection closes the drawer; reopen only after its content has left the semantics tree.
         waitForDrawerClosed()
