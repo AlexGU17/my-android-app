@@ -92,9 +92,14 @@ private fun HOrchestraApp() {
                         closeDrawer()
                     },
                     onSelectChat = { chat ->
-                        chatViewModel.selectConversation(chat.id)
-                        destination = MainDestination.CHATS
-                        closeDrawer()
+                        // Serialize the drawer transition with chat selection. Start and
+                        // complete the close on the same coroutine before changing the
+                        // destination or starting message observers.
+                        drawerScope.launch {
+                            drawerState.close()
+                            chatViewModel.selectConversation(chat.id)
+                            destination = MainDestination.CHATS
+                        }
                     },
                     onNewChat = {
                         chatViewModel.createConversation()
