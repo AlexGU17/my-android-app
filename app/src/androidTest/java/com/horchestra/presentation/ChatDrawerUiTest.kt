@@ -159,7 +159,13 @@ class ChatDrawerUiTest {
             // the semantics tree until the list is scrolled to it.
             composeRule.waitUntil(timeoutMillis = 10_000) {
                 runCatching {
-                    composeRule.onNodeWithText("Записей:", substring = true).assertIsDisplayed()
+                    // Diagnostics is inside a vertically scrollable page. Scrolling
+                    // the Refresh button into view can leave the status Text below
+                    // the viewport; assertIsDisplayed() alone then times out even
+                    // after the ViewModel has refreshed successfully.
+                    composeRule.onNodeWithText("Записей:", substring = true)
+                        .performScrollTo()
+                        .assertIsDisplayed()
                 }.isSuccess
             }
             composeRule.onNodeWithTag("diagnostics-entries-list")
