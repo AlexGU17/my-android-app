@@ -239,8 +239,11 @@ fun ChatWorkspaceScreen(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onOpenMenu, modifier = Modifier.testTag("main-menu-button")) { Text("☰") }
-                    Text(conversations.firstOrNull { it.id == selectedId }?.title?.takeIf(String::isNotBlank) ?: "Новый чат",
-                        style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        conversations.firstOrNull { it.id == selectedId }?.title?.takeIf(String::isNotBlank) ?: "Новый чат",
+                        modifier = Modifier.testTag("selected-chat-title"),
+                        style = MaterialTheme.typography.titleLarge
+                    )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { exportMenuOpen = true }, enabled = selectedId != null) { Text("Экспорт") }
