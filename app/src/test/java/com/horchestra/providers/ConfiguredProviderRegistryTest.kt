@@ -177,6 +177,14 @@ class ConfiguredProviderRegistryTest : BoundedTest() {
         assertTrue(!security.hasSecret(ProviderSecrets.OPENAI_API_KEY))
     }
 
+    @Test fun emptyRegistryReportsNoPersistedProviderEntries() = runBlocking {
+        val result = registry().restoreSavedProviders()
+        assertEquals(0, result.savedEntries)
+        assertEquals(0, result.restored)
+        assertEquals(0, result.missingCredentials)
+        assertEquals(0, result.invalidEntries)
+    }
+
     @Test fun invalidExternalHttpEndpointIsRejectedBeforePersisting() = runBlocking {
         val error = runCatching {
             registry().addOpenAiCompatible("bad-provider", "Bad", "http://example.test", "model", "key")
