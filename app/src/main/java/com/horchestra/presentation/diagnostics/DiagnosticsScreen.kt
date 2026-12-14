@@ -128,7 +128,9 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             items(entries, key = { it.id }) { entry ->
-                Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(10.dp)) {
+                Card(
+                    Modifier.fillMaxWidth().testTag("diagnostics-entry-${entry.id}")
+                ) { Column(Modifier.padding(10.dp)) {
                     Text("${entry.level} · ${entry.errorCode} · ${entry.component}", style = MaterialTheme.typography.labelLarge)
                     Text(entry.message)
                     Text("${entry.providerId ?: "—"} · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(entry.timestamp))}", style = MaterialTheme.typography.labelSmall)

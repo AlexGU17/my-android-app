@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -13,6 +14,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import com.horchestra.data.dao.ErrorLogDao
+import com.horchestra.domain.LogLevel
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -74,12 +83,48 @@ class ChatDrawerUiTest {
         // Select the last visible matching row and verify its selected semantics state.
         val chatRows = composeRule.onAllNodes(hasContentDescription("Новый диалог"))
         val selectedRowIndex = chatRows.fetchSemanticsNodes().lastIndex
+        val selectionStartedAt = System.currentTimeMillis()
+        val errorLogDao = EntryPointAccessors.fromApplication(
+            InstrumentationRegistry.getInstrumentation().targetContext,
+            DiagnosticsLogTestEntryPoint::class.java
+        ).errorLogDao()
         chatRows[selectedRowIndex].performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
             runCatching { chatRows[selectedRowIndex].assertIsSelected() }.isSuccess
         }
         chatRows[selectedRowIndex].assertIsSelected()
         waitForDrawerClosed()
+
+        // Stage 1: inspect the Room table with broad filters. This distinguishes a
+        // missing write from a later DAO-filter or Compose rendering problem.
+        val queryFrom = selectionStartedAt - 1_000L
+        val queryTo = System.currentTimeMillis() + 10_000L
+        val roomRows = runBlocking {
+            errorLogDao.getFiltered(
+                queryFrom, queryTo, LogLevel.values().map { it.name }, null, null
+            )
+        }
+        val persistedEvent = roomRows.lastOrNull {
+            it.operationStage == "chat_selected" &&
+                it.component == "ChatWorkspace" &&
+                it.message == "Выбран чат"
+        } ?: throw AssertionError(
+            "ROOM WRITE FAILED: no chat_selected row found. Total rows=${runBlocking { errorLogDao.countTotal() }}"
+        )
+
+        // Stage 2: repeat the Diagnostics level/component filters against the DAO.
+        val diagnosticsRows = runBlocking {
+            errorLogDao.getFiltered(
+                queryFrom, queryTo, listOf(LogLevel.INFO.name), "ChatWorkspace", null
+            )
+        }
+        assert(
+            diagnosticsRows.any { it.id == persistedEvent.id }
+        ) { "DAO FILTER FAILED: Room contains event ${persistedEvent.id}, but Diagnostics filters excluded it." }
+
+        // Stage 3: verify Compose renders the exact persisted row, not merely any
+        // record with the same message.
+        val entryTag = "diagnostics-entry-${persistedEvent.id}"
 
         // Verify the same selection emitted a persisted user event by opening Diagnostics.
         openDrawer()
@@ -90,26 +135,20 @@ class ChatDrawerUiTest {
             runCatching { composeRule.onNodeWithText("Обновить").performScrollTo().assertIsDisplayed() }.isSuccess
         }
 
-        // Log writes are persisted asynchronously. Refresh and wait for the
-        // event to arrive instead of issuing several refreshes in one UI frame.
-        var eventVisible = false
-        repeat(10) {
-            if (!eventVisible) {
-                composeRule.onNodeWithText("Обновить").performScrollTo().performClick()
-                runCatching {
-                    composeRule.waitUntil(timeoutMillis = 1_000) {
-                        composeRule.onAllNodesWithText("Выбран чат")
-                            .fetchSemanticsNodes().isNotEmpty()
-                    }
-                    composeRule.onNodeWithTag("diagnostics-entries-list")
-                        .performScrollToNode(hasText("Выбран чат"))
-                    val matchingEvents = composeRule.onAllNodesWithText("Выбран чат")
-                    eventVisible = matchingEvents.fetchSemanticsNodes().indices.any { index ->
-                        runCatching { matchingEvents[index].assertIsDisplayed() }.isSuccess
-                    }
-                }
-            }
+        composeRule.onNodeWithText("Обновить").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodesWithTag(entryTag).fetchSemanticsNodes().isNotEmpty()
         }
-        assert(eventVisible) { "Persisted chat-selection event was not visible in Diagnostics after refresh." }
+        composeRule.onNodeWithTag("diagnostics-entries-list")
+            .performScrollToNode(hasTestTag(entryTag))
+        composeRule.onNodeWithTag(entryTag).assertIsDisplayed()
+        composeRule.onNodeWithText("Выбран чат").assertIsDisplayed()
     }
+}
+
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface DiagnosticsLogTestEntryPoint {
+    fun errorLogDao(): ErrorLogDao
 }
