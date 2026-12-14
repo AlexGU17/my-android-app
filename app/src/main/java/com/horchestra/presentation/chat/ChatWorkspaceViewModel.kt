@@ -350,10 +350,10 @@ class ChatWorkspaceViewModel @Inject constructor(
                 val documentContext = conversationAttachments
                     .mapNotNull { item: ChatAttachmentEntity ->
                         item.extractedText?.takeIf(String::isNotBlank)?.let { extracted ->
-                            "Файл: ${item.displayName}\\n$extracted"
+                            "Файл: ${item.displayName}\n$extracted"
                         }
                     }
-                    .joinToString("\\n\\n").take(80_000)
+                    .joinToString("\n\n").take(80_000)
                 val effectiveQuery = if (documentContext.isBlank()) clean else
                     "Контекст прикреплённых документов (используй при ответе на запрос пользователя):\n$documentContext\n\nЗапрос пользователя:\n$clean"
                 val result = orchestrator.processQuery(
