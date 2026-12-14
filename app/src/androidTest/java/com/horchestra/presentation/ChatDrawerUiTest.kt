@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
@@ -71,7 +72,7 @@ class ChatDrawerUiTest {
         }
         val chatRows = composeRule.onAllNodes(hasContentDescription("Новый диалог"))
         val selectedRowIndex = chatRows.fetchSemanticsNodes().lastIndex
-        chatRows[selectedRowIndex].assertIsDisplayed().performClick()
+        chatRows[selectedRowIndex].performScrollTo().assertIsDisplayed().performClick()
 
         // Selection closes the drawer; reopen only after its content has left the semantics tree.
         waitForDrawerClosed()
