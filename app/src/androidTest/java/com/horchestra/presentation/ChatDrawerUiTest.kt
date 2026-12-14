@@ -100,10 +100,10 @@ class ChatDrawerUiTest {
                 eventVisible = runCatching {
                     composeRule.onNodeWithTag("diagnostics-entries-list")
                         .performScrollToNode(hasText("Выбран чат"))
-                    composeRule.onAllNodesWithText("Выбран чат").onFirst().assertIsDisplayed()
+                    composeRule.onAllNodesWithText("Выбран чат")[0].assertIsDisplayed()
                 }.isSuccess
             }
         }
-        composeRule.onAllNodesWithText("Выбран чат").onFirst().assertIsDisplayed()
+        composeRule.onAllNodesWithText("Выбран чат")[0].assertIsDisplayed()
     }
 }
