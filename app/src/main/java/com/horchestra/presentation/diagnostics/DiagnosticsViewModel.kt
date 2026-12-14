@@ -49,18 +49,27 @@ class DiagnosticsViewModel @Inject constructor(
         refresh()
     }
 
-    fun setPeriod(days: Int) { from = System.currentTimeMillis() - days.coerceIn(1, 365).toLong() * 86_400_000L; to = System.currentTimeMillis(); refresh() }
+    fun setPeriod(days: Int) {
+        from = System.currentTimeMillis() - days.coerceIn(1, 365).toLong() * 86_400_000L
+        refresh()
+    }
     fun setLevels(levels: Set<LogLevel>) { selectedLevels = levels.ifEmpty { setOf(LogLevel.ERROR, LogLevel.CRITICAL) }; refresh() }
     fun setComponent(value: String?) { component = value?.takeIf { it.isNotBlank() && it != "Все компоненты" }; refresh() }
     fun setProvider(value: String?) { provider = value?.takeIf { it.isNotBlank() && it != "Все провайдеры" }; refresh() }
 
-    fun refresh() { viewModelScope.launch {
-        runCatching {
-            _components.value = logs.components(); _providers.value = logs.providers()
-            _entries.value = logs.query(from, to, selectedLevels, component, provider)
-            _status.value = "Записей: ${_entries.value.size}"
-        }.onFailure { _status.value = "Не удалось прочитать журнал: ${it.javaClass.simpleName}" }
-    } }
+    fun refresh() {
+        // Advance the upper bound on every refresh. A screen kept open while new
+        // events are logged must not permanently exclude those later timestamps.
+        to = System.currentTimeMillis()
+        viewModelScope.launch {
+            runCatching {
+                _components.value = logs.components()
+                _providers.value = logs.providers()
+                _entries.value = logs.query(from, to, selectedLevels, component, provider)
+                _status.value = "Записей: ${_entries.value.size}"
+            }.onFailure { _status.value = "Не удалось прочитать журнал: ${it.javaClass.simpleName}" }
+        }
+    }
 
     fun clearLogs() { viewModelScope.launch {
         runCatching { val count = logs.clear(); _status.value = "Удалено записей: $count"; refresh() }

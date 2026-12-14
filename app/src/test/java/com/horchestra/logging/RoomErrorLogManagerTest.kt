@@ -7,9 +7,11 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.horchestra.data.AppDatabase
 import com.horchestra.data.ErrorLogEntity
+import com.horchestra.domain.ErrorCode
 import com.horchestra.domain.LogLevel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -41,6 +43,34 @@ class RoomErrorLogManagerTest : BoundedTest() {
     @After fun tearDown() {
         if (::db.isInitialized && db.isOpen) db.close()
         context.deleteDatabase("error-log-test.db")
+    }
+
+
+    @Test fun logIsVisibleToAnImmediateQuery() = runBlocking {
+        val writerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val asyncManager = RoomErrorLogManager(
+                db.errorLogDao(), DefaultExceptionSanitizer(), "test-version", writerScope
+            )
+            val now = System.currentTimeMillis()
+            asyncManager.log(
+                LogEntry(
+                    id = "chat-selected", timestamp = now, level = LogLevel.INFO,
+                    errorCode = ErrorCode.UNKNOWN_ERROR, component = "ChatWorkspace",
+                    requestId = "conversation-1", message = "Выбран чат",
+                    appVersion = "test-version", relatedToUserOperation = true,
+                    operationStage = "chat_selected"
+                )
+            )
+
+            val result = asyncManager.query(
+                now - 1_000L, now + 1_000L, setOf(LogLevel.INFO), "ChatWorkspace", null
+            )
+
+            assertTrue(result.any { it.id == "chat-selected" && it.message == "Выбран чат" })
+        } finally {
+            writerScope.cancel()
+        }
     }
 
     @Test fun jsonAndTxtExportsContainFilteredSanitisedRecords() = runBlocking {

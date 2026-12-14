@@ -5,10 +5,13 @@ import com.horchestra.data.dao.ErrorLogDao
 import com.horchestra.domain.ErrorCode
 import com.horchestra.domain.LogLevel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.*
 import java.time.Instant
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.ConcurrentLinkedQueue
 
 class RoomErrorLogManager(
     private val errorLogDao: ErrorLogDao,
@@ -16,8 +19,12 @@ class RoomErrorLogManager(
     private val appVersion: String,
     private val writerScope: CoroutineScope
 ) : ErrorLogManager {
+    // log() remains non-blocking for UI callers, but reads must not race writes
+    // that were already accepted by log(). Keep the jobs until a read flushes them.
+    private val pendingWrites = ConcurrentLinkedQueue<Job>()
+
     override fun log(entry: LogEntry) {
-        writerScope.launch {
+        val write = writerScope.launch {
             try {
                 val safe = entry.copy(
                     message = exceptionSanitizer.sanitizeMessage(entry.message, emptySet()),
@@ -34,17 +41,43 @@ class RoomErrorLogManager(
                 android.util.Log.e("RoomErrorLogManager", "Не удалось записать запись журнала (${e::class.simpleName})")
             }
         }
+        // Adding the Job synchronously makes it visible to a query started
+        // immediately after log() returns, even if the IO coroutine has not run yet.
+        pendingWrites.add(write)
+    }
+
+    private suspend fun awaitPendingWrites() {
+        while (true) {
+            val writes = pendingWrites.toList()
+            if (writes.isEmpty()) return
+            writes.joinAll()
+            writes.forEach { pendingWrites.remove(it) }
+        }
     }
 
     override suspend fun query(
         from: Long, to: Long, levels: Set<LogLevel>, component: String?, providerId: String?
-    ): List<LogEntry> = errorLogDao.getFiltered(
-        from, to, levels.map { it.name }, component, providerId
-    ).map { it.toLogEntry() }
+    ): List<LogEntry> {
+        awaitPendingWrites()
+        return errorLogDao.getFiltered(
+            from, to, levels.map { it.name }, component, providerId
+        ).map { it.toLogEntry() }
+    }
 
-    override suspend fun components(): List<String> = errorLogDao.getComponents()
-    override suspend fun providers(): List<String> = errorLogDao.getProviders()
-    override suspend fun clear(): Int = errorLogDao.deleteAll()
+    override suspend fun components(): List<String> {
+        awaitPendingWrites()
+        return errorLogDao.getComponents()
+    }
+
+    override suspend fun providers(): List<String> {
+        awaitPendingWrites()
+        return errorLogDao.getProviders()
+    }
+
+    override suspend fun clear(): Int {
+        awaitPendingWrites()
+        return errorLogDao.deleteAll()
+    }
 
     override suspend fun export(
         from: Long, to: Long, levels: Set<LogLevel>, format: ExportFormat,
