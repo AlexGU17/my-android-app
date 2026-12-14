@@ -176,7 +176,7 @@ private fun DrawerPage(title: String, onOpenMenu: () -> Unit, content: @Composab
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onOpenMenu) { Text("☰", style = MaterialTheme.typography.titleLarge) }
-            Text(title, style = MaterialTheme.typography.titleLarge)
+            Text(title, modifier = Modifier.testTag("drawer-page-title"), style = MaterialTheme.typography.titleLarge)
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Box(Modifier.weight(1f).fillMaxWidth()) { content() }
@@ -288,7 +288,7 @@ private fun DrawerDestinationItem(icon: String, label: String, selected: Boolean
     NavigationDrawerItem(
         icon = { Text(icon, style = MaterialTheme.typography.titleLarge) },
         label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        selected = selected, onClick = onClick, modifier = Modifier.fillMaxWidth(),
+        selected = selected, onClick = onClick, modifier = Modifier.fillMaxWidth().testTag("drawer-destination-$label"),
         shape = MaterialTheme.shapes.large
     )
 }
