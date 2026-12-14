@@ -34,8 +34,7 @@ import com.horchestra.presentation.diagnostics.DiagnosticsScreen
 import com.horchestra.presentation.embedding.EmbeddingModelSetupScreen
 import com.horchestra.presentation.models.ProviderSetupScreen
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 
 private enum class MainDestination(val label: String) {
     CHATS("Чаты"), LIBRARY("Библиотека"), SETTINGS("Настройки"), PROJECTS("Проекты"),
@@ -60,24 +59,18 @@ private fun HOrchestraApp() {
     var destination by rememberSaveable { mutableStateOf(MainDestination.CHATS) }
     var selectedLibraryFile by remember { mutableStateOf<ChatAttachmentEntity?>(null) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
-    var drawerOpenRequested by remember { mutableStateOf(false) }
+    val drawerScope = rememberCoroutineScope()
 
-    // Drive drawer transitions from Compose state. Synchronize after a swipe or
-    // scrim dismissal so the menu button can always reopen the drawer.
-    LaunchedEffect(drawerOpenRequested) {
-        if (drawerOpenRequested) {
-            if (drawerState.targetValue != DrawerValue.Open) drawerState.open()
-        } else if (drawerState.targetValue != DrawerValue.Closed) {
-            drawerState.close()
-        }
+    // Execute each transition directly against the single source of truth.
+    // ModalNavigationDrawer handles back/scrim gestures on the same DrawerState.
+    // Avoid mirroring targetValue into a second mutable flag: competing effects
+    // could cancel or reverse a close requested by a navigation/chat callback.
+    val openDrawer: () -> Unit = {
+        drawerScope.launch { drawerState.open() }
     }
-    LaunchedEffect(drawerState) {
-        snapshotFlow { drawerState.targetValue }
-            .distinctUntilChanged()
-            .collect { value -> drawerOpenRequested = value == DrawerValue.Open }
+    val closeDrawer: () -> Unit = {
+        drawerScope.launch { drawerState.close() }
     }
-    val openDrawer: () -> Unit = { drawerOpenRequested = true }
-    val closeDrawer: () -> Unit = { drawerOpenRequested = false }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
 
     ModalNavigationDrawer(
