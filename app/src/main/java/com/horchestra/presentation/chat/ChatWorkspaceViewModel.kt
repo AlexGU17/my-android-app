@@ -173,7 +173,8 @@ class ChatWorkspaceViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching {
                 // Remove only attachments belonging to this chat; preserve all other chats and files.
-                attachmentDao.getForConversation(id).forEach { attachment ->
+                val chatAttachments: List<ChatAttachmentEntity> = attachmentDao.getForConversation(id)
+                chatAttachments.forEach { attachment: ChatAttachmentEntity ->
                     runCatching { File(attachment.storedPath).delete() }
                 }
                 attachmentDao.deleteForConversation(id)
@@ -344,10 +345,15 @@ class ChatWorkspaceViewModel @Inject constructor(
                 )
                 _status.value = "Потоковая генерация: ${chosenTarget.providerId} / ${chosenTarget.modelId}"
                 logEvent("route_resolved", "Сформирован маршрут: mode=${mode.name}, targets=${chosenModels.size}", chosenTarget.providerId, chosenTarget.modelId)
-                val documentContext = runCatching { attachmentDao.getForConversation(id) }
-                    .getOrDefault(emptyList())
-                    .mapNotNull { item -> item.extractedText?.takeIf(String::isNotBlank)?.let { "Файл: ${item.displayName}\n$it" } }
-                    .joinToString("\n\n").take(80_000)
+                val conversationAttachments: List<ChatAttachmentEntity> =
+                    runCatching { attachmentDao.getForConversation(id) }.getOrDefault(emptyList())
+                val documentContext = conversationAttachments
+                    .mapNotNull { item: ChatAttachmentEntity ->
+                        item.extractedText?.takeIf(String::isNotBlank)?.let { extracted ->
+                            "Файл: ${item.displayName}\\n$extracted"
+                        }
+                    }
+                    .joinToString("\\n\\n").take(80_000)
                 val effectiveQuery = if (documentContext.isBlank()) clean else
                     "Контекст прикреплённых документов (используй при ответе на запрос пользователя):\n$documentContext\n\nЗапрос пользователя:\n$clean"
                 val result = orchestrator.processQuery(
