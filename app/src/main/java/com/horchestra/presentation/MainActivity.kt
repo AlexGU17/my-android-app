@@ -17,8 +17,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -73,13 +71,6 @@ private fun HOrchestraApp() {
     }
     var aboutOpen by rememberSaveable { mutableStateOf(false) }
 
-    // Keep diagnostic semantics outside Material3's internal drawer layout.
-    // The stable parent exposes the real DrawerState without changing drawer behavior.
-    Box(
-        modifier = Modifier.fillMaxSize().testTag("drawer-state-probe").semantics {
-            stateDescription = "${drawerState.currentValue.name}:${drawerState.targetValue.name}"
-        }
-    ) {
     ModalNavigationDrawer(
         modifier = Modifier.fillMaxSize(),
         drawerState = drawerState,
@@ -143,7 +134,6 @@ private fun HOrchestraApp() {
                 }
             }
         }
-    }
     }
 
     if (aboutOpen) {
