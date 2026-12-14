@@ -4,11 +4,13 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Rule
 import org.junit.Test
@@ -86,19 +88,18 @@ class ChatDrawerUiTest {
         waitForDrawerClosed()
         composeRule.onNodeWithTag("drawer-page-title").assertIsDisplayed()
         composeRule.waitUntil(timeoutMillis = 10_000) {
-            runCatching { composeRule.onNodeWithText("Обновить").assertIsDisplayed() }.isSuccess
+            runCatching { composeRule.onNodeWithText("Обновить").performScrollTo().assertIsDisplayed() }.isSuccess
         }
 
         var eventVisible = false
         repeat(10) {
             if (!eventVisible) {
-                composeRule.onNodeWithText("Обновить").performClick()
+                composeRule.onNodeWithText("Обновить").performScrollTo().performClick()
+                composeRule.waitForIdle()
                 eventVisible = runCatching {
-                    composeRule.waitUntil(timeoutMillis = 1_000) {
-                        runCatching {
-                            composeRule.onNodeWithText("Выбран чат").assertIsDisplayed()
-                        }.isSuccess
-                    }
+                    composeRule.onNodeWithTag("diagnostics-entries-list")
+                        .performScrollToNode(hasText("Выбран чат"))
+                    composeRule.onNodeWithText("Выбран чат").assertIsDisplayed()
                 }.isSuccess
             }
         }

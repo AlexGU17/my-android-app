@@ -3,6 +3,8 @@ package com.horchestra.presentation.diagnostics
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -10,6 +12,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -72,7 +75,7 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Диагностика и журналы", style = MaterialTheme.typography.headlineSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("7 дней", "30 дней", "90 дней").forEach { label ->
@@ -120,7 +123,10 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
             OutlinedButton(onClick = { clearConfirm = true }) { Text("Очистить журнал") }
         }
         Text(status, style = MaterialTheme.typography.bodySmall)
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LazyColumn(
+            Modifier.fillMaxWidth().heightIn(max = 320.dp).testTag("diagnostics-entries-list"),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             items(entries, key = { it.id }) { entry ->
                 Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(10.dp)) {
                     Text("${entry.level} · ${entry.errorCode} · ${entry.component}", style = MaterialTheme.typography.labelLarge)
