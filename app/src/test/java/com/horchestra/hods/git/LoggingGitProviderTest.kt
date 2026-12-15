@@ -30,12 +30,16 @@ class LoggingGitProviderTest {
         ) = emptyList<LogEventEntity>()
     }
 
-    private class FakeWriteAuthorizer(private val confirmed: Boolean) : HodsWriteAuthorizer {
+    private class FakeWriteAuthorizer(
+        private val confirmed: Boolean,
+        private val failAudit: Boolean = false
+    ) : HodsWriteAuthorizer {
         val decisions = mutableListOf<Boolean>()
         override suspend fun authorizeGitWrite(
             operationId: OperationId, taskId: String?, action: String, confirmedByUser: Boolean
         ): Boolean {
             decisions += confirmedByUser
+            if (failAudit) throw IllegalStateException("audit store unavailable")
             return confirmed && confirmedByUser
         }
     }
@@ -124,6 +128,33 @@ class LoggingGitProviderTest {
         assertEquals(listOf(true), authorizer.decisions)
         assertEquals(1, central.events.size)
         assertEquals(LogEventCategory.GIT, central.events.single().category)
+    }
+
+    @Test
+    fun authorizationAuditFailureFailsClosedBeforeGitWrite() = runTest {
+        val central = RecordingCentral()
+        val delegate = FakeGitProvider()
+        val provider = LoggingGitProvider(
+            delegate, HodsActivityLogger(central), FakeWriteAuthorizer(true, failAudit = true)
+        )
+        val connection = GitConnectionConfig(
+            "connection-4", GitPlatformType.GITHUB, "https://api.github.com",
+            "secret-reference", OperationId.create().value, "task-4", "git.commit_changes"
+        )
+
+        var failedClosed = false
+        try {
+            provider.commitChanges(
+                connection, GitRepositoryRef("owner", "repo"), "main",
+                listOf(FileChange("README.md", "safe content", FileChangeType.MODIFY)), "update"
+            )
+        } catch (_: IllegalStateException) {
+            failedClosed = true
+        }
+
+        assertTrue(failedClosed)
+        assertEquals(0, delegate.commitCalls)
+        assertTrue(central.events.isEmpty())
     }
 
 }
