@@ -163,7 +163,7 @@ class ChatDrawerUiTest {
                     // the Refresh button into view can leave the status Text below
                     // the viewport; assertIsDisplayed() alone then times out even
                     // after the ViewModel has refreshed successfully.
-                    composeRule.onNodeWithText("Записей:", substring = true)
+                    composeRule.onNodeWithText("Ошибок:", substring = true)
                         .performScrollTo()
                         .assertIsDisplayed()
                 }.isSuccess
