@@ -188,7 +188,7 @@ def execute(req: Execution, root: Path) -> None:
         elif req.action == "CODE_CHANGE":
             edits=req.parameters.get("edits")
             if not isinstance(edits,list) or not 1 <= len(edits) <= 100: raise ValueError("1..100 explicit edits required")
-            total=0; changed=[]
+            total=0; changed=[]; prepared=[]
             for edit in edits:
                 if not isinstance(edit,dict) or set(edit)!={"path","content"} or not isinstance(edit["content"],str):
                     raise ValueError("Each edit must contain only path and content")
@@ -199,6 +199,9 @@ def execute(req: Execution, root: Path) -> None:
                 previous=target.read_text(encoding="utf-8").splitlines(keepends=True) if existed else []
                 replacement=edit["content"].splitlines(keepends=True)
                 diff="".join(difflib.unified_diff(previous,replacement,fromfile=edit["path"],tofile=edit["path"],n=3))[:32768]
+                prepared.append((target,data,edit["path"],"MODIFY" if existed else "ADD",diff))
+            # Validate every path and payload before the first workspace write.
+            for target,data,raw_path,change_type,diff in prepared:
                 target.parent.mkdir(parents=True,exist_ok=True)
                 temp=target.with_name(target.name+".hods-"+req.execution_id[:8])
                 fd=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
@@ -207,7 +210,7 @@ def execute(req: Execution, root: Path) -> None:
                     os.replace(temp,target)
                 finally:
                     if temp.exists(): temp.unlink()
-                changed.append({"path":edit["path"],"change_type":"MODIFY" if existed else "ADD",
+                changed.append({"path":raw_path,"change_type":change_type,
                   "sha256":hashlib.sha256(data).hexdigest(),"size_bytes":len(data),"diff":diff})
             state,summary,metrics="SUCCEEDED","Approved file edits applied",{"changed_files":len(changed),"files":changed}
         else:
