@@ -80,6 +80,8 @@ class LoggingRoomMigrationTest {
         assertEquals(1L, scalar("SELECT COUNT(*) FROM error_logs"))
         assertEquals(1L, scalar("SELECT COUNT(*) FROM development_tasks"))
         assertEquals(1L, scalar("SELECT COUNT(*) FROM agent_audit"))
+        assertEquals("legacy error", stringValue("SELECT message FROM error_logs"))
+        assertEquals("ALLOWED", stringValue("SELECT authorization_decision FROM agent_audit"))
         assertTrue(columnExists("development_tasks", "operation_id"))
         assertTrue(columnExists("agent_audit", "operation_id"))
         assertTrue(columnExists("agent_audit", "event_id"))
@@ -98,4 +100,7 @@ class LoggingRoomMigrationTest {
 
     private fun scalar(sql: String): Long =
         database.query(sql).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else 0L }
+
+    private fun stringValue(sql: String): String? =
+        database.query(sql).use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
 }
