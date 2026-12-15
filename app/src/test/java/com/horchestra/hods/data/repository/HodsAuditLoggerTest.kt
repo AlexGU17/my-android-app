@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.horchestra.data.AppDatabase
 import com.horchestra.hods.data.AgentAuditEntity
+import com.horchestra.hods.security.HodsAuthorizationGate
 import com.horchestra.logging.DefaultExceptionSanitizer
 import com.horchestra.logging.OperationId
 import com.horchestra.logging.RoomCentralLoggingManager
@@ -67,4 +68,29 @@ class HodsAuditLoggerTest {
         assertFalse(audit.executionResult.orEmpty().contains("abcdefghijklmnopqrstuvwxyz"))
         assertNotNull(database.logEventDao().operation(operationId.value))
     }
+    @Test
+    fun deniedAuthorizationIsDurablyAuditedBeforeGateThrows() = runTest {
+        val gate = HodsAuthorizationGate(logger)
+        try {
+            gate.requireAllowed(
+                operationId = operationId,
+                taskId = "task-denied",
+                agentId = "agent-1",
+                action = "git.push",
+                allowed = false,
+                safeReason = "Policy denied"
+            )
+            throw AssertionError("Denied action must not continue")
+        } catch (_: IllegalStateException) {
+            // Expected: audit is committed before the denial reaches the caller.
+        }
+
+        val audit = database.agentAuditDao().getForTask("task-denied").single()
+        val events = database.logEventDao().eventsForOperation(operationId.value)
+        assertEquals("DENIED", audit.authorizationDecision)
+        assertEquals(operationId.value, audit.operationId)
+        assertEquals("AUTHORIZATION", events.single().category)
+        assertEquals("hods.authorization.denied", events.single().eventName)
+    }
+
 }
