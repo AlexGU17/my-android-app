@@ -24,9 +24,11 @@ class LoggingRoomMigrationTest {
     @Before
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
-            .name(null)
-            .callback(object : SupportSQLiteOpenHelper.Callback(4) {
+        context.deleteDatabase("logging-migration-test.db")
+        val factory = FrameworkSQLiteOpenHelperFactory()
+        val legacyConfiguration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name("logging-migration-test.db")
+            .callback(object : SupportSQLiteOpenHelper.Callback(2) {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     db.execSQL("""CREATE TABLE development_tasks (
                         id TEXT NOT NULL PRIMARY KEY, project_id TEXT NOT NULL, parent_task_id TEXT,
@@ -39,29 +41,42 @@ class LoggingRoomMigrationTest {
                         parameters_summary TEXT, authorization_decision TEXT NOT NULL,
                         execution_result TEXT, timestamp INTEGER NOT NULL
                     )""")
+                    db.execSQL("CREATE TABLE error_logs (id TEXT NOT NULL PRIMARY KEY, message TEXT NOT NULL)")
+                    db.execSQL("INSERT INTO error_logs VALUES ('legacy-error-1','legacy error')")
                     db.execSQL("INSERT INTO development_tasks VALUES ('task-1','project-1',NULL,'t','d','PENDING',1,NULL,'SEQUENTIAL',10,10)")
                     db.execSQL("INSERT INTO agent_audit VALUES ('audit-1','task-1',NULL,'authorize',NULL,'ALLOWED',NULL,10)")
                 }
 
+            }).build()
+        val legacyHelper = factory.create(legacyConfiguration)
+        legacyHelper.writableDatabase
+        legacyHelper.close()
+
+        val upgradedConfiguration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name("logging-migration-test.db")
+            .callback(object : SupportSQLiteOpenHelper.Callback(4) {
+                override fun onCreate(db: SupportSQLiteDatabase) = Unit
                 override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
                     if (oldVersion < 3) DatabaseModule.MIGRATION_2_3.migrate(db)
                     if (oldVersion < 4) DatabaseModule.MIGRATION_3_4.migrate(db)
                 }
             }).build()
-        helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
+        helper = factory.create(upgradedConfiguration)
         database = helper.writableDatabase
     }
 
     @After
     fun tearDown() {
         helper.close()
+        ApplicationProvider.getApplicationContext<Context>().deleteDatabase("logging-migration-test.db")
     }
 
     @Test
     fun migrationAddsCanonicalTablesAndPreservesLegacyAuditRows() {
         assertTrue(tableExists("log_events"))
         assertTrue(tableExists("log_operations"))
-        assertTrue(tableExists("error_logs").not()) // This isolated v2 fixture intentionally has no legacy Core table.
+        assertTrue(tableExists("error_logs"))
+        assertEquals(1L, scalar("SELECT COUNT(*) FROM error_logs"))
         assertEquals(1L, scalar("SELECT COUNT(*) FROM development_tasks"))
         assertEquals(1L, scalar("SELECT COUNT(*) FROM agent_audit"))
         assertTrue(columnExists("development_tasks", "operation_id"))
