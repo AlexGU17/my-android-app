@@ -16,6 +16,8 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -120,6 +122,23 @@ class HodsAuditLoggerTest {
             assertEquals("audit storage unavailable", expected.message)
         }
         assertEquals(0, database.agentAuditDao().getForTask("task-audit-failure").size)
+    }
+
+    @Test
+    fun gitWriteAuthorizationRecordsConfirmationRequirementBeforeBlocking() = runTest {
+        val gate = HodsAuthorizationGate(logger)
+        val allowed = gate.authorizeGitWrite(
+            operationId = operationId,
+            taskId = "task-confirmation",
+            action = "git.commit_changes",
+            confirmedByUser = false
+        )
+
+        assertFalse(allowed)
+        val audit = database.agentAuditDao().getForTask("task-confirmation").single()
+        assertEquals("REQUIRES_CONFIRMATION", audit.authorizationDecision)
+        val event = database.logEventDao().eventsForOperation(operationId.value).single()
+        assertEquals("hods.authorization.requires_confirmation", event.eventName)
     }
 
 }
