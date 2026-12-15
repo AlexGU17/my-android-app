@@ -122,7 +122,13 @@ class ConfiguredProviderRegistry @Inject constructor(
         // Snapshot the previous state so a failed edit cannot destroy a working provider.
         val previousProvider = providerDao.getById(id)
         val previousModels = modelDao.getForProvider(id)
-        val previousSecret = if (securityManager.hasSecret(secretId)) securityManager.getSecret(secretId) else null
+        val previousHadSecret = securityManager.hasSecret(secretId)
+        // Never overwrite a credential that exists but cannot be decrypted.
+        // A null read can mean a lost/invalidated Keystore key, not an absent secret.
+        val previousSecret = if (previousHadSecret) {
+            securityManager.getSecret(secretId)
+                ?: throw IllegalStateException("Существующий секрет недоступен для чтения; сохранение отменено без изменения данных.")
+        } else null
         securityManager.storeSecret(secretId, secret)
         try {
             val config = config(id, name, endpoint, models, type)
@@ -136,8 +142,8 @@ class ConfiguredProviderRegistry @Inject constructor(
                 modelDao.deleteForProvider(id)
                 if (previousProvider != null) providerDao.upsert(previousProvider) else providerDao.delete(id)
                 if (previousModels.isNotEmpty()) modelDao.upsertAll(previousModels)
-                if (previousSecret != null) securityManager.storeSecret(secretId, previousSecret)
-                else securityManager.deleteSecret(secretId)
+                if (previousHadSecret && previousSecret != null) securityManager.storeSecret(secretId, previousSecret)
+                else if (!previousHadSecret) securityManager.deleteSecret(secretId)
                 if (previousProvider != null && previousSecret != null) {
                     val oldMeta = previousProvider.metadataJson?.let { Json.parseToJsonElement(it).jsonObject }
                     val oldTypeName = oldMeta?.get("type")?.jsonPrimitive?.content
