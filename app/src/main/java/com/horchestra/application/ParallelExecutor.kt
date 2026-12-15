@@ -104,7 +104,6 @@ class DefaultParallelExecutor(
                         val cancelled = LLMResponse(request.requestId, request.providerId, request.modelId,
                             ResponseStatus.CANCELLED, errorCode = ErrorCode.CANCELLED, operationId = request.operationId)
                         emitProviderResult(request, cancelled)
-                        emitProviderResult(request, cancelled)
                         results[index] = cancelled
                         onResponseReady(cancelled)
                     }
