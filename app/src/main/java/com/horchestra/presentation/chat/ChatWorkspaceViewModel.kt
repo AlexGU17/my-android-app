@@ -400,11 +400,20 @@ class ChatWorkspaceViewModel @Inject constructor(
                     .getOrDefault(emptyList())
                     .mapNotNull { item -> item.extractedText?.takeIf(String::isNotBlank)?.let { "Файл: ${item.displayName}\n$it" } }
                     .joinToString("\n\n").take(80_000)
-                val effectiveQuery = if (documentContext.isBlank()) clean else
-                    "Контекст прикреплённых документов (используй при ответе на запрос пользователя):\n$documentContext\n\nЗапрос пользователя:\n$clean"
+                val previousContext = runCatching { conversations.getMessages(id) }
+                    .getOrDefault(emptyList())
+                    .takeLast(12)
+                    .joinToString("\n\n") { message ->
+                        (if (message.role == "assistant") "Ассистент" else "Пользователь") + ": " + message.content.take(8_000)
+                    }
+                val conversationContext = listOf(previousContext, documentContext)
+                    .filter(String::isNotBlank)
+                    .joinToString("\n\n")
+                    .take(80_000)
                 val result = orchestrator.processQuery(
                     conversationId = id,
-                    query = effectiveQuery,
+                    query = clean,
+                    conversationContext = conversationContext,
                     embeddingConfig = EmbeddingConfig(enabled = false, mode = EmbeddingMode.DISABLED,
                         localModelId = null, remoteProviderId = null, remoteModelId = null),
                     profile = userSettings.routeProfile(),
