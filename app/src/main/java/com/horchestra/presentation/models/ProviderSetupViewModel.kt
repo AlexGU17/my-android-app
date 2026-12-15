@@ -73,6 +73,10 @@ class ProviderSetupViewModel @Inject constructor(
     }
 
 
+    fun addOpenAi(apiKey: String, models: String, endpoint: String) = saveProvider("OpenAI") {
+        registry.addOpenAi(apiKey, parseModels(models), endpoint)
+    }
+
     fun addDeepSeek(apiKey: String, models: String, endpoint: String) = saveProvider("DeepSeek") {
         registry.addDeepSeek(apiKey, parseModels(models), endpoint)
     }
