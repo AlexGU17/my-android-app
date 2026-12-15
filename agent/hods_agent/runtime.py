@@ -12,8 +12,8 @@ from pydantic import BaseModel, Field
 VERSION = "1.0.0"
 STATE = Path(os.environ.get("HODS_STATE_DIR", "/var/lib/hods-agent")).resolve()
 ROOT = Path(os.environ.get("HODS_WORKSPACE_ROOT", "/var/lib/hods-agent/workspaces")).resolve()
-TOKEN_FILE = Path(os.environ.get("HODS_TOKEN_FILE", "/etc/hods-agent/client.token"))
-PAIR_FILE = Path(os.environ.get("HODS_PAIRING_CODE_FILE", "/etc/hods-agent/pairing.code"))
+TOKEN_FILE = Path(os.environ.get("HODS_TOKEN_FILE", "/var/lib/hods-agent/client.token"))
+PAIR_FILE = Path(os.environ.get("HODS_PAIRING_CODE_FILE", "/var/lib/hods-agent/pairing.code"))
 EXPIRY_FILE = TOKEN_FILE.with_suffix(".expires")
 def stable_agent_id() -> str:
     configured = os.environ.get("HODS_AGENT_ID")
