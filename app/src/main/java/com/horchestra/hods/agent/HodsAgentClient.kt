@@ -96,7 +96,7 @@ class HodsAgentClient @Inject constructor(
             .header("Accept", "application/json").build()
         val paired = pinned.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw IllegalStateException("HODS Agent pairing HTTP \${response.code}: \${text.take(256)}")
+            if (!response.isSuccessful) throw IllegalStateException("HODS Agent pairing HTTP ${response.code}: ${text.take(256)}")
             JSONObject(text)
         }
         val agentId = paired.getString("agent_id")
