@@ -47,6 +47,13 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+data class ChatSearchResult(
+    val conversationId: String,
+    val sourceTitle: String,
+    val excerpt: String,
+    val isAttachment: Boolean
+)
+
 @HiltViewModel
 class ChatWorkspaceViewModel @Inject constructor(
     private val conversations: ConversationRepository,
@@ -75,6 +82,8 @@ class ChatWorkspaceViewModel @Inject constructor(
     private val _attachments = MutableStateFlow<List<ChatAttachmentEntity>>(emptyList())
     val attachments: StateFlow<List<ChatAttachmentEntity>> = _attachments.asStateFlow()
     private val _messages = MutableStateFlow<List<ConversationMessageEntity>>(emptyList())
+    private val _searchResults = MutableStateFlow<List<ChatSearchResult>>(emptyList())
+    val searchResults: StateFlow<List<ChatSearchResult>> = _searchResults.asStateFlow()
     val messages: StateFlow<List<ConversationMessageEntity>> = _messages.asStateFlow()
     private val _selectedId = MutableStateFlow<String?>(null)
     val selectedId: StateFlow<String?> = _selectedId.asStateFlow()
@@ -86,11 +95,11 @@ class ChatWorkspaceViewModel @Inject constructor(
     val streamingText: StateFlow<String> = _streamingText.asStateFlow()
     private val _availableModels = MutableStateFlow<List<ModelInfo>>(emptyList())
     val availableModels: StateFlow<List<ModelInfo>> = _availableModels.asStateFlow()
-    private val _selectedProviderId = MutableStateFlow<String?>(null)
+    private val _selectedProviderId = MutableStateFlow(userSettings.selectedProviderId())
     val selectedProviderId: StateFlow<String?> = _selectedProviderId.asStateFlow()
-    private val _selectedModelId = MutableStateFlow<String?>(null)
+    private val _selectedModelId = MutableStateFlow(userSettings.selectedModelId())
     val selectedModelId: StateFlow<String?> = _selectedModelId.asStateFlow()
-    private val _selectedMode = MutableStateFlow(RouteMode.SINGLE_MODEL)
+    private val _selectedMode = MutableStateFlow(userSettings.routeMode())
     val selectedMode: StateFlow<RouteMode> = _selectedMode.asStateFlow()
     private var messagesJob: Job? = null
     private var attachmentsJob: Job? = null
@@ -148,15 +157,18 @@ class ChatWorkspaceViewModel @Inject constructor(
     fun selectProvider(providerId: String) {
         _selectedProviderId.value = providerId
         _selectedModelId.value = _availableModels.value.firstOrNull { it.providerId == providerId }?.modelId
+        persistChatSelection()
         logEvent("provider_selected", "Выбран провайдер; доступных моделей=${_availableModels.value.count { it.providerId == providerId }}", providerId, _selectedModelId.value)
     }
 
     fun selectModel(modelId: String) {
         _selectedModelId.value = modelId
+        persistChatSelection()
         logEvent("model_selected", "Выбрана модель", _selectedProviderId.value, modelId)
     }
     fun selectMode(mode: RouteMode) {
         _selectedMode.value = mode
+        persistChatSelection()
         logEvent("route_mode_selected", "Выбран режим обработки: ${mode.name}", _selectedProviderId.value, _selectedModelId.value)
     }
 
@@ -206,6 +218,62 @@ class ChatWorkspaceViewModel @Inject constructor(
             runCatching { conversations.moveToProject(conversationId, projectId) }
                 .onSuccess { logEvent("chat_moved_to_project", "Изменён проект чата: " + (projectId ?: "без проекта"), requestId = conversationId); _status.value = "Чат перемещён в проект." }
                 .onFailure { logFailure("ConversationRepository", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось переместить чат." }
+        }
+    }
+
+    private fun persistChatSelection() {
+        userSettings.saveChatSelection(_selectedProviderId.value, _selectedModelId.value, _selectedMode.value)
+    }
+
+    fun renameProject(id: String, name: String) {
+        val clean = name.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            runCatching { projectDao.rename(id, clean) }
+                .onSuccess { logEvent("project_renamed", "Проект переименован", requestId = id); _status.value = "Проект переименован." }
+                .onFailure { logFailure("ChatProjectDao", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось переименовать проект." }
+        }
+    }
+
+    fun deleteProject(id: String) {
+        viewModelScope.launch {
+            runCatching {
+                val detached = projectDao.detachConversations(id)
+                projectDao.delete(id)
+                logEvent("project_deleted", "Проект удалён; чатов без проекта: $detached", requestId = id)
+            }.onSuccess { _status.value = "Проект удалён. Чаты сохранены." }
+                .onFailure { logFailure("ChatProjectDao", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось удалить проект." }
+        }
+    }
+
+    fun searchAllContent(query: String) {
+        val clean = query.trim()
+        if (clean.length < 2) { _searchResults.value = emptyList(); return }
+        viewModelScope.launch {
+            _status.value = "Поиск по истории всех чатов и вложениям…"
+            val terms = ChatSearchTerms.tokenize(clean, minLength = 2, limit = 8)
+            val messagesFound = terms.flatMap { term ->
+                runCatching { conversations.searchAllConversations(term) }.getOrDefault(emptyList())
+            }.distinctBy { it.id }.take(30)
+            val filesFound = terms.flatMap { term ->
+                runCatching { attachmentDao.searchAllAttachments(term) }.getOrDefault(emptyList())
+            }.distinctBy { it.id }.take(30)
+            val results = buildList {
+                messagesFound.forEach { message ->
+                    val title = conversations.getConversation(message.conversationId)?.title
+                        ?.takeIf(String::isNotBlank) ?: "Чат ${message.conversationId.take(8)}"
+                    add(ChatSearchResult(message.conversationId, title, message.content.take(700), false))
+                }
+                filesFound.forEach { file ->
+                    val conversationId = file.conversationId.orEmpty()
+                    val title = conversations.getConversation(conversationId)?.title
+                        ?.takeIf(String::isNotBlank) ?: "Чат с вложением"
+                    add(ChatSearchResult(conversationId, "${file.displayName} — $title",
+                        file.extractedText.orEmpty().take(700), true))
+                }
+            }
+            _searchResults.value = results
+            _status.value = "Найдено результатов: ${results.size}"
         }
     }
 
