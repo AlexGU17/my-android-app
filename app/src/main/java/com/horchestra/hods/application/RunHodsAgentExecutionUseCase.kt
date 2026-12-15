@@ -109,7 +109,8 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
                 !policyAllowed -> "Действие отсутствует в execution policy проекта"
                 !confirmationValid -> "Для изменения кода требуется подтверждение пользователя"
                 else -> "Действие разрешено execution policy; аудит записан до запуска"
-            }
+            },
+            context = fullContext
         )
         check(allowed) { "HODS authorization denied: $action" }
 
