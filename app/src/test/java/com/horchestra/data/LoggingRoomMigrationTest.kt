@@ -20,10 +20,12 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /**
- * Starts from a real Room-created v5 database, rewinds only the schema additions
- * introduced by migrations 1->2, 2->3 and 3->4, then opens it through Room again.
- * This exercises the complete production migration chain and Room's final schema
- * validation instead of manually invoking migration callbacks on a partial schema.
+ * Synthetic migration-chain regression test. The repository archive does not
+ * contain an exported historical Room v1 schema or a v1 database fixture, so this
+ * test deliberately does NOT claim to represent a production v1 database. It
+ * starts from a Room v5 database and rewinds the migration-managed tables to the
+ * v1 shapes declared by the current migration contract. Replace this fixture with
+ * the original released v1 schema/database as soon as that artifact is available.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -224,7 +226,7 @@ class LoggingRoomMigrationTest {
     }
 
     @Test
-    fun fullVersionOneToFiveMigrationPreservesLegacyRowsAndValidatesRoomSchema() = runBlocking {
+    fun syntheticVersionOneToFiveMigrationPreservesRowsAndValidatesRoomSchema() = runBlocking {
         assertEquals(5, database.openHelper.writableDatabase.version)
 
         assertEquals("Legacy conversation", database.conversationDao().getById("legacy-chat")?.title)
@@ -251,6 +253,18 @@ class LoggingRoomMigrationTest {
         assertTrue(columnExists(sqlite, "log_events", "parent_operation_id"))
         assertTrue(columnExists(sqlite, "development_tasks", "operation_id"))
         assertTrue(columnExists(sqlite, "agent_audit", "event_id"))
+        assertTrue(tableExists(sqlite, "development_projects"))
+        assertTrue(tableExists(sqlite, "git_connections"))
+        assertTrue(tableExists(sqlite, "development_agents"))
+        assertTrue(tableExists(sqlite, "workspace_snapshots"))
+        assertTrue(tableExists(sqlite, "code_changes"))
+        assertTrue(tableExists(sqlite, "build_executions"))
+        assertTrue(tableExists(sqlite, "test_executions"))
+        assertTrue(tableExists(sqlite, "pull_requests"))
+        sqlite.query("PRAGMA integrity_check").use { cursor ->
+            assertTrue("SQLite integrity_check must return a row", cursor.moveToFirst())
+            assertEquals("ok", cursor.getString(0))
+        }
     }
 
     private fun tableExists(db: androidx.sqlite.db.SupportSQLiteDatabase, name: String): Boolean =
