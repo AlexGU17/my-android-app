@@ -161,10 +161,12 @@ def run_profile(root: Path, action: str, timeout: int, execution_id: str) -> tup
     if not bwrap: raise RuntimeError("Build/test blocked: bubblewrap sandbox is unavailable")
     task = "assembleDebug" if action == "BUILD" else "testDebugUnitTest"
     argv = [bwrap, "--unshare-all", "--die-with-parent", "--new-session",
-      "--ro-bind", "/", "/", "--tmpfs", "/tmp", "--dev", "/dev", "--proc", "/proc",
-      "--tmpfs", "/etc/hods-agent", "--tmpfs", "/var/lib/hods-agent",
-      "--bind", str(root), "/workspace", "--chdir", "/workspace",
-      "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "HOME", "/tmp",
+      "--ro-bind", "/", "/", "--tmpfs", "/tmp", "--dir", "/tmp/hods-workspace",
+      "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/etc/hods-agent",
+      "--tmpfs", "/var/lib/hods-agent", "--bind", str(root), "/tmp/hods-workspace",
+      "--chdir", "/tmp/hods-workspace", "--setenv", "PATH", "/usr/bin:/bin",
+      "--setenv", "HOME", "/tmp/hods-workspace/.home",
+      "--setenv", "GRADLE_USER_HOME", "/tmp/hods-workspace/.gradle-home",
       "--setenv", "LANG", "C.UTF-8", "./gradlew", "--no-daemon", "--offline", task]
     proc = subprocess.Popen(argv,cwd=root,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
       stderr=subprocess.STDOUT,shell=False,close_fds=True,start_new_session=True)
@@ -262,9 +264,12 @@ def pair(req: PairRequest):
         PAIR_ATTEMPTS += 1
         if PAIR_ATTEMPTS > 5:
             raise HTTPException(429, detail={"code":"PAIR_RATE_LIMIT","message":"Pairing temporarily locked"})
-        try: expected = PAIR_FILE.read_text().strip()
-        except OSError: expected = ""
-        if TOKEN_FILE.exists() or not expected or not secrets.compare_digest(expected, req.pairing_code):
+        try:
+            expected = PAIR_FILE.read_text().strip()
+            expired = time.time() - PAIR_FILE.stat().st_mtime > 600
+        except OSError:
+            expected = ""; expired = True
+        if TOKEN_FILE.exists() or expired or not expected or not secrets.compare_digest(expected, req.pairing_code):
             audit("pairing.denied", {"decision":"DENIED","reason":"invalid or consumed pairing code"})
             raise HTTPException(409, detail={"code":"PAIRING_REJECTED","message":"Pairing code invalid, expired or already used"})
         fingerprint = os.environ.get("HODS_TLS_FINGERPRINT", "")
