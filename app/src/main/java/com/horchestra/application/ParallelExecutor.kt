@@ -6,6 +6,11 @@ import com.horchestra.domain.Thresholds
 import com.horchestra.logging.ErrorLogManager
 import com.horchestra.logging.ExceptionSanitizer
 import com.horchestra.logging.LogEntry
+import com.horchestra.logging.CentralLoggingManager
+import com.horchestra.logging.LogEvent
+import com.horchestra.logging.LogEventCategory
+import com.horchestra.logging.LogEventStatus
+import com.horchestra.logging.OperationId
 import com.horchestra.providers.LLMRequest
 import com.horchestra.providers.LLMResponse
 import com.horchestra.providers.ProviderManager
@@ -55,7 +60,8 @@ class DefaultParallelExecutor(
     private val errorLogManager: ErrorLogManager,
     private val exceptionSanitizer: ExceptionSanitizer,
     private val appVersion: String,
-    private val maxConcurrent: Int = Thresholds.Execution.MAX_CONCURRENT_MODELS
+    private val maxConcurrent: Int = Thresholds.Execution.MAX_CONCURRENT_MODELS,
+    private val centralLoggingManager: CentralLoggingManager? = null
 ) : ParallelExecutor {
 
     override suspend fun executeStreaming(
@@ -188,7 +194,27 @@ class DefaultParallelExecutor(
         }
     }
 
-    private fun log(request: LLMRequest, code: ErrorCode, message: String?) {
+    private suspend fun log(request: LLMRequest, code: ErrorCode, message: String?) {
+        runCatching {
+            val operationId = runCatching { OperationId.parse(request.operationId) }
+                .getOrElse { OperationId.create() }
+            centralLoggingManager?.emit(
+                LogEvent(
+                    operationId = operationId,
+                    requestId = request.requestId,
+                    level = LogLevel.ERROR,
+                    category = LogEventCategory.PROVIDER,
+                    component = "ParallelExecutor",
+                    eventName = "provider.request.failed",
+                    message = code.name,
+                    status = LogEventStatus.FAILED,
+                    providerId = request.providerId,
+                    modelId = request.modelId,
+                    errorCode = code.name
+                )
+            )
+        }
+
         errorLogManager.log(
             LogEntry(
                 id = UUID.randomUUID().toString(),
