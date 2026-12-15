@@ -76,7 +76,7 @@ class LoggingGitProviderTest {
     private fun connection(
         operationId: OperationId = OperationId.create(),
         taskId: String = "task-1",
-        writeAuthorized: Boolean = false
+        authorizedWriteAction: String? = null
     ) = GitConnectionConfig(
         connectionId = "connection-1",
         platformType = GitPlatformType.GITHUB,
@@ -84,7 +84,7 @@ class LoggingGitProviderTest {
         credentialSecretId = "secret-reference",
         operationId = operationId.value,
         taskId = taskId,
-        writeAuthorized = writeAuthorized
+        authorizedWriteAction = authorizedWriteAction
     )
 
     @Test
@@ -115,7 +115,7 @@ class LoggingGitProviderTest {
         val provider = LoggingGitProvider(delegate, HodsActivityLogger(central), authorizer)
 
         val result = provider.commitChanges(
-            connection(writeAuthorized = false),
+            connection(authorizedWriteAction = null),
             GitRepositoryRef("owner", "repo"),
             "main",
             listOf(FileChange("README.md", "safe content", FileChangeType.MODIFY)),
@@ -137,7 +137,7 @@ class LoggingGitProviderTest {
         val provider = LoggingGitProvider(delegate, HodsActivityLogger(central), authorizer)
 
         val result = provider.commitChanges(
-            connection(writeAuthorized = true),
+            connection(authorizedWriteAction = "git.commit_changes"),
             GitRepositoryRef("owner", "repo"),
             "main",
             listOf(FileChange("README.md", "safe content", FileChangeType.MODIFY)),
