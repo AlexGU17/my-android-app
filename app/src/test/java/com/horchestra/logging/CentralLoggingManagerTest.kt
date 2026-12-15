@@ -71,10 +71,11 @@ class CentralLoggingManagerTest {
         status: LogEventStatus = LogEventStatus.INFO,
         message: String = "Bearer abcdefghijklmnopqrstuvwxyz0123456789",
         category: LogEventCategory = LogEventCategory.PROVIDER,
-        parentOperationId: OperationId? = null
+        parentOperationId: OperationId? = null,
+        timestamp: Long = 1_700_000_000_000
     ) = LogEvent(
         operationId = operationId,
-        timestamp = 1_700_000_000_000,
+        timestamp = timestamp,
         level = LogLevel.INFO,
         category = category,
         component = " ProviderAdapter ",
@@ -182,6 +183,22 @@ class CentralLoggingManagerTest {
 
         assertEquals(40, dao.events.size)
         assertEquals(40L, dao.operations.getValue(operationId.value).eventCount)
+    }
+
+    @Test
+    fun outOfOrderEventsDoNotMoveOperationSummaryClockBackwards() = runTest {
+        val dao = InMemoryLogEventDao()
+        val manager = RoomCentralLoggingManager(dao, DefaultExceptionSanitizer())
+        val operationId = OperationId.create()
+
+        manager.emit(event(operationId, message = "latest", timestamp = 2_000L))
+        manager.emit(event(operationId, message = "late arrival", timestamp = 1_000L))
+
+        val operation = dao.operations.getValue(operationId.value)
+        assertEquals(1_000L, operation.startedAt)
+        assertEquals(2_000L, operation.updatedAt)
+        assertEquals("provider.response", operation.lastEventName)
+        assertEquals(2L, operation.eventCount)
     }
 
 }
