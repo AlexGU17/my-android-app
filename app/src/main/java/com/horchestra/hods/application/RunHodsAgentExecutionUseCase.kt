@@ -151,7 +151,7 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
                         changeType = file.getString("change_type"),
                         diff = file.optString("diff").take(32768),
                         // Applying a patch is not the same as validating it with a build/test.
-                        validationStatus = if (result.finalState == "SUCCEEDED") "PENDING" else "REJECTED",
+                        validationStatus = "PENDING",
                         createdAt = finishedAt
                     )
                 }
@@ -194,7 +194,14 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
     private fun resolveAllowedActions(policy: JSONObject): List<String> {
         val explicit = policy.optJSONArray("allowed_actions")
         if (explicit != null) {
-            return (0 until explicit.length()).map { explicit.optString(it) }.filter { it in ACTIONS }
+            return (0 until explicit.length()).mapNotNull { index ->
+                when (explicit.optString(index)) {
+                    "READ" -> "WORKSPACE_INSPECT"
+                    "EDIT" -> "CODE_CHANGE"
+                    "WORKSPACE_INSPECT", "CODE_CHANGE", "BUILD", "TEST" -> explicit.optString(index)
+                    else -> null
+                }
+            }.distinct()
         }
         val levels = policy.optJSONObject("permissions") ?: policy
         return buildList {
