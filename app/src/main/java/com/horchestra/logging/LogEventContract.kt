@@ -93,6 +93,7 @@ data class LogEvent(
     val message: String,
     val status: LogEventStatus = LogEventStatus.INFO,
     val parentEventId: String? = null,
+    val parentOperationId: OperationId? = null,
     val traceId: String = operationId.value,
     val spanId: String? = null,
     val requestId: String? = null,
