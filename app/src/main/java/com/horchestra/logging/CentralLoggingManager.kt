@@ -6,6 +6,8 @@ import com.horchestra.data.dao.LogEventDao
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -36,7 +38,7 @@ class RoomCentralLoggingManager @Inject constructor(
     private val sanitizer: ExceptionSanitizer
 ) : CentralLoggingManager {
     @Volatile var filter: LogEventFilter = LogEventFilter()
-    private val operationLocks = ConcurrentHashMap<String, Any>()
+    private val operationLocks = ConcurrentHashMap<String, Semaphore>()
     private val json = Json { encodeDefaults = true; explicitNulls = false }
 
     override suspend fun emit(event: LogEvent) {
@@ -48,7 +50,7 @@ class RoomCentralLoggingManager @Inject constructor(
 
         val safe = sanitize(normalized)
         val key = safe.operationId.value
-        synchronized(operationLocks.getOrPut(key) { Any() }) {
+        operationLocks.getOrPut(key) { Semaphore(1) }.withPermit {
             val previous = dao.operation(key)
             val finished = safe.status in setOf(LogEventStatus.SUCCESS, LogEventStatus.FAILED, LogEventStatus.CANCELLED, LogEventStatus.REJECTED)
             val operation = LogOperationEntity(
