@@ -41,6 +41,10 @@ class HodsAgentSecurityTests(unittest.TestCase):
             task_id=str(uuid.uuid4()),
             project_id=str(uuid.uuid4()),
             operation_id=str(uuid.uuid4()),
+            trace_id="trace-" + str(uuid.uuid4()),
+            parent_operation_id=str(uuid.uuid4()),
+            conversation_id="conversation-42",
+            request_id="request-42",
             agent_id=runtime.AGENT_ID,
             action=action,
             workspace_ref=self.workspace.name,
@@ -94,6 +98,10 @@ class HodsAgentSecurityTests(unittest.TestCase):
         result = __import__("json").loads(row["result"])
         self.assertEqual("SUCCEEDED", row["state"])
         self.assertEqual("SUCCEEDED", result["final_state"])
+        self.assertEqual(request.trace_id, result["trace_id"])
+        self.assertEqual(request.parent_operation_id, result["parent_operation_id"])
+        self.assertEqual("conversation-42", result["conversation_id"])
+        self.assertEqual("request-42", result["request_id"])
         self.assertEqual("src/Hello.kt", result["metrics"]["files"][0]["path"])
         self.assertIn("+fun hello()", result["metrics"]["files"][0]["diff"])
         self.assertTrue((runtime.STATE / "audit.jsonl").is_file())
