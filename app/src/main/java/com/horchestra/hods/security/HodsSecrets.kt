@@ -15,6 +15,15 @@ object HodsSecrets {
 
     fun tokenSecretId(connectionId: String) = "$PREFIX$connectionId.token"
 
+    private const val AGENT_PREFIX = "hods_agent."
+
+    fun agentTokenSecretId(agentId: String) = "$AGENT_PREFIX$agentId.bearer"
+
+    fun agentTokenProvider(securityManager: SecurityManager, agentId: String): suspend () -> String = {
+        securityManager.getSecret(agentTokenSecretId(agentId))
+            ?: throw SecretNotConfiguredException(agentTokenSecretId(agentId))
+    }
+
     class SecretNotConfiguredException(val secretId: String) :
         Exception("Токен Git-подключения '$secretId' не настроен — требуется ввод пользователем (§12.5)")
 
