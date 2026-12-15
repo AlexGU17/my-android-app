@@ -66,7 +66,7 @@ def database():
 def audit(event: str, data: dict[str, Any]) -> None:
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
     safe = {"at": now(), "event": event, "agent_id": AGENT_ID}
-    for key in ("execution_id", "task_id", "project_id", "operation_id", "action", "decision", "reason"):
+    for key in ("execution_id", "task_id", "project_id", "operation_id", "trace_id", "parent_operation_id", "conversation_id", "request_id", "action", "decision", "reason"):
         if key in data: safe[key] = str(data[key])[:160]
     fd = os.open(STATE / "audit.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:
@@ -122,6 +122,10 @@ class Execution(BaseModel):
     task_id: str
     project_id: str
     operation_id: str
+    trace_id: str | None = None
+    parent_operation_id: str | None = None
+    conversation_id: str | None = None
+    request_id: str | None = None
     agent_id: str
     action: str
     workspace_ref: str
@@ -132,6 +136,15 @@ class Execution(BaseModel):
 def validate(req: Execution) -> Path:
     for key in ("execution_id","task_id","project_id","operation_id","agent_id"):
         setattr(req, key, valid_uuid(getattr(req,key)))
+    if req.parent_operation_id:
+        req.parent_operation_id = valid_uuid(req.parent_operation_id)
+    req.trace_id = (req.trace_id or req.operation_id).strip()
+    if not req.trace_id or len(req.trace_id) > 128:
+        raise HTTPException(422, detail={"code":"INVALID_TRACE_ID","message":"trace_id must contain 1..128 characters"})
+    for key in ("conversation_id","request_id"):
+        value = getattr(req,key)
+        if value is not None and (not value.strip() or len(value) > 128):
+            raise HTTPException(422, detail={"code":"INVALID_CONTEXT_FIELD","message":f"{key} must contain 1..128 characters"})
     if req.agent_id != AGENT_ID: raise HTTPException(409, detail={"code":"AGENT_MISMATCH","message":"Wrong agent"})
     if req.action not in ACTIONS: raise HTTPException(422, detail={"code":"ACTION_NOT_ALLOWED","message":"Unsupported typed action"})
     policy = req.policy_snapshot
@@ -255,7 +268,9 @@ def execute(req: Execution, root: Path) -> None:
                 metrics.update({"total_tests":total,"passed_tests":passed,"failed_tests":failed,"skipped_tests":skipped})
     except Exception as exc:
         summary=f"Execution failed: {type(exc).__name__}: {str(exc)[:200]}"; state="FAILED"
-    result={"execution_id":req.execution_id,"operation_id":req.operation_id,"final_state":state,
+    result={"execution_id":req.execution_id,"operation_id":req.operation_id,"trace_id":req.trace_id,
+      "parent_operation_id":req.parent_operation_id,"conversation_id":req.conversation_id,"request_id":req.request_id,
+      "final_state":state,
       "started_at":started,"finished_at":now(),"exit_code":code,"result_summary":summary[:2048],
       "metrics":metrics,"artifacts":[]}
     persist(req,state,result); audit("execution.finished",{**req.model_dump(),"decision":state,"reason":summary[:120]})
@@ -338,7 +353,7 @@ def submit(
         return get_status(req.execution_id,authorization)
     persist(req,"QUEUED"); audit("execution.accepted",req.model_dump()); POOL.submit(execute,req,root)
     return {"execution_id":req.execution_id,"task_id":req.task_id,"operation_id":req.operation_id,
-      "agent_id":AGENT_ID,"state":"ACCEPTED","last_sequence_number":1,"updated_at":now()}
+      "trace_id":req.trace_id,"agent_id":AGENT_ID,"state":"ACCEPTED","last_sequence_number":1,"updated_at":now()}
 
 @app.get("/api/v1/executions/{execution_id}")
 def get_status(execution_id: str, authorization: str | None = Header(default=None)):
@@ -347,7 +362,7 @@ def get_status(execution_id: str, authorization: str | None = Header(default=Non
     if not row: raise HTTPException(404,detail={"code":"NOT_FOUND","message":"Execution not found"})
     req=json.loads(row["payload"])
     return {"execution_id":eid,"task_id":req["task_id"],"operation_id":req["operation_id"],
-      "agent_id":AGENT_ID,"state":row["state"],"last_sequence_number":1,"updated_at":row["updated"]}
+      "trace_id":req["trace_id"],"agent_id":AGENT_ID,"state":row["state"],"last_sequence_number":1,"updated_at":row["updated"]}
 
 @app.get("/api/v1/executions/{execution_id}/result")
 def get_result(execution_id: str, authorization: str | None = Header(default=None)):
