@@ -1,5 +1,6 @@
 package com.horchestra.hods.di
 
+import com.horchestra.logging.CentralLoggingManager
 import com.horchestra.hods.data.dao.DevelopmentProjectDao
 import com.horchestra.hods.data.dao.DevelopmentTaskDao
 import com.horchestra.hods.data.repository.DefaultDevelopmentProjectRepository
@@ -23,6 +24,6 @@ object HodsDataModule {
 
     @Provides
     @Singleton
-    fun provideDevelopmentTaskRepository(dao: DevelopmentTaskDao): DevelopmentTaskRepository =
-        DefaultDevelopmentTaskRepository(dao)
+    fun provideDevelopmentTaskRepository(dao: DevelopmentTaskDao, centralLoggingManager: CentralLoggingManager): DevelopmentTaskRepository =
+        DefaultDevelopmentTaskRepository(dao, centralLoggingManager)
 }
