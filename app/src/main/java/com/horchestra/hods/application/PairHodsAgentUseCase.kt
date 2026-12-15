@@ -32,11 +32,13 @@ class PairHodsAgentUseCase @Inject constructor(
             id = paired.agentId,
             agentType = "DEVELOPER",
             runtimeId = paired.runtimeId,
-            platform = paired.platform,
+            platform = if (paired.platform == "ASTRA_LINUX") "LINUX" else paired.platform,
             capabilitiesJson = org.json.JSONObject()
                 .put("capabilities", JSONArray(paired.capabilities))
                 .put("base_url", baseUrl.trimEnd('/'))
                 .put("certificate_pin", certificatePin)
+                .put("platform_detail", paired.platform)
+                .put("os_release", "1.8.6")
                 .toString(),
             status = "ONLINE",
             lastHeartbeat = System.currentTimeMillis()
