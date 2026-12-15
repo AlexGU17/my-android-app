@@ -104,6 +104,7 @@ class DefaultParallelExecutor(
                         val cancelled = LLMResponse(request.requestId, request.providerId, request.modelId,
                             ResponseStatus.CANCELLED, errorCode = ErrorCode.CANCELLED, operationId = request.operationId)
                         emitProviderResult(request, cancelled)
+                        emitProviderResult(request, cancelled)
                         results[index] = cancelled
                         onResponseReady(cancelled)
                     }
@@ -130,6 +131,7 @@ class DefaultParallelExecutor(
                 // внутри sendRequest от начала HTTP-отправки (§22) — ожидание слота
                 // параллелизма сюда не попадает, что соответствует требованию §22.
                 val response = semaphore.withPermit { executeOne(request) }
+                emitProviderResult(request, response)
                 val correlated = response.copy(operationId = request.operationId)
                 results[index] = correlated
                 onResponseReady(correlated)
