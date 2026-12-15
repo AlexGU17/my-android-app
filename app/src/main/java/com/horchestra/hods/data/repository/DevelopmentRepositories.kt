@@ -12,6 +12,7 @@ import com.horchestra.logging.LogEventCategory
 import com.horchestra.logging.LogEventStatus
 import com.horchestra.logging.OperationId
 import com.horchestra.domain.LogLevel
+import com.horchestra.logging.OperationContext
 
 interface DevelopmentProjectRepository {
     fun observeAll(): Flow<List<DevelopmentProjectEntity>>
@@ -77,6 +78,19 @@ interface DevelopmentTaskRepository {
         executionMode: String,
         operationId: String? = null
     ): DevelopmentTaskEntity
+
+    suspend fun createTaskFromOperation(
+        operationContext: OperationContext,
+        projectId: String,
+        parentTaskId: String?,
+        title: String,
+        description: String,
+        priority: Int,
+        executionMode: String
+    ): DevelopmentTaskEntity = createTask(
+        projectId, parentTaskId, title, description, priority, executionMode,
+        operationContext.operationId.value
+    )
 
     suspend fun updateStatus(id: String, status: String)
     suspend fun assignAgent(id: String, agentId: String?)
