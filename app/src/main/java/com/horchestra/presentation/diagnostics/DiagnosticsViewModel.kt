@@ -74,7 +74,7 @@ class DiagnosticsViewModel @Inject constructor(
                 _components.value = logs.components()
                 _providers.value = logs.providers()
                 _entries.value = logs.query(from, to, selectedLevels, component, provider)
-                _events.value = centralLogs.search(from, to, limit = 1000)
+                _events.value = centralLogs.search(from, to, component = component, providerId = provider, limit = 1000).filter { it.level in selectedLevels.map(LogLevel::name) }
                 _operations.value = centralLogs.recentOperations(200)
                 _status.value = "Ошибок: ${_entries.value.size}; событий Core/HODS: ${_events.value.size}"
             }.onFailure { _status.value = "Не удалось прочитать журнал: ${it.javaClass.simpleName}" }
@@ -100,7 +100,7 @@ class DiagnosticsViewModel @Inject constructor(
 
     suspend fun export(format: ExportFormat): DiagnosticsExport {
         val result = logs.export(from, to, selectedLevels, format, true, component, provider)
-        val unifiedEvents = centralLogs.search(from, to, limit = 5000)
+        val unifiedEvents = centralLogs.search(from, to, component = component, providerId = provider, limit = 5000).filter { it.level in selectedLevels.map(LogLevel::name) }
         val bytes = if (format == ExportFormat.JSON) {
             val root = JSONObject(result.content.toString(Charsets.UTF_8))
             val array = org.json.JSONArray()
