@@ -171,7 +171,8 @@ class DefaultDevelopmentTaskRepository(
         val rawOperationId = task.operationId ?: return
         val operationId = runCatching { OperationId.parse(rawOperationId) }.getOrNull() ?: return
         try {
-            centralLoggingManager?.emit(
+            val manager = centralLoggingManager ?: return
+            manager.emit(
                 LogEvent(
                     operationId = operationId,
                     projectId = task.projectId,
@@ -185,6 +186,31 @@ class DefaultDevelopmentTaskRepository(
                     status = status
                 )
             )
+            val terminal = status in setOf(LogEventStatus.SUCCESS, LogEventStatus.FAILED, LogEventStatus.CANCELLED)
+            if (task.parentTaskId == null && terminal) {
+                val history = manager.eventsForOperation(operationId)
+                val hasCoreLifecycle = history.any { it.category == LogEventCategory.LIFECYCLE.name }
+                val alreadyTerminal = history.any {
+                    it.category == LogEventCategory.LIFECYCLE.name &&
+                        it.status in setOf(LogEventStatus.SUCCESS.name, LogEventStatus.FAILED.name, LogEventStatus.CANCELLED.name)
+                }
+                if (!hasCoreLifecycle && !alreadyTerminal) {
+                    manager.emit(
+                        LogEvent(
+                            operationId = operationId,
+                            projectId = task.projectId,
+                            taskId = task.id,
+                            agentId = task.assignedAgentId,
+                            level = if (status == LogEventStatus.FAILED) LogLevel.ERROR else LogLevel.INFO,
+                            category = LogEventCategory.LIFECYCLE,
+                            component = "HODS.DevelopmentTaskRepository",
+                            eventName = "hods.operation.terminal",
+                            message = "Самостоятельная операция HODS завершена: ${status.name}",
+                            status = status
+                        )
+                    )
+                }
+            }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (_: Exception) {
