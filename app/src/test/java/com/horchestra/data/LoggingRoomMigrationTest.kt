@@ -54,11 +54,12 @@ class LoggingRoomMigrationTest {
 
         val upgradedConfiguration = SupportSQLiteOpenHelper.Configuration.builder(context)
             .name("logging-migration-test.db")
-            .callback(object : SupportSQLiteOpenHelper.Callback(4) {
+            .callback(object : SupportSQLiteOpenHelper.Callback(5) {
                 override fun onCreate(db: SupportSQLiteDatabase) = Unit
                 override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
                     if (oldVersion < 3) DatabaseModule.MIGRATION_2_3.migrate(db)
                     if (oldVersion < 4) DatabaseModule.MIGRATION_3_4.migrate(db)
+                    if (oldVersion < 5) DatabaseModule.MIGRATION_4_5.migrate(db)
                 }
             }).build()
         helper = factory.create(upgradedConfiguration)
@@ -82,6 +83,7 @@ class LoggingRoomMigrationTest {
         assertTrue(columnExists("development_tasks", "operation_id"))
         assertTrue(columnExists("agent_audit", "operation_id"))
         assertTrue(columnExists("agent_audit", "event_id"))
+        assertTrue(columnExists("log_events", "parent_operation_id"))
     }
 
     private fun tableExists(name: String): Boolean =
