@@ -101,7 +101,15 @@ class ChatWorkspaceViewModel @Inject constructor(
         viewModelScope.launch {
             logEvent("startup", "Начато восстановление подключений провайдеров")
             runCatching { providerRegistry.restoreSavedProviders() }
-                .onSuccess { result -> logEvent("provider_restore", "Восстановление провайдеров завершено: restored=${result.restored}, missingCredentials=${result.missingCredentials}, invalidEntries=${result.invalidEntries}") }
+                .onSuccess { result ->
+                    logEvent(
+                        "provider_restore",
+                        "Восстановление завершено: roomProviders=${result.storedProviders}, roomModels=${result.storedModels}, restored=${result.restored}, missingCredentials=${result.missingCredentials}, credentialsPresent=${result.credentialsPresent}, credentialsUnreadable=${result.credentialsUnreadable}, providersWithoutModels=${result.providersWithoutModels}, invalidEntries=${result.invalidEntries}"
+                    )
+                    if (result.storedProviders == 0) {
+                        logEvent("provider_registry_empty", "Таблица providers пуста: восстановление не нашло сохранённых подключений; данные Room не изменялись.")
+                    }
+                }
                 .onFailure { logFailure("ProviderRegistry", ErrorCode.STORAGE_ERROR, it) }
             refreshModels()
             launch { projectDao.observeAll().collect { _projects.value = it } }
