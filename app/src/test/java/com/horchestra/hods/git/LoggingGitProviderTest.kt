@@ -126,7 +126,7 @@ class LoggingGitProviderTest {
         assertEquals(0, delegate.commitCalls)
         assertEquals(listOf(false), authorizer.decisions)
         assertEquals("hods.git.commit_changes", central.events.single().eventName)
-        assertEquals(LogEventStatus.FAILED, central.events.single().status)
+        assertEquals(LogEventStatus.REJECTED, central.events.single().status)
     }
 
     @Test
