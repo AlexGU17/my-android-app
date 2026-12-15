@@ -41,6 +41,8 @@ class CentralLoggingManagerTest {
         }.take(limit)
         override suspend fun recentOperations(limit: Int) =
             operations.values.sortedByDescending { it.updatedAt }.take(limit)
+        override suspend fun distinctComponents() = events.map { it.component }.distinct().sorted()
+        override suspend fun distinctProviders() = events.mapNotNull { it.providerId }.distinct().sorted()
         override suspend fun deleteEventsBefore(cutoff: Long) = 0
         override suspend fun deleteOrphanOperationsBefore(cutoff: Long) = 0
         override suspend fun eventCount() = events.size.toLong()
