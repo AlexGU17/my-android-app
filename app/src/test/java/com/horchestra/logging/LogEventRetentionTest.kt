@@ -41,23 +41,34 @@ class LogEventRetentionTest {
         val cutoff = 2_000L
         val expiredOperation = OperationId.create()
         val activeOperation = OperationId.create()
+        val criticalOperation = OperationId.create()
+        val auditOperation = OperationId.create()
         manager.emit(event(expiredOperation, 1_000L))
         manager.emit(event(activeOperation, 3_000L))
+        manager.emit(event(criticalOperation, 1_000L, level = LogLevel.CRITICAL))
+        manager.emit(event(auditOperation, 1_000L, category = LogEventCategory.AUTHORIZATION))
 
-        assertEquals(2L, dao.eventCount())
+        assertEquals(4L, dao.eventCount())
         dao.deleteEventsBefore(cutoff)
         dao.deleteOrphanOperationsBefore(cutoff)
 
-        assertEquals(1L, dao.eventCount())
+        assertEquals(3L, dao.eventCount())
         assertNull(dao.operation(expiredOperation.value))
         assertNotNull(dao.operation(activeOperation.value))
+        assertNotNull(dao.operation(criticalOperation.value))
+        assertNotNull(dao.operation(auditOperation.value))
     }
 
-    private fun event(operationId: OperationId, timestamp: Long) = LogEvent(
+    private fun event(
+        operationId: OperationId,
+        timestamp: Long,
+        level: LogLevel = LogLevel.INFO,
+        category: LogEventCategory = LogEventCategory.LIFECYCLE
+    ) = LogEvent(
         operationId = operationId,
         timestamp = timestamp,
-        level = LogLevel.INFO,
-        category = LogEventCategory.LIFECYCLE,
+        level = level,
+        category = category,
         component = "RetentionTest",
         eventName = "retention.test",
         message = "safe event",
