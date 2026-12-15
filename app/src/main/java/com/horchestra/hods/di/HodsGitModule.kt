@@ -52,8 +52,9 @@ object HodsGitModule {
         errorLogManager: ErrorLogManager,
         exceptionSanitizer: ExceptionSanitizer,
         appVersion: String,
-        activityLogger: HodsActivityLogger
-    ): GitProvider = LoggingGitProvider(GitHubProvider(httpClient, securityManager, errorLogManager, exceptionSanitizer, appVersion), activityLogger)
+        activityLogger: HodsActivityLogger,
+        authorizationGate: HodsAuthorizationGate
+    ): GitProvider = LoggingGitProvider(GitHubProvider(httpClient, securityManager, errorLogManager, exceptionSanitizer, appVersion), activityLogger, authorizationGate)
 
     @Provides
     @Singleton
@@ -64,8 +65,9 @@ object HodsGitModule {
         errorLogManager: ErrorLogManager,
         exceptionSanitizer: ExceptionSanitizer,
         appVersion: String,
-        activityLogger: HodsActivityLogger
-    ): GitProvider = LoggingGitProvider(GitLabProvider(httpClient, securityManager, errorLogManager, exceptionSanitizer, appVersion), activityLogger)
+        activityLogger: HodsActivityLogger,
+        authorizationGate: HodsAuthorizationGate
+    ): GitProvider = LoggingGitProvider(GitLabProvider(httpClient, securityManager, errorLogManager, exceptionSanitizer, appVersion), activityLogger, authorizationGate)
 
     @Provides
     @Singleton
@@ -76,8 +78,9 @@ object HodsGitModule {
         errorLogManager: ErrorLogManager,
         exceptionSanitizer: ExceptionSanitizer,
         appVersion: String,
-        activityLogger: HodsActivityLogger
-    ): GitProvider = LoggingGitProvider(GiteaProvider(httpClient, securityManager, errorLogManager, exceptionSanitizer, appVersion), activityLogger)
+        activityLogger: HodsActivityLogger,
+        authorizationGate: HodsAuthorizationGate
+    ): GitProvider = LoggingGitProvider(GiteaProvider(httpClient, securityManager, errorLogManager, exceptionSanitizer, appVersion), activityLogger, authorizationGate)
 
     @Provides
     @Singleton
