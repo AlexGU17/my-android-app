@@ -89,4 +89,23 @@ class HodsExecutionRecorderTest {
         assertEquals(setOf(parent.id, child.id), events.mapNotNull { it.taskId }.toSet())
     }
 
+    @Test
+    fun childTaskBackfillsMissingLegacyParentOperationId() = runTest {
+        val legacyParent = DevelopmentTaskEntity(
+            id = "legacy-parent", projectId = "project-1", parentTaskId = null,
+            title = "Legacy", description = "Pre-logging task", status = "IN_PROGRESS",
+            priority = 1, assignedAgentId = null, executionMode = "SEQUENTIAL",
+            createdAt = 1L, updatedAt = 1L, operationId = null
+        )
+        database.developmentTaskDao().upsert(legacyParent)
+
+        val child = DefaultDevelopmentTaskRepository(database.developmentTaskDao(), null).createTask(
+            "project-1", legacyParent.id, "Child", "Inherits migrated operation", 1, "SEQUENTIAL", null
+        )
+        val updatedParent = database.developmentTaskDao().getById(legacyParent.id)
+
+        assertEquals(updatedParent?.operationId, child.operationId)
+        org.junit.Assert.assertNotNull(child.operationId)
+    }
+
 }
