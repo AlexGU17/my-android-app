@@ -127,7 +127,6 @@ class DefaultDevelopmentTaskRepository(
             "COMPLETED", "SUCCESS" -> LogEventStatus.SUCCESS
             "FAILED", "ERROR" -> LogEventStatus.FAILED
             "CANCELLED" -> LogEventStatus.CANCELLED
-            "WAITING_APPROVAL" -> LogEventStatus.REJECTED
             else -> LogEventStatus.INFO
         }
         emitTaskEvent(task.copy(operationId = operationId), "hods.task.status_changed", "Изменён статус задачи HODS: ${status.take(48)}", eventStatus)
@@ -151,7 +150,6 @@ class DefaultDevelopmentTaskRepository(
             centralLoggingManager?.emit(
                 LogEvent(
                     operationId = OperationId.parse(task.operationId ?: return),
-                    requestId = task.id,
                     projectId = task.projectId,
                     taskId = task.id,
                     agentId = task.assignedAgentId,
