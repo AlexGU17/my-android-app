@@ -14,7 +14,9 @@ data class GitConnectionConfig(
     val serverUrl: String,
     val credentialSecretId: String,
     val operationId: String = UUID.randomUUID().toString(),
-    val taskId: String? = null
+    val taskId: String? = null,
+    /** Explicit confirmation for a single mutating Git operation; read-only calls ignore it. */
+    val writeAuthorized: Boolean = false
 )
 
 /**
