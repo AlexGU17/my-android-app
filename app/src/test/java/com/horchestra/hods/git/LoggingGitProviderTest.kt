@@ -2,6 +2,7 @@ package com.horchestra.hods.git
 
 import com.horchestra.domain.LogLevel
 import com.horchestra.hods.data.repository.HodsActivityLogger
+import com.horchestra.hods.security.HodsWriteAuthorizer
 import com.horchestra.logging.CentralLoggingManager
 import com.horchestra.logging.LogEvent
 import com.horchestra.logging.LogEventCategory
@@ -29,7 +30,18 @@ class LoggingGitProviderTest {
         ) = emptyList<LogEventEntity>()
     }
 
+    private class FakeWriteAuthorizer(private val confirmed: Boolean) : HodsWriteAuthorizer {
+        val decisions = mutableListOf<Boolean>()
+        override suspend fun authorizeGitWrite(
+            operationId: OperationId, taskId: String?, action: String, confirmedByUser: Boolean
+        ): Boolean {
+            decisions += confirmedByUser
+            return confirmed && confirmedByUser
+        }
+    }
+
     private class FakeGitProvider : GitProvider {
+        var commitCalls = 0
         override val platformType = GitPlatformType.GITHUB
         override suspend fun testConnection(connection: GitConnectionConfig) = GitConnectionTestResult(true)
         override suspend fun listRepositories(connection: GitConnectionConfig) =
@@ -43,7 +55,7 @@ class LoggingGitProviderTest {
         override suspend fun createBranch(connection: GitConnectionConfig, repo: GitRepositoryRef, newBranchName: String, fromRef: String) =
             GitOperationResult.Unsupported("unsupported")
         override suspend fun commitChanges(connection: GitConnectionConfig, repo: GitRepositoryRef, branch: String, changes: List<FileChange>, commitMessage: String) =
-            GitOperationResult.Success("commit-sha")
+            GitOperationResult.Success("commit-sha").also { commitCalls++ }
         override suspend fun createPullRequest(connection: GitConnectionConfig, repo: GitRepositoryRef, request: CreatePullRequestRequest) =
             GitOperationResult.Unsupported("unsupported")
     }
@@ -51,7 +63,7 @@ class LoggingGitProviderTest {
     @Test
     fun gitApiResultUsesConnectionOperationIdAndTaskCorrelation() = runTest {
         val central = RecordingCentral()
-        val provider = LoggingGitProvider(FakeGitProvider(), HodsActivityLogger(central))
+        val provider = LoggingGitProvider(FakeGitProvider(), HodsActivityLogger(central), FakeWriteAuthorizer(true))
         val operationId = OperationId.create()
         val connection = GitConnectionConfig(
             connectionId = "connection-1",
@@ -73,4 +85,45 @@ class LoggingGitProviderTest {
         assertNotNull(event.gitOperationId)
         assertTrue(!event.message.contains("secret-reference"))
     }
+    @Test
+    fun mutatingGitCallIsBlockedWithoutExplicitConfirmation() = runTest {
+        val central = RecordingCentral()
+        val delegate = FakeGitProvider()
+        val authorizer = FakeWriteAuthorizer(false)
+        val provider = LoggingGitProvider(delegate, HodsActivityLogger(central), authorizer)
+        val connection = GitConnectionConfig(
+            "connection-2", GitPlatformType.GITHUB, "https://api.github.com",
+            "secret-reference", OperationId.create().value, "task-2", false
+        )
+        val result = provider.commitChanges(
+            connection, GitRepositoryRef("owner", "repo"), "main",
+            listOf(FileChange("README.md", "safe content", FileChangeType.MODIFY)), "update"
+        )
+        assertTrue(result is GitOperationResult.Error)
+        assertEquals(0, delegate.commitCalls)
+        assertEquals(listOf(false), authorizer.decisions)
+        assertTrue(central.events.isEmpty())
+    }
+
+    @Test
+    fun mutatingGitCallRunsAfterExplicitConfirmation() = runTest {
+        val central = RecordingCentral()
+        val delegate = FakeGitProvider()
+        val authorizer = FakeWriteAuthorizer(true)
+        val provider = LoggingGitProvider(delegate, HodsActivityLogger(central), authorizer)
+        val connection = GitConnectionConfig(
+            "connection-3", GitPlatformType.GITHUB, "https://api.github.com",
+            "secret-reference", OperationId.create().value, "task-3", true
+        )
+        val result = provider.commitChanges(
+            connection, GitRepositoryRef("owner", "repo"), "main",
+            listOf(FileChange("README.md", "safe content", FileChangeType.MODIFY)), "update"
+        )
+        assertTrue(result is GitOperationResult.Success)
+        assertEquals(1, delegate.commitCalls)
+        assertEquals(listOf(true), authorizer.decisions)
+        assertEquals(1, central.events.size)
+        assertEquals(LogEventCategory.GIT, central.events.single().category)
+    }
+
 }
