@@ -26,8 +26,19 @@ import okhttp3.OkHttpClient
 import java.net.URI
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
-data class ProviderRestoreResult(val restored: Int, val missingCredentials: Int, val invalidEntries: Int)
+data class ProviderRestoreResult(
+    val restored: Int,
+    val missingCredentials: Int,
+    val invalidEntries: Int,
+    val storedProviders: Int = 0,
+    val storedModels: Int = 0,
+    val providersWithoutModels: Int = 0,
+    val credentialsPresent: Int = 0,
+    val credentialsUnreadable: Int = 0
+)
 
 enum class ManagedProviderType { OPENAI, OPENAI_COMPATIBLE, DEEPSEEK, QWEN, GIGACHAT, YANDEXGPT }
 
@@ -44,6 +55,8 @@ class ConfiguredProviderRegistry @Inject constructor(
     private val appVersion: String,
     private val gigaChatCertificateStore: GigaChatCertificateStore
 ) {
+    private val restoreMutex = Mutex()
+
     suspend fun addOpenAiCompatible(providerId: String, displayName: String, endpoint: String, modelId: String, apiKey: String) {
         validateCommon(providerId, endpoint, modelId, apiKey)
         saveAndRegister(providerId, displayName, endpoint.trim().trimEnd('/'), listOf(modelId.trim()),
@@ -122,27 +135,67 @@ class ConfiguredProviderRegistry @Inject constructor(
         }
     }
 
-    suspend fun restoreSavedProviders(): ProviderRestoreResult {
+    /**
+     * Rebuilds the in-memory registry from Room. The mutex prevents the two
+     * startup consumers (ChatWorkspace and ProviderSetup) from restoring the
+     * same providers concurrently. Only aggregate counts are returned; no
+     * credentials or secret identifiers are exposed.
+     */
+    suspend fun restoreSavedProviders(): ProviderRestoreResult = restoreMutex.withLock {
         var restored = 0
         var missingCredentials = 0
         var invalidEntries = 0
-        providerDao.getAllForRegistry().forEach { entity ->
+        var storedModels = 0
+        var providersWithoutModels = 0
+        var credentialsPresent = 0
+        var credentialsUnreadable = 0
+
+        val entities = providerDao.getAllForRegistry()
+        entities.forEach { entity ->
             try {
                 val models = modelDao.getForProvider(entity.providerId).map { it.modelId }
-                if (models.isEmpty()) { invalidEntries++; return@forEach }
+                storedModels += models.size
+                if (models.isEmpty()) {
+                    providersWithoutModels++
+                    invalidEntries++
+                    return@forEach
+                }
+
                 val meta = entity.metadataJson?.let { Json.parseToJsonElement(it).jsonObject }
                 val type = meta?.get("type")?.jsonPrimitive?.content
                     ?.let { runCatching { ManagedProviderType.valueOf(it) }.getOrNull() }
                     ?: ManagedProviderType.OPENAI_COMPATIBLE
                 val secretId = secretIdFor(type, entity.providerId)
-                if (securityManager.getSecret(secretId).isNullOrBlank()) { missingCredentials++; return@forEach }
+                if (!securityManager.hasSecret(secretId)) {
+                    missingCredentials++
+                    return@forEach
+                }
+                credentialsPresent++
+                if (securityManager.getSecret(secretId).isNullOrBlank()) {
+                    credentialsUnreadable++
+                    missingCredentials++
+                    return@forEach
+                }
+
                 val folder = meta?.get("folderId")?.jsonPrimitive?.content
                 val config = config(entity.providerId, entity.displayName, entity.endpoint, models, type)
                 register(config, secretId, type, entity.metadataJson, folder)
                 restored++
-            } catch (_: Exception) { invalidEntries++ }
+            } catch (_: Exception) {
+                invalidEntries++
+            }
         }
-        return ProviderRestoreResult(restored, missingCredentials, invalidEntries)
+
+        ProviderRestoreResult(
+            restored = restored,
+            missingCredentials = missingCredentials,
+            invalidEntries = invalidEntries,
+            storedProviders = entities.size,
+            storedModels = storedModels,
+            providersWithoutModels = providersWithoutModels,
+            credentialsPresent = credentialsPresent,
+            credentialsUnreadable = credentialsUnreadable
+        )
     }
 
     suspend fun testConnection(providerId: String): ConnectionResult? = providerManager.testConnection(providerId)
