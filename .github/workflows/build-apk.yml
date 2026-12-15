@@ -7,10 +7,12 @@ on:
       - integration/h-orchestra-unified-2026-12-10
       - feature/stage-1-core-stabilization
       - feature/h-orchestra-logging-system-2.0
+      - fix/apk-artifact-verification-2026-12-15
   pull_request:
     branches:
       - build/h-orchestra-apk-2026-12-10
       - integration/h-orchestra-unified-2026-12-10
+      - feature/h-orchestra-logging-system-2.0
   workflow_dispatch:
 
 permissions:
@@ -25,7 +27,7 @@ jobs:
   build:
     name: Verify and build APK
     # PR emulator-only fixes must not repeat the already successful APK build.
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/build/') || startsWith(github.ref, 'refs/heads/integration/') || github.ref == 'refs/heads/feature/stage-1-core-stabilization' || github.ref == 'refs/heads/feature/h-orchestra-logging-system-2.0'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/build/') || startsWith(github.ref, 'refs/heads/integration/') || github.ref == 'refs/heads/feature/stage-1-core-stabilization' || github.ref == 'refs/heads/feature/h-orchestra-logging-system-2.0' || github.ref == 'refs/heads/fix/apk-artifact-verification-2026-12-15'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     outputs:
