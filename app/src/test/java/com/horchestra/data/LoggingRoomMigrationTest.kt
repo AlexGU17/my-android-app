@@ -240,6 +240,7 @@ class LoggingRoomMigrationTest {
         val audit = database.agentAuditDao().getForTask("legacy-task").single()
         assertEquals("ALLOWED", audit.authorizationDecision)
         assertNotNull(audit.operationId)
+        assertEquals(task?.operationId, audit.operationId)
         assertNotNull(audit.eventId)
 
         val sqlite = database.openHelper.writableDatabase
