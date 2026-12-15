@@ -14,9 +14,15 @@ class LoggingGitProvider(
     override val platformType: GitPlatformType get() = delegate.platformType
 
     override suspend fun testConnection(connection: GitConnectionConfig): GitConnectionTestResult {
-        val result = delegate.testConnection(connection)
-        activityLogger.git(id(connection), connection.taskId, operationId(connection, "test_connection"),
-            "test_connection", result.success, "Проверка соединения завершена")
+        val result = try {
+            delegate.testConnection(connection)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            emitSafely(connection, "test_connection", false, "Проверка соединения завершилась исключением")
+            throw error
+        }
+        emitSafely(connection, "test_connection", result.success, "Проверка соединения завершена")
         return result
     }
 
@@ -67,14 +73,12 @@ class LoggingGitProvider(
         val result = try { call() } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            activityLogger.git(id(connection), connection.taskId, operationId(connection, action),
-                action, false, "Git-операция завершилась исключением")
+            emitSafely(connection, action, false, "Git-операция завершилась исключением")
             throw error
         }
         val success = result is GitOperationResult.Success
-        activityLogger.git(
-            id(connection), connection.taskId, operationId(connection, action),
-            action, success,
+        emitSafely(
+            connection, action, success,
             when (result) {
                 is GitOperationResult.Success -> summary
                 is GitOperationResult.Unsupported -> "Операция не поддерживается платформой"
@@ -84,7 +88,23 @@ class LoggingGitProvider(
         return result
     }
 
-    private fun id(connection: GitConnectionConfig) = OperationId.parse(connection.operationId)
+    private suspend fun emitSafely(
+        connection: GitConnectionConfig,
+        action: String,
+        success: Boolean,
+        summary: String
+    ) {
+        try {
+            activityLogger.git(
+                OperationId.parse(connection.operationId), connection.taskId,
+                operationId(connection, action), action, success, summary
+            )
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // A post-commit diagnostic write must never misreport a successful remote Git side effect.
+        }
+    }
 
     private fun operationId(connection: GitConnectionConfig, action: String) =
         "${connection.connectionId}:${action}:${System.nanoTime()}"
