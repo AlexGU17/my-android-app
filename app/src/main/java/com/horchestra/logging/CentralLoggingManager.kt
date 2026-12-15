@@ -1,0 +1,112 @@
+package com.horchestra.logging
+
+import com.horchestra.data.LogEventEntity
+import com.horchestra.data.LogOperationEntity
+import com.horchestra.data.dao.LogEventDao
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.util.concurrent.ConcurrentHashMap
+import javax.inject.Inject
+import javax.inject.Singleton
+
+data class LogEventFilter(
+    val minimumLevel: com.horchestra.domain.LogLevel = com.horchestra.domain.LogLevel.DEBUG,
+    val enabledCategories: Set<LogEventCategory> = LogEventCategory.entries.toSet(),
+    val excludedComponents: Set<String> = emptySet()
+)
+
+interface CentralLoggingManager {
+    suspend fun emit(event: LogEvent)
+    suspend fun eventsForOperation(operationId: OperationId): List<LogEventEntity>
+    suspend fun recentOperations(limit: Int = 100): List<LogOperationEntity>
+    suspend fun search(
+        from: Long, to: Long, operationId: OperationId? = null,
+        component: String? = null, category: LogEventCategory? = null,
+        level: com.horchestra.domain.LogLevel? = null, limit: Int = 500
+    ): List<LogEventEntity>
+}
+
+/**
+ * Shared Core/HODS event pipeline: normalize -> correlate -> filter -> sanitize -> route to Room.
+ * Existing error_logs and its ErrorLogManager remain untouched and continue serving legacy diagnostics.
+ */
+@Singleton
+class RoomCentralLoggingManager @Inject constructor(
+    private val dao: LogEventDao,
+    private val sanitizer: ExceptionSanitizer
+) : CentralLoggingManager {
+    @Volatile var filter: LogEventFilter = LogEventFilter()
+    private val operationLocks = ConcurrentHashMap<String, Any>()
+    private val json = Json { encodeDefaults = true; explicitNulls = false }
+
+    override suspend fun emit(event: LogEvent) {
+        val normalized = normalize(event)
+        val activeFilter = filter
+        if (normalized.level.ordinal < activeFilter.minimumLevel.ordinal) return
+        if (normalized.category !in activeFilter.enabledCategories) return
+        if (normalized.component in activeFilter.excludedComponents) return
+
+        val safe = sanitize(normalized)
+        val key = safe.operationId.value
+        synchronized(operationLocks.getOrPut(key) { Any() }) {
+            val previous = dao.operation(key)
+            val finished = safe.status in setOf(LogEventStatus.SUCCESS, LogEventStatus.FAILED, LogEventStatus.CANCELLED, LogEventStatus.REJECTED)
+            val operation = LogOperationEntity(
+                operationId = key,
+                traceId = safe.traceId,
+                parentOperationId = previous?.parentOperationId,
+                conversationId = safe.conversationId ?: previous?.conversationId,
+                projectId = safe.projectId ?: previous?.projectId,
+                taskId = safe.taskId ?: previous?.taskId,
+                requestId = safe.requestId ?: previous?.requestId,
+                startedAt = previous?.startedAt ?: safe.timestamp,
+                updatedAt = safe.timestamp,
+                finishedAt = if (finished) safe.timestamp else previous?.finishedAt,
+                status = if (finished) safe.status.name else previous?.status ?: LogEventStatus.STARTED.name,
+                lastComponent = safe.component,
+                lastEventName = safe.eventName,
+                eventCount = (previous?.eventCount ?: 0L) + 1L
+            )
+            dao.persist(safe.toEntity(), operation)
+        }
+    }
+
+    private fun normalize(event: LogEvent): LogEvent = event.copy(
+        eventId = event.eventId.trim(),
+        component = event.component.trim().take(96),
+        eventName = event.eventName.trim().take(128),
+        message = event.message.trim().take(2048),
+        traceId = event.traceId.trim().ifBlank { event.operationId.value },
+        timestamp = event.timestamp.coerceAtLeast(1L),
+        attributes = event.attributes.entries
+            .sortedBy { it.key }
+            .take(LogEvent.MAX_ATTRIBUTES)
+            .associate { it.key.trim().take(LogEvent.MAX_ATTRIBUTE_KEY_LENGTH) to it.value.take(LogEvent.MAX_ATTRIBUTE_VALUE_LENGTH) }
+    )
+
+    private fun sanitize(event: LogEvent): LogEvent = event.copy(
+        message = sanitizer.sanitizeMessage(event.message, emptySet()),
+        exceptionClass = event.exceptionClass?.take(160),
+        errorCode = event.errorCode?.let { sanitizer.sanitizeMessage(it, emptySet()).take(96) },
+        operationStage = event.operationStage?.let { sanitizer.sanitizeMessage(it, emptySet()).take(128) },
+        attributes = event.attributes.mapValues { (_, value) -> sanitizer.sanitizeMessage(value, emptySet()).take(LogEvent.MAX_ATTRIBUTE_VALUE_LENGTH) }
+    )
+
+    private fun LogEvent.toEntity() = LogEventEntity(
+        eventId, operationId.value, timestamp, level.name, category.name, component,
+        eventName, message, status.name, parentEventId, traceId, spanId, requestId,
+        conversationId, projectId, taskId, agentId, providerId, modelId, buildId,
+        testExecutionId, gitOperationId, durationMs, errorCode, exceptionClass,
+        operationStage, json.encodeToString(attributes), schemaVersion
+    )
+
+    override suspend fun eventsForOperation(operationId: OperationId) =
+        dao.eventsForOperation(operationId.value)
+
+    override suspend fun recentOperations(limit: Int) = dao.recentOperations(limit.coerceIn(1, 1000))
+
+    override suspend fun search(
+        from: Long, to: Long, operationId: OperationId?, component: String?,
+        category: LogEventCategory?, level: com.horchestra.domain.LogLevel?, limit: Int
+    ) = dao.search(from, to, operationId?.value, component, category?.name, level?.name, limit.coerceIn(1, 5000))
+}
