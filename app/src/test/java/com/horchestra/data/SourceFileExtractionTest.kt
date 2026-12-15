@@ -1,6 +1,7 @@
 package com.horchestra.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -44,6 +45,22 @@ class SourceFileExtractionTest {
                 "fun main() {\n    println(\"ok\")\n}".toByteArray(Charsets.UTF_8))
             assertEquals("fun main() {\n    println(\"ok\")\n}",
                 DocumentTextExtractor.extract(context, file, "text/plain"))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun extractsSqliteSchemaAndRowsReadOnly() {
+        val file = File.createTempFile("database-", ".sqlite")
+        try {
+            SQLiteDatabase.openOrCreateDatabase(file, null).use { database ->
+                database.execSQL("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)")
+                database.execSQL("INSERT INTO notes(body) VALUES ('hello database')")
+            }
+            val extracted = DocumentTextExtractor.extract(context, file, "application/vnd.sqlite3")
+            org.junit.Assert.assertTrue(extracted.orEmpty().contains("CREATE TABLE notes"))
+            org.junit.Assert.assertTrue(extracted.orEmpty().contains("hello database"))
         } finally {
             file.delete()
         }
