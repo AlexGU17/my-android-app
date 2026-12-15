@@ -28,7 +28,7 @@ class HodsExecutionRecorder @Inject constructor(
             database.codeChangeDao().insertAll(listOf(change))
             activityLogger.codeChange(
                 operationId, task.id, change.id, change.changeType, change.filePath,
-                accepted = change.validationStatus == "VALIDATED"
+                validationStatus = change.validationStatus
             )
         }
     }
