@@ -15,6 +15,7 @@ import com.horchestra.application.ParallelExecutor
 import com.horchestra.embedding.analysis.SemanticSimilarityAnalyzer
 import com.horchestra.embedding.api.EmbeddingProvider
 import com.horchestra.logging.ErrorLogManager
+import com.horchestra.logging.CentralLoggingManager
 import com.horchestra.logging.ExceptionSanitizer
 import com.horchestra.providers.ProviderManager
 import com.horchestra.routing.FilePrototypeRepository
@@ -97,10 +98,11 @@ object OrchestrationModule {
         analysisPipeline: AnalysisPipeline,
         errorLogManager: ErrorLogManager,
         exceptionSanitizer: ExceptionSanitizer,
-        appVersion: String
+        appVersion: String,
+        centralLoggingManager: CentralLoggingManager
     ): Orchestrator = Orchestrator(
         lexicalRouter, complexityEstimator, embeddingProvider, prototypeRepository,
         routeManager, parallelExecutor, repository, analysisPipeline,
-        errorLogManager, exceptionSanitizer, appVersion
+        errorLogManager, exceptionSanitizer, appVersion, centralLoggingManager
     )
 }
