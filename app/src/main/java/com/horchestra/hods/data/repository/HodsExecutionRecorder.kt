@@ -21,16 +21,23 @@ class HodsExecutionRecorder @Inject constructor(
     private val tasks: DevelopmentTaskDao,
     private val activityLogger: HodsActivityLogger
 ) {
-    suspend fun recordCodeChange(change: CodeChangeEntity) {
-        val task = requireTask(change.taskId)
+    suspend fun recordCodeChange(change: CodeChangeEntity) = recordCodeChanges(listOf(change))
+
+    suspend fun recordCodeChanges(changes: List<CodeChangeEntity>) {
+        if (changes.isEmpty()) return
+        val taskIds = changes.map { it.taskId }.distinct()
+        require(taskIds.size == 1) { "A code-change batch must belong to one HODS task" }
+        val task = requireTask(taskIds.single())
         val operationId = operationId(task.operationId)
         database.withTransaction {
-            database.codeChangeDao().insertAll(listOf(change))
-            activityLogger.codeChange(
-                operationId, task.id, change.id, change.changeType,
-                change.filePath.substringAfterLast('/').substringAfterLast('\\').take(96),
-                validationStatus = change.validationStatus
-            )
+            database.codeChangeDao().insertAll(changes)
+            changes.forEach { change ->
+                activityLogger.codeChange(
+                    operationId, task.id, change.id, change.changeType,
+                    change.filePath.substringAfterLast('/').substringAfterLast('\\').take(96),
+                    validationStatus = change.validationStatus
+                )
+            }
         }
     }
 
