@@ -23,7 +23,7 @@ class ErrorLogRetentionWorker(context: Context, params: WorkerParameters) : Coro
             eventDao.deleteOrphanOperationsBefore(cutoff)
             var eventSize = eventDao.estimatedBytes()
             var errorSize = dao.estimatedTotalBytes()
-            val priority = listOf(LogLevel.DEBUG, LogLevel.INFO, LogLevel.WARNING, LogLevel.ERROR, LogLevel.CRITICAL).map { it.name }
+            val priority = listOf(LogLevel.DEBUG, LogLevel.INFO, LogLevel.WARNING, LogLevel.ERROR).map { it.name }
             for (level in priority) {
                 while (eventSize + errorSize > maxBytes) {
                     val errorIds = dao.getOldestIdsByLevels(listOf(level), 100)
