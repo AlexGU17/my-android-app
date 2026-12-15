@@ -6,8 +6,8 @@ import com.horchestra.domain.LogLevel
 import com.horchestra.logging.DefaultExceptionSanitizer
 import com.horchestra.logging.CentralLoggingManager
 import com.horchestra.logging.LogEvent
-import com.horchestra.logging.LogEventEntity
-import com.horchestra.logging.LogOperationEntity
+import com.horchestra.data.LogEventEntity
+import com.horchestra.data.LogOperationEntity
 import com.horchestra.logging.OperationId
 import com.horchestra.logging.ErrorLogManager
 import com.horchestra.logging.ExportFormat
