@@ -61,6 +61,9 @@ interface LogEventDao {
     @Query("SELECT COUNT(*) FROM log_events")
     suspend fun eventCount(): Long
 
+    @Query("UPDATE log_operations SET event_count = (SELECT COUNT(*) FROM log_events WHERE log_events.operation_id = log_operations.operation_id)")
+    suspend fun recalculateOperationEventCounts()
+
     @Query("SELECT COALESCE(SUM(LENGTH(message) + LENGTH(attributes_json) + LENGTH(component) + LENGTH(event_name)), 0) FROM log_events")
     suspend fun estimatedBytes(): Long
 
