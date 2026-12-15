@@ -93,7 +93,7 @@ paths:
       description: |
         Returns the current Agent service state and server-side heartbeat time.
         The Android client polls this endpoint to detect an unavailable Agent;
-        event streaming carries live status changes while connected.
+        the client polls this endpoint to detect an unavailable Agent.
       responses:
         "200":
           description: Current Agent service status.
@@ -169,12 +169,6 @@ paths:
     post:
       tags: [Executions]
       operationId: cancelExecution
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/CancelRequest"
       responses:
         "202":
           description: Cancellation requested; final state is reported asynchronously.
@@ -211,33 +205,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
-  /events:
-    get:
-      tags: [Agent]
-      operationId: streamAgentEvents
-      description: |
-        WebSocket upgrade endpoint. Client authenticates with the bearer
-        credential and supplies last_seen_sequence for reconnect/replay.
-        Event delivery is at-least-once; consumers deduplicate by event_id.
-      parameters:
-        - in: query
-          name: agent_id
-          required: true
-          schema:
-            type: string
-            format: uuid
-        - in: query
-          name: last_seen_sequence
-          required: false
-          schema:
-            type: integer
-            minimum: 0
-      responses:
-        "101":
-          description: WebSocket connection established.
-        "401":
-          description: Authentication failed.
-
 components:
   securitySchemes:
     agentBearer:
@@ -351,7 +318,7 @@ components:
           uniqueItems: true
           items:
             type: string
-            enum: [WORKSPACE_INSPECT, CODE_CHANGE, BUILD, TEST, SNAPSHOT_CREATE, SNAPSHOT_RESTORE]
+            enum: [WORKSPACE_INSPECT, CODE_CHANGE, BUILD, TEST]
         agent_version:
           type: string
           minLength: 1
@@ -385,7 +352,7 @@ components:
     ExecutionRequest:
       type: object
       additionalProperties: false
-      required: [schema_version, execution_id, task_id, project_id, operation_id, agent_id, action, workspace_ref, parameters, timeout_seconds, policy_snapshot]
+      required: [schema_version, execution_id, task_id, project_id, operation_id, trace_id, agent_id, action, workspace_ref, parameters, timeout_seconds, policy_snapshot]
       properties:
         schema_version:
           type: integer
@@ -402,12 +369,25 @@ components:
         operation_id:
           type: string
           format: uuid
+        trace_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        parent_operation_id:
+          type: [string, "null"]
+          format: uuid
+        conversation_id:
+          type: [string, "null"]
+          maxLength: 128
+        request_id:
+          type: [string, "null"]
+          maxLength: 128
         agent_id:
           type: string
           format: uuid
         action:
           type: string
-          enum: [WORKSPACE_INSPECT, CODE_CHANGE, BUILD, TEST, SNAPSHOT_CREATE, SNAPSHOT_RESTORE]
+          enum: [WORKSPACE_INSPECT, CODE_CHANGE, BUILD, TEST]
         workspace_ref:
           type: string
           minLength: 1
@@ -436,7 +416,7 @@ components:
               uniqueItems: true
               items:
                 type: string
-                enum: [WORKSPACE_INSPECT, CODE_CHANGE, BUILD, TEST, SNAPSHOT_CREATE, SNAPSHOT_RESTORE]
+                enum: [WORKSPACE_INSPECT, CODE_CHANGE, BUILD, TEST]
             approval_id:
               type: [string, "null"]
               format: uuid
@@ -454,6 +434,10 @@ components:
         operation_id:
           type: string
           format: uuid
+        trace_id:
+          type: string
+          minLength: 1
+          maxLength: 128
         agent_id:
           type: string
           format: uuid
@@ -480,7 +464,7 @@ components:
     ExecutionResult:
       type: object
       additionalProperties: false
-      required: [execution_id, operation_id, final_state, started_at, finished_at, result_summary, artifacts]
+      required: [execution_id, operation_id, trace_id, final_state, started_at, finished_at, result_summary, artifacts]
       properties:
         execution_id:
           type: string
@@ -488,6 +472,19 @@ components:
         operation_id:
           type: string
           format: uuid
+        trace_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        parent_operation_id:
+          type: [string, "null"]
+          format: uuid
+        conversation_id:
+          type: [string, "null"]
+          maxLength: 128
+        request_id:
+          type: [string, "null"]
+          maxLength: 128
         final_state:
           type: string
           enum: [SUCCEEDED, FAILED, CANCELLED, TIMED_OUT, REJECTED, RECOVERY_REQUIRED]
@@ -504,8 +501,8 @@ components:
           maxLength: 2048
         metrics:
           type: object
-          additionalProperties:
-            type: [integer, number, string, boolean]
+          description: Action-specific metrics, including changed-file lists and test counts.
+          additionalProperties: true
         artifacts:
           type: array
           items:
