@@ -56,7 +56,7 @@ class RoomCentralLoggingManager @Inject constructor(
             val operation = LogOperationEntity(
                 operationId = key,
                 traceId = safe.traceId,
-                parentOperationId = previous?.parentOperationId,
+                parentOperationId = safe.parentOperationId?.value ?: previous?.parentOperationId,
                 conversationId = safe.conversationId ?: previous?.conversationId,
                 projectId = safe.projectId ?: previous?.projectId,
                 taskId = safe.taskId ?: previous?.taskId,
@@ -91,7 +91,10 @@ class RoomCentralLoggingManager @Inject constructor(
         exceptionClass = event.exceptionClass?.take(160),
         errorCode = event.errorCode?.let { sanitizer.sanitizeMessage(it, emptySet()).take(96) },
         operationStage = event.operationStage?.let { sanitizer.sanitizeMessage(it, emptySet()).take(128) },
-        attributes = event.attributes.mapValues { (_, value) -> sanitizer.sanitizeMessage(value, emptySet()).take(LogEvent.MAX_ATTRIBUTE_VALUE_LENGTH) }
+        attributes = event.attributes.mapValues { (key, value) ->
+            if (key.contains(Regex("(?i)(token|secret|password|passwd|api[_-]?key|authorization|cookie)"))) "***"
+            else sanitizer.sanitizeMessage(value, emptySet()).take(LogEvent.MAX_ATTRIBUTE_VALUE_LENGTH)
+        }
     )
 
     private fun LogEvent.toEntity() = LogEventEntity(
