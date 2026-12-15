@@ -8,6 +8,7 @@ import com.horchestra.domain.LogLevel
 import com.horchestra.hods.data.repository.HodsAuditLogger
 import com.horchestra.logging.DefaultExceptionSanitizer
 import com.horchestra.logging.OperationId
+import com.horchestra.logging.OperationContext
 import com.horchestra.logging.RoomCentralLoggingManager
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -69,4 +70,40 @@ class HodsAuthorizationGateTest {
         assertEquals(operationId.value, audit.operationId)
         assertEquals(LogLevel.INFO.name, database.logEventDao().eventsForOperation(operationId.value).single().level)
     }
+    @Test
+    fun deniedDecisionPreservesFullOperationContext() = runTest {
+        val parent = OperationId.create()
+        val context = OperationContext(
+            operationId = operationId,
+            traceId = "trace-hods-test",
+            parentOperationId = parent,
+            conversationId = "conversation-7",
+            projectId = "project-7",
+            taskId = "task-context",
+            requestId = "request-7"
+        )
+
+        try {
+            gate.requireAllowed(
+                operationId = operationId,
+                taskId = "task-context",
+                agentId = "agent-7",
+                action = "agent.execute.CODE_CHANGE",
+                allowed = false,
+                safeReason = "Approval missing",
+                context = context
+            )
+        } catch (_: IllegalStateException) {
+            // Expected: audit must already be durable.
+        }
+
+        val event = database.logEventDao().eventsForOperation(operationId.value).single()
+        assertEquals("trace-hods-test", event.traceId)
+        assertEquals(parent.value, event.parentOperationId)
+        assertEquals("conversation-7", event.conversationId)
+        assertEquals("project-7", event.projectId)
+        assertEquals("task-context", event.taskId)
+        assertEquals("request-7", event.requestId)
+    }
+
 }
