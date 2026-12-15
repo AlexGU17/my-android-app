@@ -105,21 +105,28 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
             .put("allowed_actions", JSONArray(allowedActions))
             .put("approval_id", if (action == "CODE_CHANGE") approvalId else JSONObject.NULL)
         val executionId = UUID.randomUUID().toString()
-        val result = client.execute(
-            connection,
-            HodsAgentExecutionRequest(
-                executionId = executionId,
-                taskId = task.id,
-                projectId = project.id,
-                operationId = operationId.value,
-                agentId = agent.id,
-                action = action,
-                workspaceRef = project.id,
-                parameters = parameters,
-                timeoutSeconds = timeoutSeconds.coerceIn(1, 86400),
-                policySnapshot = policySnapshot
-            )
-        )
+        val result = try {
+            client.execute(
+                connection,
+                HodsAgentExecutionRequest(
+                    executionId = executionId,
+                    taskId = task.id,
+                    projectId = project.id,
+                    operationId = operationId.value,
+                    agentId = agent.id,
+                    action = action,
+                    workspaceRef = project.id,
+                    parameters = parameters,
+                    timeoutSeconds = timeoutSeconds.coerceIn(1, 86400),
+                    policySnapshot = policySnapshot
+                )
+            ).also {
+                agents.updateHeartbeat(agent.id, "ONLINE", System.currentTimeMillis())
+            }
+        } catch (error: Exception) {
+            agents.updateHeartbeat(agent.id, "OFFLINE", System.currentTimeMillis())
+            throw error
+        }
         require(result.operationId == operationId.value) {
             "HODS Agent result has a mismatched operation_id"
         }
