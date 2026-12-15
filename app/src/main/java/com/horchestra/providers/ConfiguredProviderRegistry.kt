@@ -119,6 +119,10 @@ class ConfiguredProviderRegistry @Inject constructor(
         type: ManagedProviderType, metadata: String?, folderId: String? = null
     ) {
         require(models.isNotEmpty() && models.all { it.isNotBlank() }) { "Укажи корректные ID моделей." }
+        // Snapshot the previous state so a failed edit cannot destroy a working provider.
+        val previousProvider = providerDao.getById(id)
+        val previousModels = modelDao.getForProvider(id)
+        val previousSecret = if (securityManager.hasSecret(secretId)) securityManager.getSecret(secretId) else null
         securityManager.storeSecret(secretId, secret)
         try {
             val config = config(id, name, endpoint, models, type)
@@ -128,9 +132,22 @@ class ConfiguredProviderRegistry @Inject constructor(
             register(config, secretId, type, metadata, folderId)
         } catch (error: Exception) {
             providerManager.unregister(id)
-            runCatching { modelDao.deleteForProvider(id) }
-            runCatching { providerDao.delete(id) }
-            runCatching { securityManager.deleteSecret(secretId) }
+            runCatching {
+                modelDao.deleteForProvider(id)
+                if (previousProvider != null) providerDao.upsert(previousProvider) else providerDao.delete(id)
+                if (previousModels.isNotEmpty()) modelDao.upsertAll(previousModels)
+                if (previousSecret != null) securityManager.storeSecret(secretId, previousSecret)
+                else securityManager.deleteSecret(secretId)
+                if (previousProvider != null && previousSecret != null) {
+                    val oldMeta = previousProvider.metadataJson?.let { Json.parseToJsonElement(it).jsonObject }
+                    val oldTypeName = oldMeta?.get("type")?.jsonPrimitive?.content
+                    val oldType = oldTypeName?.let { ManagedProviderType.valueOf(it) } ?: ManagedProviderType.OPENAI_COMPATIBLE
+                    val oldFolder = oldMeta?.get("folderId")?.jsonPrimitive?.content
+                    val oldConfig = config(previousProvider.providerId, previousProvider.displayName,
+                        previousProvider.endpoint, previousModels.map { it.modelId }, oldType)
+                    register(oldConfig, secretId, oldType, previousProvider.metadataJson, oldFolder)
+                }
+            }
             throw error
         }
     }
@@ -162,9 +179,11 @@ class ConfiguredProviderRegistry @Inject constructor(
                 }
 
                 val meta = entity.metadataJson?.let { Json.parseToJsonElement(it).jsonObject }
-                val type = meta?.get("type")?.jsonPrimitive?.content
-                    ?.let { runCatching { ManagedProviderType.valueOf(it) }.getOrNull() }
-                    ?: ManagedProviderType.OPENAI_COMPATIBLE
+                val storedType = meta?.get("type")?.jsonPrimitive?.content
+                // Default only legacy entries with no type; never guess an explicit unknown type.
+                val type = if (storedType == null) ManagedProviderType.OPENAI_COMPATIBLE
+                    else runCatching { ManagedProviderType.valueOf(storedType) }.getOrNull()
+                        ?: run { invalidEntries++; return@forEach }
                 val secretId = secretIdFor(type, entity.providerId)
                 if (!securityManager.hasSecret(secretId)) {
                     missingCredentials++
