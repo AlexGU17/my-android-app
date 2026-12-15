@@ -162,7 +162,7 @@ class LoggingGitProviderTest {
         var failedClosed = false
         try {
             provider.commitChanges(
-                connection(writeAuthorized = true),
+                connection(authorizedWriteAction = "git.commit_changes"),
                 GitRepositoryRef("owner", "repo"),
                 "main",
                 listOf(FileChange("README.md", "safe content", FileChangeType.MODIFY)),
