@@ -155,6 +155,40 @@ class HodsExecutionRecorderTest {
     }
 
     @Test
+    fun coreHandoffBackfillsLegacyParentWithTheCoreOperationId() = runTest {
+        val central = RoomCentralLoggingManager(database.logEventDao(), DefaultExceptionSanitizer())
+        val projects = DefaultDevelopmentProjectRepository(database.developmentProjectDao())
+        val tasks = DefaultDevelopmentTaskRepository(database.developmentTaskDao(), central)
+        val project = projects.createProject(
+            name = "Legacy parent handoff", description = null, projectType = "KOTLIN",
+            workspacePath = "/workspace", defaultBranch = "main",
+            repositoryId = null, executionPolicy = "{}"
+        )
+        val legacyParent = DevelopmentTaskEntity(
+            id = "legacy-core-parent", projectId = project.id, parentTaskId = null,
+            title = "Legacy parent", description = "No historical operation ID",
+            status = "IN_PROGRESS", priority = 1, assignedAgentId = null,
+            executionMode = "SEQUENTIAL", createdAt = 1L, updatedAt = 1L,
+            operationId = null
+        )
+        database.developmentTaskDao().upsert(legacyParent)
+        val coreContext = OperationContext.newUserOperation()
+        val useCase = CreateHodsTaskFromCoreUseCase(projects, tasks)
+
+        val child = useCase(
+            operationContext = coreContext,
+            projectId = project.id,
+            title = "Core child",
+            description = "Use Core ID for legacy parent",
+            parentTaskId = legacyParent.id
+        )
+
+        assertEquals(coreContext.operationId.value, child.operationId)
+        assertEquals(coreContext.operationId.value,
+            database.developmentTaskDao().getById(legacyParent.id)?.operationId)
+    }
+
+    @Test
     fun childTaskBackfillsMissingLegacyParentOperationId() = runTest {
         val legacyParent = DevelopmentTaskEntity(
             id = "legacy-parent", projectId = "project-1", parentTaskId = null,
