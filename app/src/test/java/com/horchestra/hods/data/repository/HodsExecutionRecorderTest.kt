@@ -68,4 +68,23 @@ class HodsExecutionRecorderTest {
         assertEquals(setOf("CODE_CHANGE", "BUILD", "TEST"), events.map { it.category }.toSet())
         assertEquals(setOf(task.id), events.map { it.taskId }.toSet())
     }
+    @Test
+    fun childTaskInheritsParentOperationAndCoreBridgeKeepsSuppliedId() = runTest {
+        val central = RoomCentralLoggingManager(database.logEventDao(), DefaultExceptionSanitizer())
+        val repository = DefaultDevelopmentTaskRepository(database.developmentTaskDao(), central)
+        val rootOperation = OperationId.create()
+        val parent = repository.createTask(
+            "project-1", null, "Core initiated", "root task", 1, "SEQUENTIAL", rootOperation.value
+        )
+        val child = repository.createTask(
+            "project-1", parent.id, "Child", "child task", 1, "SEQUENTIAL", null
+        )
+
+        assertEquals(rootOperation.value, parent.operationId)
+        assertEquals(parent.operationId, child.operationId)
+        val events = database.logEventDao().eventsForOperation(rootOperation.value)
+        assertEquals(2, events.size)
+        assertEquals(setOf(parent.id, child.id), events.mapNotNull { it.taskId }.toSet())
+    }
+
 }
