@@ -10,6 +10,7 @@ import com.horchestra.logging.LogEvent
 import com.horchestra.logging.LogEventCategory
 import com.horchestra.logging.LogEventStatus
 import com.horchestra.logging.OperationId
+import com.horchestra.logging.OperationContext
 import java.util.UUID
 
 /**
@@ -27,7 +28,8 @@ class HodsAuditLogger(
         operationId: OperationId,
         eventName: String,
         safeMessage: String,
-        level: LogLevel = if (entry.authorizationDecision == "DENIED") LogLevel.WARNING else LogLevel.INFO
+        level: LogLevel = if (entry.authorizationDecision == "DENIED") LogLevel.WARNING else LogLevel.INFO,
+        context: OperationContext? = null
     ): String {
         require(eventName.isNotBlank())
         require(safeMessage.isNotBlank())
@@ -55,7 +57,12 @@ class HodsAuditLogger(
                 "REQUIRES_CONFIRMATION" -> LogEventStatus.STARTED
                 else -> LogEventStatus.INFO
             },
-            taskId = entry.taskId,
+            traceId = context?.traceId ?: operationId.value,
+            parentOperationId = context?.parentOperationId,
+            conversationId = context?.conversationId,
+            projectId = context?.projectId,
+            taskId = context?.taskId ?: entry.taskId,
+            requestId = context?.requestId,
             agentId = entry.agentId,
             attributes = mapOf(
                 "authorization_decision" to entry.authorizationDecision.take(64),
