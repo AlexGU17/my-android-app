@@ -64,6 +64,9 @@ interface LogEventDao {
     @Query("SELECT COALESCE(SUM(LENGTH(message) + LENGTH(attributes_json) + LENGTH(component) + LENGTH(event_name)), 0) FROM log_events")
     suspend fun estimatedBytes(): Long
 
+    @Query("SELECT event_id FROM log_events WHERE level IN (:levels) ORDER BY timestamp ASC LIMIT :limit")
+    suspend fun oldestEventIdsByLevels(levels: List<String>, limit: Int): List<String>
+
     @Query("SELECT event_id FROM log_events ORDER BY timestamp ASC LIMIT :limit")
     suspend fun oldestEventIds(limit: Int): List<String>
 
