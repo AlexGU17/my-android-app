@@ -8,6 +8,8 @@ import com.horchestra.hods.git.GitPlatformType
 import com.horchestra.hods.git.GitProvider
 import com.horchestra.hods.security.HodsSecrets
 import com.horchestra.security.SecurityManager
+import com.horchestra.hods.security.HodsAuthorizationGate
+import com.horchestra.logging.OperationId
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
@@ -35,7 +37,7 @@ interface GitConnectionRepository {
     fun providerFor(platformType: GitPlatformType): GitProvider
 
     /** Собирает GitConnectionConfig для вызова GitProvider — не раскрывает сам токен наружу. */
-    fun toConfig(connection: GitConnectionEntity): GitConnectionConfig
+    fun toConfig(connection: GitConnectionEntity, operationId: String = OperationId.create().value): GitConnectionConfig
 }
 
 class DefaultGitConnectionRepository(
@@ -43,7 +45,8 @@ class DefaultGitConnectionRepository(
     private val securityManager: SecurityManager,
     private val githubProvider: GitProvider,
     private val gitlabProvider: GitProvider,
-    private val giteaProvider: GitProvider
+    private val giteaProvider: GitProvider,
+    private val authorizationGate: HodsAuthorizationGate
 ) : GitConnectionRepository {
 
     override fun observeConnections(): Flow<List<GitConnectionEntity>> = gitConnectionDao.observeAll()
@@ -57,6 +60,13 @@ class DefaultGitConnectionRepository(
         token: String
     ): GitConnectionEntity {
         val id = UUID.randomUUID().toString()
+        val operationId = OperationId.create()
+        authorizationGate.recordDecision(
+            operationId, null, null, "hods.git_connection.create",
+            "platform=${platformType.name}; server=${serverUrl.take(96)}",
+            HodsAuthorizationGate.Decision.CONFIRMED_BY_USER,
+            "Пользователь подтвердил создание Git-подключения"
+        )
         // Токен — ТОЛЬКО в SecurityManager (Keystore/AES-GCM), никогда не в Room (§7.6, §12.5).
         securityManager.storeSecret(HodsSecrets.tokenSecretId(id), token)
         val entity = GitConnectionEntity(
@@ -76,12 +86,23 @@ class DefaultGitConnectionRepository(
         val entity = gitConnectionDao.getById(connectionId)
             ?: return GitConnectionTestResult(success = false, message = "Подключение не найдено")
         val provider = providerFor(GitPlatformType.valueOf(entity.providerType))
-        val result = provider.testConnection(toConfig(entity))
+        val operationId = OperationId.create()
+        authorizationGate.recordDecision(
+            operationId, null, null, "hods.git_connection.test", "connection_id=${connectionId.take(64)}",
+            HodsAuthorizationGate.Decision.ALLOWED, "Проверка соединения инициирована пользователем"
+        )
+        val result = provider.testConnection(toConfig(entity, operationId.value))
         gitConnectionDao.updateStatus(connectionId, if (result.success) "CONNECTED" else "ERROR")
         return result
     }
 
     override suspend fun deleteConnection(connectionId: String) {
+        val operationId = OperationId.create()
+        authorizationGate.recordDecision(
+            operationId, null, null, "hods.git_connection.delete", "connection_id=${connectionId.take(64)}",
+            HodsAuthorizationGate.Decision.CONFIRMED_BY_USER,
+            "Пользователь подтвердил удаление Git-подключения"
+        )
         securityManager.deleteSecret(HodsSecrets.tokenSecretId(connectionId))
         gitConnectionDao.delete(connectionId)
     }
@@ -92,10 +113,11 @@ class DefaultGitConnectionRepository(
         GitPlatformType.GITEA -> giteaProvider
     }
 
-    override fun toConfig(connection: GitConnectionEntity): GitConnectionConfig = GitConnectionConfig(
+    override fun toConfig(connection: GitConnectionEntity, operationId: String): GitConnectionConfig = GitConnectionConfig(
         connectionId = connection.id,
         platformType = GitPlatformType.valueOf(connection.providerType),
         serverUrl = connection.serverUrl,
-        credentialSecretId = connection.credentialReference
+        credentialSecretId = connection.credentialReference,
+        operationId = operationId
     )
 }
