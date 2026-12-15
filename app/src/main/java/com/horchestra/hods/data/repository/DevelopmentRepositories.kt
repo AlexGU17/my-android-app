@@ -112,7 +112,7 @@ class DefaultDevelopmentTaskRepository(
             executionMode = executionMode,
             createdAt = now,
             updatedAt = now,
-            operationId = operationId ?: OperationId.create().value
+            operationId = operationId?.let { OperationId.parse(it).value } ?: OperationId.create().value
         )
         dao.upsert(entity)
         emitTaskEvent(entity, "hods.task.created", "Задача HODS создана", LogEventStatus.STARTED)
@@ -146,10 +146,12 @@ class DefaultDevelopmentTaskRepository(
         message: String,
         status: LogEventStatus
     ) {
+        val rawOperationId = task.operationId ?: return
+        val operationId = runCatching { OperationId.parse(rawOperationId) }.getOrNull() ?: return
         runCatching {
             centralLoggingManager?.emit(
                 LogEvent(
-                    operationId = OperationId.parse(task.operationId ?: return),
+                    operationId = operationId,
                     projectId = task.projectId,
                     taskId = task.id,
                     agentId = task.assignedAgentId,
