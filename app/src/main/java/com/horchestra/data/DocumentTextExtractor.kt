@@ -2,6 +2,7 @@ package com.horchestra.data
 
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import android.graphics.BitmapFactory
 import android.util.Xml
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -50,7 +51,8 @@ object DocumentTextExtractor {
 
     /** Read a SQLite database in read-only mode and expose bounded schema/data context. */
     private fun extractSqlite(file: File): String? {
-        return SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { database ->
+        return try {
+            SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { database ->
             val tables = database.rawQuery(
                 "SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
                 null
@@ -80,6 +82,11 @@ object DocumentTextExtractor {
                     append('\n')
                 }
             }.take(MAX_TEXT_CHARS).trim().takeIf(String::isNotBlank)
+            }
+        } catch (_: SQLiteException) {
+            // A .sqlite extension does not guarantee a valid SQLite database.
+            // Reject corrupt or unrelated files without failing attachment parsing.
+            null
         }
     }
 
