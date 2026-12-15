@@ -9,6 +9,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import com.horchestra.security.SecurityManager
+import com.horchestra.hods.security.HodsSecrets
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -34,6 +36,8 @@ data class HodsAgentExecutionRequest(
     val policySnapshot: JSONObject
 )
 
+data class HodsAgentPairingResult(val agentId: String, val connection: HodsAgentConnection, val capabilities: List<String>)
+
 data class HodsAgentExecutionResult(
     val executionId: String,
     val operationId: String,
@@ -55,6 +59,56 @@ class HodsAgentClient @Inject constructor(
     private val baseClient: OkHttpClient
 ) {
     private val jsonType = "application/json; charset=utf-8".toMediaType()
+
+    suspend fun pair(
+        baseUrl: String,
+        pairingCode: String,
+        clientInstanceId: String,
+        certificatePin: String,
+        securityManager: SecurityManager
+    ): HodsAgentPairingResult = withContext(Dispatchers.IO) {
+        require(pairingCode.isNotBlank()) { "HODS Agent pairing code is required" }
+        require(certificatePin.isNotBlank()) { "HODS Agent TLS pin is required" }
+        val base = baseUrl.trimEnd('/')
+        val uri = java.net.URI(base)
+        require(uri.scheme.equals("https", true) && !uri.host.isNullOrBlank()) {
+            "HODS Agent URL must use HTTPS"
+        }
+        val pinned = baseClient.newBuilder()
+            .certificatePinner(CertificatePinner.Builder().add(uri.host, "sha256/$certificatePin").build())
+            .build()
+        val body = JSONObject()
+            .put("pairing_code", pairingCode)
+            .put("client_instance_id", clientInstanceId)
+            .toString().toRequestBody(jsonType)
+        val request = Request.Builder().url("$base/api/v1/pair").post(body)
+            .header("Accept", "application/json").build()
+        val paired = pinned.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) throw IllegalStateException("HODS Agent pairing HTTP \${response.code}: \${text.take(256)}")
+            JSONObject(text)
+        }
+        val agentId = paired.getString("agent_id")
+        val credential = paired.getString("credential")
+        require(paired.getString("tls_fingerprint") == certificatePin) {
+            "HODS Agent TLS fingerprint differs from the pinned certificate"
+        }
+        val connection = HodsAgentConnection(base, credential, certificatePin)
+        val identity = call(pinned, connection, "$base/api/v1/agent", "GET")
+        require(identity.optString("agent_id") == agentId &&
+            identity.optString("platform") == "ASTRA_LINUX" &&
+            identity.optString("os_release") == "1.8.6") {
+            "Paired endpoint is not a supported Astra Linux SE 1.8.6 HODS Agent"
+        }
+        securityManager.storeSecret(HodsSecrets.agentTokenSecretId(agentId), credential)
+        HodsAgentPairingResult(
+            agentId = agentId,
+            connection = connection.copy(bearerToken = ""),
+            capabilities = identity.optJSONArray("capabilities")?.let { values ->
+                (0 until values.length()).map { values.optString(it) }
+            } ?: emptyList()
+        )
+    }
 
     suspend fun execute(
         connection: HodsAgentConnection,
