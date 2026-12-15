@@ -247,7 +247,7 @@ class Orchestrator(
         message: String,
         status: LogEventStatus
     ) {
-        runCatching {
+        try {
             centralLoggingManager?.emit(
                 LogEvent(
                     operationId = context.operationContext.operationId,
@@ -262,6 +262,10 @@ class Orchestrator(
                     status = status
                 )
             )
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Legacy error logging remains the fallback if the central diagnostic sink is unavailable.
         }
     }
 
