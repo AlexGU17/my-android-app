@@ -63,21 +63,21 @@ object DocumentTextExtractor {
             buildString {
                 tables.forEach { (tableName, createSql) ->
                     if (length >= MAX_TEXT_CHARS) return@forEach
-                    append("Таблица: ").append(tableName).append('\\n')
-                    if (!createSql.isNullOrBlank()) append(createSql).append('\\n')
-                    val safeName = tableName.replace("\\"", "\\"\\"")
-                    database.rawQuery("SELECT * FROM \\"$safeName\\" LIMIT 100", null).use { cursor ->
+                    append("Таблица: ").append(tableName).append('\n')
+                    if (!createSql.isNullOrBlank()) append(createSql).append('\n')
+                    val safeName = tableName.replace("\"", "\"\"")
+                    database.rawQuery("SELECT * FROM \"$safeName\" LIMIT 100", null).use { cursor ->
                         val columns = cursor.columnNames
-                        append(columns.joinToString(" | ")).append('\\n')
+                        append(columns.joinToString(" | ")).append('\n')
                         var rowCount = 0
                         while (cursor.moveToNext() && rowCount < 100 && length < MAX_TEXT_CHARS) {
                             append(columns.indices.joinToString(" | ") { index ->
                                 if (cursor.isNull(index)) "NULL" else cursor.getString(index).orEmpty().take(2000)
-                            }).append('\\n')
+                            }).append('\n')
                             rowCount++
                         }
                     }
-                    append('\\n')
+                    append('\n')
                 }
             }.take(MAX_TEXT_CHARS).trim().takeIf(String::isNotBlank)
         }
