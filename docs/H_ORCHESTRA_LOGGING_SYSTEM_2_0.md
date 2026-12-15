@@ -261,9 +261,10 @@ HODS sources ─┘             |
 
 Сохранить текущие настройки срока и максимального объёма, но распространить политику на единое хранилище.
 
-- Обычные DEBUG/INFO удаляются первыми.
-- WARNING/ERROR сохраняются дольше в пределах заданной политики.
-- CRITICAL и обязательный audit имеют отдельные гарантии хранения.
+- Обычные DEBUG/INFO удаляются первыми, затем WARNING/ERROR.
+- CRITICAL не удаляется автоматической age/size-ротацией.
+- События категорий AUTHORIZATION и SECURITY не удаляются общей retention-политикой.
+- При превышении лимита только защищёнными записями допустимо превышение maxBytes: сохранность критического аудита важнее жёсткого лимита.
 - События одной операции не должны становиться бессвязными без явной маркировки частичной истории.
 - Ротация пакетная, транзакционная и идемпотентная.
 - Ошибка обслуживания фиксируется безопасно и не запускает бесконечный цикл повторов.
@@ -285,8 +286,11 @@ HODS sources ─┘             |
 - [x] Зарегистрировать `CentralLoggingManager` как singleton через Hilt.
 - [x] Сохранить `RoomErrorLogManager`, `error_logs`, `agent_audit` и существующий интерфейс без изменений.
 - [x] Добавить Robolectric-тест миграции Room 2→4 с проверкой сохранения legacy `error_logs`/`agent_audit`.
+- [x] Добавить тесты retention: истечение срока, сохранение CRITICAL и AUTHORIZATION.
+- [x] Добавить тесты JSON/TXT formatter и ZIP состава экспорта.
+- [x] Добавить тест fail-closed для authorization при сбое durable audit.
 - [ ] Выполнить локальную компиляцию и прогнать все тесты.
-- [x] Подключить Orchestrator и ParallelExecutor к центральному pipeline; `operation_id` отделён от `request_id`.
+- [x] Подключить Orchestrator и ParallelExecutor к центральному pipeline; `operation_id` отделён от `request_id`; ParallelExecutor публикует результаты провайдеров SUCCESS/ERROR/CANCELLED.
 - [x] Добавить HODS task operation_id и события жизненного цикла задач.
 - [x] Добавить durable HODS audit bridge для записи канонического события и `agent_audit` в одной Room-транзакции.
 - [x] Подключить доступные user-confirmed Git connection authorization decisions к `HodsAuditLogger`.
@@ -311,7 +315,7 @@ HODS sources ─┘             |
 - [x] Расширить существующий Diagnostics UI без удаления legacy журнала ошибок.
 - [x] Добавить Unified Search по operation_id, периоду, level, component и provider.
 - [x] Обновить JSON/TXT/ZIP для канонических событий; ZIP содержит operations.json.
-- [x] Распространить retention/rotation на `log_events` и `log_operations`, применяя единый лимит размера к legacy и canonical журналам.
+- [x] Распространить retention/rotation на `log_events` и `log_operations`, применяя единый лимит размера к legacy и canonical журналам и защищая CRITICAL/AUTHORIZATION/SECURITY.
 
 ### Этап F — тестирование и приёмка
 - Добавить архитектурные, unit, Room migration, integration и security tests.
