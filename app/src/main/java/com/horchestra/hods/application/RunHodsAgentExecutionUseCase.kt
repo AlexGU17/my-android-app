@@ -70,7 +70,6 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
             requestId = operationContext.requestId ?: persistedOperation?.requestId
         )
         require(task.assignedAgentId == agent.id) { "HODS task is not assigned to this agent" }
-        require(agent.status == "ONLINE") { "HODS agent is not online" }
         require(agent.platform.equals("ASTRA_LINUX", true) || agent.platform.equals("LINUX", true)) {
             "This execution profile requires the Astra Linux agent"
         }
