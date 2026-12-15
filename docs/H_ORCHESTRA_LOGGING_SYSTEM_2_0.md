@@ -1,7 +1,7 @@
 # H-Orchestra Logging System 2.0
 ## Инженерный этап: единое комплексное логирование H-Orchestra Core + HODS
 
-**Статус:** этапы A–B реализованы; интеграция Core/HODS, диагностика и retention расширены. Central Logging Manager подключён к Orchestrator и ParallelExecutor. HODS получил наследование `operation_id` задач, `HodsAuthorizationGate` с durable audit для пользовательских операций Git-подключений, `LoggingGitProvider` для GitHub/GitLab/Gitea и `HodsExecutionRecorder` для Code Changes/Build/Test. `createTaskFromOperation(OperationContext)` обеспечивает передачу Core operation ID; дочерние задачи наследуют ID родителя. Room schema — версия 4; миграции 2→3 и 3→4 сохраняют `error_logs` и `agent_audit`. Diagnostics UI показывает единый поток и поиск по operation_id; JSON/TXT/ZIP включают канонические события, ZIP — сводки операций. Retention worker удаляет устаревшие события и применяет общий лимит размера с приоритетом уровней. Добавлены тесты для HODS audit/security, code/build/test correlation, миграции 2→4, retention, JSON/TXT и ZIP. **Остаются:** подключение `HodsExecutionRecorder` ко всем реальным producers Code/Build/Test (в текущем дереве отдельных execution repositories нет), подключение gate к будущим agent action authorization points, использование `createTaskFromOperation` из реального Core→HODS use case, расширенные интеграционные тесты и локальная компиляция/прогон тестов. Ни локальная сборка, ни тесты не выполнялись; CI не запускался.  
+**Статус:** этапы A–B реализованы; интеграция Core/HODS, диагностика и retention расширены. Central Logging Manager подключён к Orchestrator и ParallelExecutor. HODS получил наследование `operation_id` задач, `HodsAuthorizationGate` с durable audit для пользовательских операций Git-подключений, `LoggingGitProvider` для GitHub/GitLab/Gitea и `HodsExecutionRecorder` для Code Changes/Build/Test. `createTaskFromOperation(OperationContext)` обеспечивает передачу Core operation ID; дочерние задачи наследуют ID родителя. Room schema — версия 5; миграции 2→3, 3→4 и 4→5 сохраняют `error_logs` и `agent_audit`. Diagnostics UI показывает единый поток и поиск по operation_id; JSON/TXT/ZIP включают канонические события, ZIP — сводки операций. Retention worker удаляет устаревшие события и применяет общий лимит размера с приоритетом уровней. Добавлены тесты для HODS audit/security, code/build/test correlation, миграции 2→4, retention, JSON/TXT и ZIP. **Остаются:** подключение `HodsExecutionRecorder` ко всем реальным producers Code/Build/Test (в текущем дереве отдельных execution repositories нет), подключение gate к будущим agent action authorization points, использование `createTaskFromOperation` из реального Core→HODS use case, расширенные интеграционные тесты и локальная компиляция/прогон тестов. Ни локальная сборка, ни тесты не выполнялись; CI не запускался.  
 **Базовая ветка:** `integration/h-orchestra-unified-2026-12-10`.  
 **Рабочая ветка:** `feature/h-orchestra-logging-system-2.0`.  
 **Ограничение CI:** не запускать новый CI до завершения реализации объёма этапа и добавления архитектурных и интеграционных тестов.  
@@ -156,7 +156,7 @@ HODS sources ─┘             |
 
 - `log_events` — канонический поток событий Core + HODS; сущность и DAO добавлены.
 - `log_operations` — начало, завершение, статус и безопасная сводка операции; сущность и DAO добавлены.
-- Room schema повышена до версии 4; добавлены non-destructive `MIGRATION_2_3` (таблицы/индексы) и `MIGRATION_3_4` (operation_id/event_id для HODS tasks/audit). Старые `error_logs` и `agent_audit` не удаляются и не пересоздаются.
+- Room schema повышена до версии 5; добавлены non-destructive `MIGRATION_2_3` (таблицы/индексы), `MIGRATION_3_4` (operation_id/event_id для HODS tasks/audit) и `MIGRATION_4_5` (parent_operation_id для событий). Старые `error_logs` и `agent_audit` не удаляются и не пересоздаются.
 - `log_event_links` (или эквивалентная индексируемая связь) — только если связь parent/child не покрывается полями события и запросы требуют отдельной таблицы.
 - `error_logs` — сохранить как legacy-совместимость/проекцию на период миграции.
 - `agent_audit` — сохранить специализированные поля аудита и совместимость существующих DAO; каждая запись должна иметь ссылку на каноническое событие и тот же `operation_id`.
@@ -285,7 +285,7 @@ HODS sources ─┘             |
 - [x] Добавить первую реализацию Normalizer, Correlation, Filtering, Sanitization, Routing.
 - [x] Зарегистрировать `CentralLoggingManager` как singleton через Hilt.
 - [x] Сохранить `RoomErrorLogManager`, `error_logs`, `agent_audit` и существующий интерфейс без изменений.
-- [x] Добавить Robolectric-тест миграции Room 2→4 с проверкой сохранения legacy `error_logs`/`agent_audit`.
+- [x] Добавить Robolectric-тест миграции Room 2→5 с проверкой сохранения legacy `error_logs`/`agent_audit`.
 - [x] Добавить тесты retention: истечение срока, сохранение CRITICAL и AUTHORIZATION.
 - [x] Добавить тесты JSON/TXT formatter и ZIP состава экспорта.
 - [x] Добавить тест fail-closed для authorization при сбое durable audit.
