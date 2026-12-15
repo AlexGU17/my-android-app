@@ -1,7 +1,6 @@
 package com.horchestra.hods.application
 
 import com.horchestra.hods.agent.HodsAgentClient
-import com.horchestra.hods.agent.HodsAgentConnection
 import com.horchestra.hods.agent.HodsAgentExecutionRequest
 import com.horchestra.hods.agent.HodsAgentExecutionResult
 import com.horchestra.hods.data.BuildExecutionEntity
@@ -14,6 +13,7 @@ import com.horchestra.hods.data.repository.HodsExecutionRecorder
 import com.horchestra.hods.security.HodsAuthorizationGate
 import com.horchestra.logging.OperationContext
 import com.horchestra.logging.OperationId
+import com.horchestra.security.SecurityManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -31,13 +31,13 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
     private val agents: DevelopmentAgentDao,
     private val authorization: HodsAuthorizationGate,
     private val client: HodsAgentClient,
+    private val securityManager: SecurityManager,
     private val recorder: HodsExecutionRecorder
 ) {
     suspend operator fun invoke(
         operationContext: OperationContext,
         taskId: String,
         agentId: String,
-        connection: HodsAgentConnection,
         action: String,
         parameters: JSONObject = JSONObject(),
         userConfirmed: Boolean = false,
@@ -61,10 +61,18 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
             "This execution profile requires the Astra Linux agent"
         }
 
-        val capabilities = JSONArray(agent.capabilitiesJson)
+        val agentMetadata = JSONObject(agent.capabilitiesJson)
+        val capabilities = agentMetadata.optJSONArray("capabilities")
+            ?: JSONArray(agent.capabilitiesJson)
         require((0 until capabilities.length()).any { capabilities.optString(it) == action }) {
             "Agent does not advertise capability $action"
         }
+        val baseUrl = agentMetadata.optString("base_url")
+        val certificatePin = agentMetadata.optString("certificate_pin")
+        require(baseUrl.isNotBlank() && certificatePin.isNotBlank()) {
+            "HODS Agent endpoint or TLS pin is not configured"
+        }
+        val connection = client.connectionFor(baseUrl, agent.id, certificatePin, securityManager)
         val policy = JSONObject(project.executionPolicy)
         val allowedActions = resolveAllowedActions(policy)
         val policyAllowed = action in allowedActions
