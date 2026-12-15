@@ -7,6 +7,7 @@ import com.horchestra.hods.data.CodeChangeEntity
 import com.horchestra.hods.data.TestExecutionEntity
 import com.horchestra.hods.data.dao.DevelopmentTaskDao
 import com.horchestra.logging.OperationId
+import com.horchestra.logging.OperationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -21,50 +22,56 @@ class HodsExecutionRecorder @Inject constructor(
     private val tasks: DevelopmentTaskDao,
     private val activityLogger: HodsActivityLogger
 ) {
-    suspend fun recordCodeChange(change: CodeChangeEntity) = recordCodeChanges(listOf(change))
+    suspend fun recordCodeChange(change: CodeChangeEntity, context: OperationContext? = null) = recordCodeChanges(listOf(change), context)
 
-    suspend fun recordCodeChanges(changes: List<CodeChangeEntity>) {
+    suspend fun recordCodeChanges(changes: List<CodeChangeEntity>, context: OperationContext? = null) {
         if (changes.isEmpty()) return
         val taskIds = changes.map { it.taskId }.distinct()
         require(taskIds.size == 1) { "A code-change batch must belong to one HODS task" }
         val task = requireTask(taskIds.single())
-        val operationId = operationId(task.operationId)
+        val operationContext = resolveContext(task, context)
+        val operationId = operationContext.operationId
         database.withTransaction {
             database.codeChangeDao().insertAll(changes)
             changes.forEach { change ->
                 activityLogger.codeChange(
                     operationId, task.id, change.id, change.changeType,
                     change.filePath.substringAfterLast('/').substringAfterLast('\\').take(96),
-                    validationStatus = change.validationStatus
+                    validationStatus = change.validationStatus,
+                    context = operationContext
                 )
             }
         }
     }
 
-    suspend fun recordBuild(execution: BuildExecutionEntity) {
+    suspend fun recordBuild(execution: BuildExecutionEntity, context: OperationContext? = null) {
         val task = requireTask(execution.taskId)
-        val operationId = operationId(task.operationId)
+        val operationContext = resolveContext(task, context)
+        val operationId = operationContext.operationId
         database.withTransaction {
             database.buildExecutionDao().upsert(execution)
             activityLogger.build(
                 operationId, task.id, execution.id, execution.status,
                 execution.exitCode,
-                execution.finishedAt?.minus(execution.startedAt)?.coerceAtLeast(0L)
+                execution.finishedAt?.minus(execution.startedAt)?.coerceAtLeast(0L),
+                context = operationContext
             )
         }
     }
 
-    suspend fun recordTest(buildId: String, execution: TestExecutionEntity) {
+    suspend fun recordTest(buildId: String, execution: TestExecutionEntity, context: OperationContext? = null) {
         val build = database.buildExecutionDao().getById(buildId)
             ?: throw IllegalArgumentException("HODS build not found: $buildId")
         val task = requireTask(build.taskId)
-        val operationId = operationId(task.operationId)
+        val operationContext = resolveContext(task, context)
+        val operationId = operationContext.operationId
         database.withTransaction {
             database.testExecutionDao().insert(execution)
             activityLogger.test(
                 operationId, task.id, buildId, execution.id,
                 execution.totalTests, execution.passedTests,
-                execution.failedTests, execution.skippedTests
+                execution.failedTests, execution.skippedTests,
+                context = operationContext
             )
         }
     }
@@ -72,7 +79,30 @@ class HodsExecutionRecorder @Inject constructor(
     private suspend fun requireTask(taskId: String) =
         tasks.getById(taskId) ?: throw IllegalArgumentException("HODS task not found: $taskId")
 
-    private fun operationId(value: String?): OperationId =
-        value?.let { OperationId.parse(it) }
+    private suspend fun resolveContext(
+        task: com.horchestra.hods.data.DevelopmentTaskEntity,
+        provided: OperationContext?
+    ): OperationContext {
+        val operationId = task.operationId?.let { OperationId.parse(it) }
             ?: throw IllegalStateException("HODS task has no operation_id; refusing uncorrelated activity")
+        require(provided == null || provided.operationId == operationId) {
+            "Provided OperationContext does not match the HODS task operation_id"
+        }
+        require(provided?.projectId == null || provided.projectId == task.projectId) {
+            "Provided OperationContext project does not match the HODS task"
+        }
+        val stored = database.logEventDao().operation(operationId.value)
+        val traceId = provided?.traceId?.takeIf { it != operationId.value }
+            ?: stored?.traceId ?: operationId.value
+        return OperationContext(
+            operationId = operationId,
+            traceId = traceId,
+            parentOperationId = provided?.parentOperationId
+                ?: stored?.parentOperationId?.let { OperationId.parse(it) },
+            conversationId = provided?.conversationId ?: stored?.conversationId,
+            projectId = task.projectId,
+            taskId = task.id,
+            requestId = provided?.requestId ?: stored?.requestId
+        )
+    }
 }
