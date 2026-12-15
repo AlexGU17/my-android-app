@@ -144,12 +144,25 @@ jobs:
           test -s "$APK" || { echo "APK is empty" >&2; exit 1; }
           APK_SIZE="$(stat -c '%s' "$APK")"
           if [ "$APK_SIZE" -lt 50000000 ]; then
-            echo "APK is suspiciously small: ${APK_SIZE} bytes (minimum 50 MB)" >&2
+            echo "APK is suspiciously small: \${APK_SIZE} bytes (minimum 50 MB)" >&2
             exit 1
           fi
           unzip -t "$APK"
           unzip -Z1 "$APK" | grep -qx 'AndroidManifest.xml'
-          unzip -Z1 "$APK" | grep -Eq '^classes([0-9]+)?\.dex
+          unzip -Z1 "$APK" | grep -Eq '^classes([0-9]+)?\.dex$'
+          APK_SHA256="$(sha256sum "$APK" | awk '{print $1}')"
+          echo "sha256=\${APK_SHA256}" >> "$GITHUB_OUTPUT"
+          echo "APK size: \${APK_SIZE} bytes"
+          echo "APK SHA-256: \${APK_SHA256}"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: H-Orchestra-debug-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
 
       - name: Upload test and lint reports
         if: always()
