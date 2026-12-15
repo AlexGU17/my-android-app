@@ -13,6 +13,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -44,6 +46,7 @@ fun HodsExecutionScreen(viewModel: HodsExecutionViewModel = hiltViewModel()) {
     val project = projects.firstOrNull { it.id == projectId }
     val task = tasks.firstOrNull { it.id == taskId }
     val agent = agents.firstOrNull { it.id == agentId }
+    var showCreateProject by rememberSaveable { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -51,6 +54,9 @@ fun HodsExecutionScreen(viewModel: HodsExecutionViewModel = hiltViewModel()) {
     ) {
         Text("Исполнение HODS", style = MaterialTheme.typography.titleLarge)
         Text("Все запуски проходят через execution policy, обязательный аудит и единый operation_id.")
+        Button(onClick = { showCreateProject = true }, modifier = Modifier.fillMaxWidth()) {
+            Text("Создать HODS-проект")
+        }
         HodsDropdown(
             label = "Проект",
             value = project?.name ?: "Выберите проект",
@@ -122,6 +128,16 @@ fun HodsExecutionScreen(viewModel: HodsExecutionViewModel = hiltViewModel()) {
         }
     }
 
+    if (showCreateProject) {
+        CreateHodsProjectDialog(
+            onDismiss = { showCreateProject = false },
+            onCreate = { name, permissions ->
+                viewModel.createProject(name, permissions)
+                showCreateProject = false
+            }
+        )
+    }
+
     if (state.confirmationRequired) {
         AlertDialog(
             onDismissRequest = viewModel::dismissConfirmation,
@@ -162,6 +178,63 @@ private fun <T> HodsDropdown(
                 )
             }
         }
+    }
+}
+
+
+@Composable
+private fun CreateHodsProjectDialog(
+    onDismiss: () -> Unit,
+    onCreate: (String, Set<String>) -> Unit
+) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var read by rememberSaveable { mutableStateOf(true) }
+    var edit by rememberSaveable { mutableStateOf(false) }
+    var build by rememberSaveable { mutableStateOf(true) }
+    var test by rememberSaveable { mutableStateOf(true) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Новый HODS-проект") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Название проекта") })
+                Text("Разрешения проекта", style = MaterialTheme.typography.titleSmall)
+                PermissionRow("Просмотр рабочей области", read) { read = it }
+                PermissionRow("Изменение кода (с подтверждением)", edit) { edit = it }
+                PermissionRow("Сборка", build) { build = it }
+                PermissionRow("Тестирование", test) { test = it }
+                Text(
+                    "Каталог проекта на Astra Linux нужно создать отдельно: /var/lib/hods-agent/workspaces/<project-id>.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val actions = buildSet {
+                        if (read) add("WORKSPACE_INSPECT")
+                        if (edit) add("CODE_CHANGE")
+                        if (build) add("BUILD")
+                        if (test) add("TEST")
+                    }
+                    onCreate(name, actions)
+                },
+                enabled = name.isNotBlank() && (read || edit || build || test)
+            ) { Text("Создать") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+    )
+}
+
+@Composable
+private fun PermissionRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, modifier = Modifier.weight(1f))
+        Checkbox(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
