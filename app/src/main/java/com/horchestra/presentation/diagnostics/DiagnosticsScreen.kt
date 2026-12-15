@@ -35,6 +35,7 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
     var period by remember { mutableStateOf("30 дней") }
     var component by remember { mutableStateOf("Все компоненты") }
     var provider by remember { mutableStateOf("Все провайдеры") }
+    var operationIdQuery by remember { mutableStateOf("") }
     var levels by remember { mutableStateOf(LogLevel.values().toSet()) }
     var pending by remember { mutableStateOf<DiagnosticsExport?>(null) }
     var clearConfirm by remember { mutableStateOf(false) }
@@ -93,6 +94,17 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
                     viewModel.setLevels(levels)
                 }, label = { Text(level.name) })
             }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = operationIdQuery,
+                onValueChange = { operationIdQuery = it },
+                modifier = Modifier.weight(1f),
+                label = { Text("operation_id") },
+                placeholder = { Text("UUID операции") },
+                singleLine = true
+            )
+            Button(onClick = { viewModel.setOperationId(operationIdQuery) }) { Text("Найти") }
         }
         var componentExpanded by remember { mutableStateOf(false) }
         ExposedDropdownMenuBox(expanded = componentExpanded, onExpandedChange = { componentExpanded = it }) {
