@@ -156,9 +156,11 @@ def validate(req: Execution) -> Path:
         raise HTTPException(403, detail={"code":"POLICY_DENIED","message":"Action not allowed"})
     if not policy.get("policy_id") or not policy.get("policy_version"):
         raise HTTPException(422, detail={"code":"INVALID_POLICY","message":"Policy identity required"})
-    if req.action == "CODE_CHANGE" and not policy.get("approval_id"):
-        audit("authorization.denied", {**req.model_dump(),"decision":"DENIED","reason":"approval missing"})
-        raise HTTPException(403, detail={"code":"APPROVAL_REQUIRED","message":"Code change requires explicit approval"})
+    if req.action == "CODE_CHANGE":
+        try: valid_uuid(policy.get("approval_id"))
+        except (HTTPException, TypeError):
+            audit("authorization.denied", {**req.model_dump(),"decision":"DENIED","reason":"approval missing or invalid"})
+            raise HTTPException(403, detail={"code":"APPROVAL_REQUIRED","message":"Code change requires a valid approval identifier"})
     return workspace(req.workspace_ref)
 
 def persist(req: Execution, state: str, result: dict | None = None) -> None:
