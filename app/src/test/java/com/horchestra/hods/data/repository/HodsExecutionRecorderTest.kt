@@ -11,6 +11,10 @@ import com.horchestra.hods.data.TestExecutionEntity
 import com.horchestra.logging.DefaultExceptionSanitizer
 import com.horchestra.logging.OperationId
 import com.horchestra.logging.OperationContext
+import com.horchestra.logging.LogEvent
+import com.horchestra.logging.LogEventCategory
+import com.horchestra.logging.LogEventStatus
+import com.horchestra.domain.LogLevel
 import com.horchestra.logging.RoomCentralLoggingManager
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -106,6 +110,45 @@ class HodsExecutionRecorderTest {
 
         assertEquals(updatedParent?.operationId, child.operationId)
         org.junit.Assert.assertNotNull(child.operationId)
+    }
+
+    @Test
+    fun standaloneHodsTaskFinishesItsOperationSummary() = runTest {
+        val central = RoomCentralLoggingManager(database.logEventDao(), DefaultExceptionSanitizer())
+        val repository = DefaultDevelopmentTaskRepository(database.developmentTaskDao(), central)
+        val task = repository.createTask(
+            "project-1", null, "Standalone", "HODS initiated task", 1, "SEQUENTIAL", null
+        )
+
+        repository.updateStatus(task.id, "COMPLETED")
+
+        val operation = database.logEventDao().operation(task.operationId!!)
+        assertEquals("SUCCESS", operation?.status)
+        org.junit.Assert.assertNotNull(operation?.finishedAt)
+    }
+
+    @Test
+    fun HodsChildTaskDoesNotFinishCoreOwnedParentOperation() = runTest {
+        val central = RoomCentralLoggingManager(database.logEventDao(), DefaultExceptionSanitizer())
+        val repository = DefaultDevelopmentTaskRepository(database.developmentTaskDao(), central)
+        val context = OperationContext.newUserOperation()
+        central.emit(
+            LogEvent(
+                operationId = context.operationId, level = LogLevel.INFO,
+                category = LogEventCategory.LIFECYCLE, component = "Orchestrator",
+                eventName = "orchestration.started", message = "Core operation started",
+                status = LogEventStatus.STARTED
+            )
+        )
+        val task = repository.createTaskFromOperation(
+            context, "project-1", null, "Core child", "HODS task", 1, "SEQUENTIAL"
+        )
+
+        repository.updateStatus(task.id, "COMPLETED")
+
+        val operation = database.logEventDao().operation(context.operationId.value)
+        assertEquals("STARTED", operation?.status)
+        assertEquals(null, operation?.finishedAt)
     }
 
 }
