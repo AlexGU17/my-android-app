@@ -6,6 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.horchestra.data.AppDatabase
 import com.horchestra.domain.LogLevel
 import com.horchestra.logging.ErrorLogManager
+import com.horchestra.logging.CentralLoggingManager
+import com.horchestra.data.LogEventEntity
+import com.horchestra.data.LogOperationEntity
 import com.horchestra.logging.ExportFormat
 import com.horchestra.logging.LogEntry
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -21,10 +24,15 @@ data class DiagnosticsExport(val fileName: String, val mimeType: String, val byt
 class DiagnosticsViewModel @Inject constructor(
     application: Application,
     private val logs: ErrorLogManager,
+    private val centralLogs: CentralLoggingManager,
     private val database: AppDatabase
 ) : AndroidViewModel(application) {
     private val _entries = MutableStateFlow<List<LogEntry>>(emptyList())
     val entries = _entries.asStateFlow()
+    private val _events = MutableStateFlow<List<LogEventEntity>>(emptyList())
+    val events = _events.asStateFlow()
+    private val _operations = MutableStateFlow<List<LogOperationEntity>>(emptyList())
+    val operations = _operations.asStateFlow()
     private val _components = MutableStateFlow<List<String>>(emptyList())
     val components = _components.asStateFlow()
     private val _providers = MutableStateFlow<List<String>>(emptyList())
@@ -66,7 +74,9 @@ class DiagnosticsViewModel @Inject constructor(
                 _components.value = logs.components()
                 _providers.value = logs.providers()
                 _entries.value = logs.query(from, to, selectedLevels, component, provider)
-                _status.value = "Записей: ${_entries.value.size}"
+                _events.value = centralLogs.search(from, to, limit = 1000)
+                _operations.value = centralLogs.recentOperations(200)
+                _status.value = "Ошибок: ${_entries.value.size}; событий Core/HODS: ${_events.value.size}"
             }.onFailure { _status.value = "Не удалось прочитать журнал: ${it.javaClass.simpleName}" }
         }
     }
@@ -90,7 +100,42 @@ class DiagnosticsViewModel @Inject constructor(
 
     suspend fun export(format: ExportFormat): DiagnosticsExport {
         val result = logs.export(from, to, selectedLevels, format, true, component, provider)
-        return DiagnosticsExport(result.fileName, if (format == ExportFormat.JSON) "application/json" else "text/plain", result.content)
+        val unifiedEvents = centralLogs.search(from, to, limit = 5000)
+        val bytes = if (format == ExportFormat.JSON) {
+            val root = JSONObject(result.content.toString(Charsets.UTF_8))
+            val array = org.json.JSONArray()
+            unifiedEvents.forEach { array.put(it.toSafeJson()) }
+            root.put("events", array).put("eventCount", unifiedEvents.size)
+            root.toString(2).toByteArray(Charsets.UTF_8)
+        } else {
+            buildString {
+                append(result.content.toString(Charsets.UTF_8))
+                appendLine()
+                appendLine("=== Unified Core/HODS events ===")
+                unifiedEvents.forEach { event ->
+                    appendLine("[${event.timestamp}] ${event.level} ${event.category} ${event.component} ${event.eventName}")
+                    appendLine("operation_id=${event.operationId} status=${event.status}")
+                    appendLine(event.message)
+                }
+            }.toByteArray(Charsets.UTF_8)
+        }
+        return DiagnosticsExport(
+            result.fileName.replace("errorlog", "unified-diagnostics"),
+            if (format == ExportFormat.JSON) "application/json" else "text/plain",
+            bytes
+        )
+    }
+
+    private fun LogEventEntity.toSafeJson() = JSONObject().apply {
+        put("eventId", eventId); put("operationId", operationId); put("timestamp", timestamp)
+        put("level", level); put("category", category); put("component", component)
+        put("eventName", eventName); put("message", message); put("status", status)
+        put("traceId", traceId); put("requestId", requestId); put("conversationId", conversationId)
+        put("projectId", projectId); put("taskId", taskId); put("agentId", agentId)
+        put("providerId", providerId); put("modelId", modelId); put("buildId", buildId)
+        put("testExecutionId", testExecutionId); put("gitOperationId", gitOperationId)
+        put("durationMs", durationMs); put("errorCode", errorCode); put("operationStage", operationStage)
+        put("attributes", org.json.JSONObject(attributesJson))
     }
 
     suspend fun diagnosticZip(): DiagnosticsExport {
@@ -114,7 +159,24 @@ class DiagnosticsViewModel @Inject constructor(
             put("subsystems", subsystemState)
             put("diagnosticScope", "No chat content, API keys, OAuth secrets, request prompts or response bodies")
         }.toString(2)
-        val bytes = DiagnosticArchiveBuilder.build(log.content, metadata.toByteArray(Charsets.UTF_8))
+        val unifiedEvents = centralLogs.search(from, to, limit = 5000)
+        val operations = centralLogs.recentOperations(1000)
+        val eventsJson = org.json.JSONArray().apply { unifiedEvents.forEach { put(it.toSafeJson()) } }.toString()
+        val operationsJson = org.json.JSONArray().apply {
+            operations.forEach { operation -> put(JSONObject().apply {
+                put("operationId", operation.operationId); put("traceId", operation.traceId)
+                put("parentOperationId", operation.parentOperationId); put("conversationId", operation.conversationId)
+                put("projectId", operation.projectId); put("taskId", operation.taskId)
+                put("startedAt", operation.startedAt); put("updatedAt", operation.updatedAt)
+                put("finishedAt", operation.finishedAt); put("status", operation.status)
+                put("eventCount", operation.eventCount)
+            }) }
+        }.toString()
+        val bytes = DiagnosticArchiveBuilder.build(
+            log.content, metadata.toByteArray(Charsets.UTF_8),
+            eventsJson.toByteArray(Charsets.UTF_8),
+            operationsJson.toByteArray(Charsets.UTF_8)
+        )
         return DiagnosticsExport("h-orchestra_diagnostics_${System.currentTimeMillis()}.zip", "application/zip", bytes)
     }
 }
