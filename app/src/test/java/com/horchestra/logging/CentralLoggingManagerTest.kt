@@ -1,0 +1,104 @@
+package com.horchestra.logging
+
+import com.horchestra.data.LogEventEntity
+import com.horchestra.data.LogOperationEntity
+import com.horchestra.data.dao.LogEventDao
+import com.horchestra.domain.LogLevel
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CentralLoggingManagerTest {
+    private class InMemoryLogEventDao : LogEventDao {
+        val events = mutableListOf<LogEventEntity>()
+        val operations = mutableMapOf<String, LogOperationEntity>()
+
+        override suspend fun insertEvent(event: LogEventEntity) { events += event }
+        override suspend fun upsertOperation(operation: LogOperationEntity) {
+            operations[operation.operationId] = operation
+        }
+        override suspend fun persist(event: LogEventEntity, operation: LogOperationEntity) {
+            upsertOperation(operation)
+            insertEvent(event)
+        }
+        override suspend fun eventsForOperation(operationId: String) =
+            events.filter { it.operationId == operationId }.sortedBy { it.timestamp }
+        override suspend fun operation(operationId: String) = operations[operationId]
+        override suspend fun search(
+            from: Long, to: Long, operationId: String?, component: String?,
+            category: String?, level: String?, limit: Int
+        ) = events.filter {
+            it.timestamp in from..to &&
+                (operationId == null || it.operationId == operationId) &&
+                (component == null || it.component == component) &&
+                (category == null || it.category == category) &&
+                (level == null || it.level == level)
+        }.take(limit)
+        override suspend fun recentOperations(limit: Int) =
+            operations.values.sortedByDescending { it.updatedAt }.take(limit)
+        override suspend fun deleteEventsBefore(cutoff: Long) = 0
+        override suspend fun deleteOrphanOperationsBefore(cutoff: Long) = 0
+        override suspend fun eventCount() = events.size.toLong()
+    }
+
+    private fun event(
+        operationId: OperationId,
+        status: LogEventStatus = LogEventStatus.INFO,
+        message: String = "Bearer abcdefghijklmnopqrstuvwxyz0123456789"
+    ) = LogEvent(
+        operationId = operationId,
+        timestamp = 1_700_000_000_000,
+        level = LogLevel.INFO,
+        category = LogEventCategory.PROVIDER,
+        component = " ProviderAdapter ",
+        eventName = " provider.response ",
+        message = message,
+        status = status,
+        attributes = mapOf("endpoint" to "https://host.test/path?api_key=secret")
+    )
+
+    @Test
+    fun emitNormalizesSanitizesAndPersistsCorrelatedOperation() = runTest {
+        val dao = InMemoryLogEventDao()
+        val manager = RoomCentralLoggingManager(dao, DefaultExceptionSanitizer())
+        val operationId = OperationId.create()
+
+        manager.emit(event(operationId))
+        manager.emit(event(operationId, status = LogEventStatus.SUCCESS, message = "completed"))
+
+        assertEquals(2, dao.events.size)
+        assertEquals("ProviderAdapter", dao.events.first().component)
+        assertFalse(dao.events.first().message.contains("abcdefghijklmnopqrstuvwxyz"))
+        assertFalse(dao.events.first().attributesJson.contains("secret"))
+        val operation = dao.operations.getValue(operationId.value)
+        assertEquals(2L, operation.eventCount)
+        assertEquals(LogEventStatus.SUCCESS.name, operation.status)
+        assertTrue(operation.finishedAt != null)
+    }
+
+    @Test
+    fun filterPreventsExcludedEventsFromBeingRouted() = runTest {
+        val dao = InMemoryLogEventDao()
+        val manager = RoomCentralLoggingManager(dao, DefaultExceptionSanitizer())
+        manager.filter = LogEventFilter(excludedComponents = setOf("ProviderAdapter"))
+
+        manager.emit(event(OperationId.create()))
+
+        assertTrue(dao.events.isEmpty())
+        assertTrue(dao.operations.isEmpty())
+    }
+
+    @Test
+    fun operationSearchUsesOperationIdentifierNotRequestIdentifier() = runTest {
+        val dao = InMemoryLogEventDao()
+        val manager = RoomCentralLoggingManager(dao, DefaultExceptionSanitizer())
+        val operationId = OperationId.create()
+        manager.emit(event(operationId))
+
+        val found = manager.eventsForOperation(operationId)
+        assertEquals(1, found.size)
+        assertEquals(operationId.value, found.single().operationId)
+    }
+}
