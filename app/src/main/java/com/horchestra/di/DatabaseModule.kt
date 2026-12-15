@@ -31,6 +31,36 @@ object DatabaseModule {
         }
     }
 
+    private val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("""CREATE TABLE IF NOT EXISTS log_events (
+                event_id TEXT NOT NULL PRIMARY KEY, operation_id TEXT NOT NULL, timestamp INTEGER NOT NULL,
+                level TEXT NOT NULL, category TEXT NOT NULL, component TEXT NOT NULL, event_name TEXT NOT NULL,
+                message TEXT NOT NULL, status TEXT NOT NULL, parent_event_id TEXT, trace_id TEXT NOT NULL,
+                span_id TEXT, request_id TEXT, conversation_id TEXT, project_id TEXT, task_id TEXT,
+                agent_id TEXT, provider_id TEXT, model_id TEXT, build_id TEXT, test_execution_id TEXT,
+                git_operation_id TEXT, duration_ms INTEGER, error_code TEXT, exception_class TEXT,
+                operation_stage TEXT, attributes_json TEXT NOT NULL, schema_version INTEGER NOT NULL
+            )""")
+            db.execSQL("""CREATE TABLE IF NOT EXISTS log_operations (
+                operation_id TEXT NOT NULL PRIMARY KEY, trace_id TEXT NOT NULL, parent_operation_id TEXT,
+                conversation_id TEXT, project_id TEXT, task_id TEXT, request_id TEXT,
+                started_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, finished_at INTEGER,
+                status TEXT NOT NULL, last_component TEXT, last_event_name TEXT, event_count INTEGER NOT NULL
+            )""")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_log_events_operation_id_timestamp ON log_events(operation_id, timestamp)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_log_events_trace_id_timestamp ON log_events(trace_id, timestamp)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_log_events_category_timestamp ON log_events(category, timestamp)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_log_events_component_timestamp ON log_events(component, timestamp)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_log_events_level_timestamp ON log_events(level, timestamp)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_log_events_task_id ON log_events(task_id)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_log_operations_started_at ON log_operations(started_at)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_log_operations_status_updated_at ON log_operations(status, updated_at)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_log_operations_trace_id ON log_operations(trace_id)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_log_operations_task_id ON log_operations(task_id)")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideAppDatabase(@ApplicationContext context: Context): AppDatabase =
