@@ -20,12 +20,16 @@ class HodsActivityLogger @Inject constructor(
 ) {
     suspend fun codeChange(
         operationId: OperationId, taskId: String, changeId: String,
-        changeType: String, safePathSummary: String, accepted: Boolean
+        changeType: String, safePathSummary: String, validationStatus: String
     ) = emit(
         operationId, LogEventCategory.CODE_CHANGE, "HODS.CodeChange",
-        "hods.code_change.${if (accepted) "accepted" else "rejected"}",
+        "hods.code_change.${validationStatus.lowercase().take(24)}",
         "Изменение кода ${changeType.take(24)}: ${safePathSummary.take(96)}",
-        if (accepted) LogEventStatus.SUCCESS else LogEventStatus.REJECTED,
+        when (validationStatus.uppercase()) {
+            "VALIDATED" -> LogEventStatus.SUCCESS
+            "REJECTED" -> LogEventStatus.REJECTED
+            else -> LogEventStatus.INFO
+        },
         LogLevel.INFO, taskId = taskId, attributes = mapOf("change_id" to changeId.take(64))
     )
 
@@ -35,7 +39,7 @@ class HodsActivityLogger @Inject constructor(
     ) = emit(
         operationId, LogEventCategory.BUILD, "HODS.Build",
         "hods.build.${status.lowercase().take(32)}",
-        "Сборка HODS завершена: статус=${status.take(32)}, exitCode=${exitCode ?: "—"}",
+        "Состояние сборки HODS: ${status.take(32)}, exitCode=${exitCode ?: "—"}",
         statusFor(status), levelFor(status), taskId = taskId, buildId = buildId,
         durationMs = durationMs
     )
