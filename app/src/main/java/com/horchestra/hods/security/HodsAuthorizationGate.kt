@@ -4,6 +4,7 @@ import com.horchestra.domain.LogLevel
 import com.horchestra.hods.data.AgentAuditEntity
 import com.horchestra.hods.data.repository.HodsAuditLogger
 import com.horchestra.logging.OperationId
+import com.horchestra.logging.OperationContext
 import java.util.UUID
 
 interface HodsWriteAuthorizer {
@@ -32,7 +33,8 @@ class HodsAuthorizationGate(
         action: String,
         safeParametersSummary: String?,
         decision: Decision,
-        safeReason: String
+        safeReason: String,
+        context: OperationContext? = null
     ): String {
         require(action.isNotBlank())
         val audit = AgentAuditEntity(
@@ -50,6 +52,7 @@ class HodsAuthorizationGate(
             operationId = operationId,
             eventName = "hods.authorization.${decision.name.lowercase()}",
             safeMessage = "Решение авторизации HODS: ${decision.name}",
+            context = context,
             level = when (decision) {
                 Decision.DENIED -> LogLevel.WARNING
                 Decision.REQUIRES_CONFIRMATION -> LogLevel.WARNING
