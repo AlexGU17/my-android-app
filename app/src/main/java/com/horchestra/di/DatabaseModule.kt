@@ -86,7 +86,8 @@ object DatabaseModule {
     @Provides fun provideUsageRecordDao(db: AppDatabase): UsageRecordDao = db.usageRecordDao()
     @Provides fun provideQualityReportDao(db: AppDatabase): QualityReportDao = db.qualityReportDao()
     @Provides fun provideAuditLogDao(db: AppDatabase): AuditLogDao = db.auditLogDao()
-    @Provides fun provideErrorLogDao(db: AppDatabase): ErrorLogDao = db.errorLogDao()\n    @Provides fun provideLogEventDao(db: AppDatabase): LogEventDao = db.logEventDao()
+    @Provides fun provideErrorLogDao(db: AppDatabase): ErrorLogDao = db.errorLogDao()
+    @Provides fun provideLogEventDao(db: AppDatabase): LogEventDao = db.logEventDao()
 
     // --- HODS (§10) ---
     @Provides fun provideDevelopmentProjectDao(db: AppDatabase): com.horchestra.hods.data.dao.DevelopmentProjectDao = db.developmentProjectDao()
