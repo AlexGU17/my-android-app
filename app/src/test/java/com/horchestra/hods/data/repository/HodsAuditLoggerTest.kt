@@ -1,0 +1,70 @@
+package com.horchestra.hods.data.repository
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.horchestra.data.AppDatabase
+import com.horchestra.hods.data.AgentAuditEntity
+import com.horchestra.logging.DefaultExceptionSanitizer
+import com.horchestra.logging.OperationId
+import com.horchestra.logging.RoomCentralLoggingManager
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class HodsAuditLoggerTest {
+    private lateinit var database: AppDatabase
+    private lateinit var logger: HodsAuditLogger
+    private lateinit var operationId: OperationId
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val sanitizer = DefaultExceptionSanitizer()
+        val central = RoomCentralLoggingManager(database.logEventDao(), sanitizer)
+        logger = HodsAuditLogger(database, central, sanitizer)
+        operationId = OperationId.create()
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    @Test
+    fun auditAndCanonicalEventAreLinkedAndPersisted() = runTest {
+        val entry = AgentAuditEntity(
+            id = "audit-1",
+            taskId = "task-1",
+            agentId = "agent-1",
+            operation = "authorization.check",
+            parametersSummary = "token=secret-value",
+            authorizationDecision = "ALLOWED",
+            executionResult = "Bearer abcdefghijklmnopqrstuvwxyz0123456789",
+            timestamp = 1_700_000_000_000
+        )
+
+        val eventId = logger.record(entry, operationId, "hods.authorization.allowed", "Authorization allowed")
+        val audit = database.agentAuditDao().getForTask("task-1").single()
+        val events = database.logEventDao().eventsForOperation(operationId.value)
+
+        assertEquals(operationId.value, audit.operationId)
+        assertEquals(eventId, audit.eventId)
+        assertEquals(eventId, events.single().eventId)
+        assertFalse(audit.parametersSummary.orEmpty().contains("secret-value"))
+        assertFalse(audit.executionResult.orEmpty().contains("abcdefghijklmnopqrstuvwxyz"))
+        assertNotNull(database.logEventDao().operation(operationId.value))
+    }
+}
