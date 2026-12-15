@@ -333,12 +333,7 @@ fun ChatWorkspaceScreen(
             }
             status?.let { Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                IconButton(onClick = { filePicker.launch(arrayOf(
-                    "application/pdf",
-                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    "text/*", "image/bmp", "image/jpeg", "image/png"
-                )) }, enabled = selectedId != null && !sending) { Text("📎") }
+                IconButton(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = selectedId != null && !sending) { Text("📎") }
                 OutlinedTextField(draft, { draft = it }, Modifier.weight(1f), label = { Text("Сообщение") },
                     enabled = selectedId != null && !sending, minLines = 2, maxLines = 4)
                 if (sending) TextButton(onClick = { viewModel.cancelGeneration() }) { Text("Отмена") }
