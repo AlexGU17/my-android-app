@@ -34,8 +34,8 @@ class HodsAgentSecurityTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def request(self, action="CODE_CHANGE", parameters=None, approval=None):
-        approval = approval or str(uuid.uuid4())
+    def request(self, action="CODE_CHANGE", parameters=None, approval="GENERATE"):
+        approval = str(uuid.uuid4()) if approval == "GENERATE" else approval
         return runtime.Execution(
             schema_version=1,
             execution_id=str(uuid.uuid4()),
