@@ -76,7 +76,8 @@ interface DevelopmentTaskRepository {
         description: String,
         priority: Int,
         executionMode: String,
-        operationId: String? = null
+        operationId: String? = null,
+        operationContext: OperationContext? = null
     ): DevelopmentTaskEntity
 
     suspend fun createTaskFromOperation(
@@ -89,7 +90,8 @@ interface DevelopmentTaskRepository {
         executionMode: String
     ): DevelopmentTaskEntity = createTask(
         projectId, parentTaskId, title, description, priority, executionMode,
-        operationContext.operationId.value
+        operationContext.operationId.value,
+        operationContext
     )
 
     suspend fun updateStatus(id: String, status: String)
@@ -111,7 +113,8 @@ class DefaultDevelopmentTaskRepository(
         description: String,
         priority: Int,
         executionMode: String,
-        operationId: String?
+        operationId: String?,
+        operationContext: OperationContext?
     ): DevelopmentTaskEntity {
         val parentOperationId = parentTaskId?.let { parentId ->
             val parent = dao.getById(parentId)
@@ -139,7 +142,10 @@ class DefaultDevelopmentTaskRepository(
             operationId = effectiveOperationId
         )
         dao.upsert(entity)
-        emitTaskEvent(entity, "hods.task.created", "Задача HODS создана", LogEventStatus.STARTED)
+        emitTaskEvent(
+            entity, "hods.task.created", "Задача HODS создана", LogEventStatus.STARTED,
+            operationContext?.copy(projectId = projectId, taskId = entity.id)
+        )
         return entity
     }
 
@@ -168,7 +174,8 @@ class DefaultDevelopmentTaskRepository(
         task: DevelopmentTaskEntity,
         eventName: String,
         message: String,
-        status: LogEventStatus
+        status: LogEventStatus,
+        context: OperationContext? = null
     ) {
         val rawOperationId = task.operationId ?: return
         val operationId = runCatching { OperationId.parse(rawOperationId) }.getOrNull() ?: return
@@ -177,8 +184,12 @@ class DefaultDevelopmentTaskRepository(
             manager.emit(
                 LogEvent(
                     operationId = operationId,
-                    projectId = task.projectId,
-                    taskId = task.id,
+                    traceId = context?.traceId ?: operationId.value,
+                    parentOperationId = context?.parentOperationId,
+                    conversationId = context?.conversationId,
+                    projectId = context?.projectId ?: task.projectId,
+                    taskId = context?.taskId ?: task.id,
+                    requestId = context?.requestId,
                     agentId = task.assignedAgentId,
                     level = if (status == LogEventStatus.FAILED) LogLevel.ERROR else LogLevel.INFO,
                     category = LogEventCategory.HODS_TASK,
