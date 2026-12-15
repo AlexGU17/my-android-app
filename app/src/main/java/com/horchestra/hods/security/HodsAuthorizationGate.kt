@@ -6,6 +6,15 @@ import com.horchestra.hods.data.repository.HodsAuditLogger
 import com.horchestra.logging.OperationId
 import java.util.UUID
 
+interface HodsWriteAuthorizer {
+    suspend fun authorizeGitWrite(
+        operationId: OperationId,
+        taskId: String?,
+        action: String,
+        confirmedByUser: Boolean
+    ): Boolean
+}
+
 /**
  * Единственная точка фиксации решения HODS authorization.
  * Аудит записывается до возврата результата вызывающему коду: при ошибке БД
@@ -13,7 +22,7 @@ import java.util.UUID
  */
 class HodsAuthorizationGate(
     private val auditLogger: HodsAuditLogger
-) {
+) : HodsWriteAuthorizer {
     enum class Decision { ALLOWED, DENIED, REQUIRES_CONFIRMATION, CONFIRMED_BY_USER }
 
     suspend fun recordDecision(
@@ -47,6 +56,28 @@ class HodsAuthorizationGate(
                 else -> LogLevel.INFO
             }
         )
+    }
+
+    override suspend fun authorizeGitWrite(
+        operationId: OperationId,
+        taskId: String?,
+        action: String,
+        confirmedByUser: Boolean
+    ): Boolean {
+        recordDecision(
+            operationId = operationId,
+            taskId = taskId,
+            agentId = null,
+            action = action,
+            safeParametersSummary = null,
+            decision = if (confirmedByUser) Decision.CONFIRMED_BY_USER else Decision.REQUIRES_CONFIRMATION,
+            safeReason = if (confirmedByUser) {
+                "Пользователь подтвердил конкретную операцию записи Git"
+            } else {
+                "Операция записи Git заблокирована до подтверждения пользователя"
+            }
+        )
+        return confirmedByUser
     }
 
     suspend fun requireAllowed(
