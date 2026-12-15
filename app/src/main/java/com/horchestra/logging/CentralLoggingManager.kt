@@ -7,6 +7,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -65,9 +66,10 @@ class RoomCentralLoggingManager @Inject constructor(
             val previous = dao.operation(key)
             val finished = safe.category == LogEventCategory.LIFECYCLE &&
                 safe.status in setOf(LogEventStatus.SUCCESS, LogEventStatus.FAILED, LogEventStatus.CANCELLED, LogEventStatus.REJECTED)
+            val isLatestEvent = previous == null || safe.timestamp >= previous.updatedAt
             val operation = LogOperationEntity(
                 operationId = key,
-                traceId = safe.traceId,
+                traceId = previous?.traceId ?: safe.traceId,
                 parentOperationId = safe.parentOperationId?.value ?: previous?.parentOperationId,
                 conversationId = safe.conversationId ?: previous?.conversationId,
                 projectId = safe.projectId ?: previous?.projectId,
@@ -75,10 +77,10 @@ class RoomCentralLoggingManager @Inject constructor(
                 requestId = safe.requestId ?: previous?.requestId,
                 startedAt = minOf(previous?.startedAt ?: safe.timestamp, safe.timestamp),
                 updatedAt = maxOf(previous?.updatedAt ?: safe.timestamp, safe.timestamp),
-                finishedAt = if (finished) maxOf(previous?.finishedAt ?: safe.timestamp, safe.timestamp) else previous?.finishedAt,
-                status = if (finished) safe.status.name else previous?.status ?: LogEventStatus.STARTED.name,
-                lastComponent = if (previous == null || safe.timestamp >= previous.updatedAt) safe.component else previous.lastComponent,
-                lastEventName = if (previous == null || safe.timestamp >= previous.updatedAt) safe.eventName else previous.lastEventName,
+                finishedAt = if (finished && isLatestEvent) maxOf(previous?.finishedAt ?: safe.timestamp, safe.timestamp) else previous?.finishedAt,
+                status = if (finished && isLatestEvent) safe.status.name else previous?.status ?: LogEventStatus.STARTED.name,
+                lastComponent = if (isLatestEvent) safe.component else previous?.lastComponent,
+                lastEventName = if (isLatestEvent) safe.eventName else previous?.lastEventName,
                 eventCount = (previous?.eventCount ?: 0L) + 1L
             )
             dao.persist(safe.toEntity(), operation)
