@@ -182,6 +182,34 @@ class ConfiguredProviderRegistryTest : BoundedTest() {
         assertTrue(!security.hasSecret(ProviderSecrets.OPENAI_API_KEY))
     }
 
+    @Test fun providerCanBeReSavedAndRestoredAfterDatabaseReopen() = runBlocking {
+        var registry = registry()
+        registry.addOpenAiCompatible(
+            "repeat-provider", "Repeat provider", "https://api.example.test/v1",
+            "model-v1", "firstTestKey"
+        )
+        registry.addOpenAiCompatible(
+            "repeat-provider", "Updated provider", "https://api.example.test/v2",
+            "model-v2", "secondTestKey"
+        )
+
+        assertEquals("Updated provider", db.providerDao().getById("repeat-provider")?.displayName)
+        assertEquals(listOf("model-v2"), db.modelDao().getForProvider("repeat-provider").map { it.modelId })
+        assertEquals("secondTestKey", security.getSecret(ProviderSecrets.openAiCompatibleSecretId("repeat-provider")))
+
+        db.close()
+        db = openDatabase()
+        manager = InMemoryProviderManager()
+        registry = registry()
+        val restored = registry.restoreSavedProviders()
+
+        assertEquals(1, restored.restored)
+        assertEquals(1, restored.storedProviders)
+        assertEquals(1, restored.storedModels)
+        assertEquals(listOf("model-v2"), manager.getConfig("repeat-provider")?.supportedModelIds)
+        assertNotNull(manager.get("repeat-provider"))
+    }
+
     @Test fun emptyRoomRegistryIsReportedExplicitlyWithoutChangingStoredData() = runBlocking {
         val registry = registry()
 
