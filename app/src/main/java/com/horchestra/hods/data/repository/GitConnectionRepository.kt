@@ -41,10 +41,16 @@ interface GitConnectionRepository {
     fun toConfig(
         connection: GitConnectionEntity,
         operationId: String = OperationId.create().value,
-        taskId: String? = null
+        taskId: String? = null,
+        writeAuthorized: Boolean = false
     ): GitConnectionConfig
-    fun toConfig(connection: GitConnectionEntity, context: OperationContext): GitConnectionConfig =
-        toConfig(connection, context.operationId.value, context.taskId)
+    fun toConfig(
+        connection: GitConnectionEntity,
+        context: OperationContext,
+        writeAuthorized: Boolean = false
+    ): GitConnectionConfig = toConfig(
+        connection, context.operationId.value, context.taskId, writeAuthorized
+    )
 }
 
 class DefaultGitConnectionRepository(
@@ -120,12 +126,18 @@ class DefaultGitConnectionRepository(
         GitPlatformType.GITEA -> giteaProvider
     }
 
-    override fun toConfig(connection: GitConnectionEntity, operationId: String, taskId: String?): GitConnectionConfig = GitConnectionConfig(
+    override fun toConfig(
+        connection: GitConnectionEntity,
+        operationId: String,
+        taskId: String?,
+        writeAuthorized: Boolean
+    ): GitConnectionConfig = GitConnectionConfig(
         connectionId = connection.id,
         platformType = GitPlatformType.valueOf(connection.providerType),
         serverUrl = connection.serverUrl,
         credentialSecretId = connection.credentialReference,
         operationId = operationId,
-        taskId = taskId
+        taskId = taskId,
+        writeAuthorized = writeAuthorized
     )
 }
