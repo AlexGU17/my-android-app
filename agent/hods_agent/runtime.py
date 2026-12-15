@@ -1,6 +1,6 @@
 """Typed HODS execution service. No client-supplied shell commands are accepted."""
 from __future__ import annotations
-import difflib, hashlib, json, os, re, secrets, shutil, signal, sqlite3, subprocess, tempfile, threading, time, uuid, xml.etree.ElementTree as ET
+import difflib, hashlib, json, os, re, secrets, shutil, signal, sqlite3, stat, subprocess, tempfile, threading, time, uuid, xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -216,7 +216,9 @@ def execute(req: Execution, root: Path) -> None:
             for target,data,raw_path,change_type,diff in prepared:
                 target.parent.mkdir(parents=True,exist_ok=True)
                 temp=target.with_name(target.name+".hods-"+req.execution_id[:8])
+                mode=stat.S_IMODE(target.stat().st_mode) if target.is_file() else 0o644
                 fd=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+                os.fchmod(fd,mode)
                 try:
                     with os.fdopen(fd,"wb") as stream: stream.write(data); stream.flush(); os.fsync(stream.fileno())
                     os.replace(temp,target)
