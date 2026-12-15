@@ -21,6 +21,16 @@ object DocumentTextExtractor {
     private const val MAX_TEXT_CHARS = 200_000
     private const val MAX_OCR_PDF_PAGES = 50
 
+    // Source code, scripts, database query files and text-based configuration formats.
+    // SQLite database files are intentionally excluded: they are binary containers, not source text.
+    private val SOURCE_TEXT_EXTENSIONS = setOf(
+        "html", "htm", "css", "js", "jsx", "ts", "tsx",
+        "c", "cpp", "h", "cs", "java", "py", "rb", "go", "rs", "swift", "kt",
+        "sh", "bash", "bat", "ps1", "sql", "pgsql",
+        "json", "xml", "yaml", "yml", "ini", "conf", "toml", "properties",
+        "md", "tex", "diff", "patch", "vhd", "v"
+    )
+
     fun extract(context: Context, file: File, mimeType: String?): String? {
         val ext = file.extension.lowercase()
         return when {
@@ -29,11 +39,16 @@ object DocumentTextExtractor {
                 extractImage(context, file)
             ext == "docx" -> extractDocx(file)
             ext == "xlsx" -> extractXlsx(file)
-            ext in setOf("txt", "md", "csv", "log", "json", "xml") ||
-                mimeType?.startsWith("text/") == true -> file.readText(Charsets.UTF_8).take(MAX_TEXT_CHARS)
+            ext == "sqlite" || ext == "db" -> null
+            ext in setOf("txt", "csv", "log") || ext in SOURCE_TEXT_EXTENSIONS ||
+                mimeType?.startsWith("text/") == true -> readTextFile(file)
             else -> null
         }
     }
+
+    /** Read source/configuration files as text without normalizing indentation or line endings. */
+    private fun readTextFile(file: File): String =
+        file.readText(Charsets.UTF_8).removePrefix("\uFEFF").take(MAX_TEXT_CHARS)
 
     private fun extractPdf(context: Context, file: File): String? {
         PDFBoxResourceLoader.init(context)
