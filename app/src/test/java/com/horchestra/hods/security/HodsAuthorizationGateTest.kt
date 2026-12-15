@@ -12,7 +12,6 @@ import com.horchestra.logging.RoomCentralLoggingManager
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,14 +42,16 @@ class HodsAuthorizationGateTest {
 
     @Test
     fun deniedDecisionIsDurablyAuditedBeforeGateThrows() = runTest {
-        assertThrows(IllegalStateException::class.java) {
-            kotlinx.coroutines.runBlocking {
-                gate.requireAllowed(
-                    operationId, "task-1", "agent-1", "git.commit_changes",
-                    allowed = false, safeReason = "Policy denied"
-                )
-            }
+        var denied = false
+        try {
+            gate.requireAllowed(
+                operationId, "task-1", "agent-1", "git.commit_changes",
+                allowed = false, safeReason = "Policy denied"
+            )
+        } catch (_: IllegalStateException) {
+            denied = true
         }
+        org.junit.Assert.assertEquals(true, denied)
         val audit = database.agentAuditDao().getForTask("task-1").single()
         val events = database.logEventDao().eventsForOperation(operationId.value)
         assertEquals("DENIED", audit.authorizationDecision)
