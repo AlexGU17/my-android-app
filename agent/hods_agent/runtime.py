@@ -2,6 +2,7 @@
 from __future__ import annotations
 import difflib, hashlib, json, os, re, secrets, shutil, signal, sqlite3, subprocess, threading, time, uuid, xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,18 @@ def db() -> sqlite3.Connection:
       state TEXT NOT NULL, result TEXT, updated TEXT NOT NULL)""")
     conn.commit()
     return conn
+
+@contextmanager
+def database():
+    conn = db()
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 def audit(event: str, data: dict[str, Any]) -> None:
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -134,7 +147,7 @@ def validate(req: Execution) -> Path:
 def persist(req: Execution, state: str, result: dict | None = None) -> None:
     payload = req.model_dump()
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
-    with db() as conn:
+    with database() as conn:
         old = conn.execute("SELECT digest FROM executions WHERE id=?", (req.execution_id,)).fetchone()
         if old and old["digest"] != digest:
             raise HTTPException(409, detail={"code":"IDEMPOTENCY_CONFLICT","message":"Execution ID payload mismatch"})
@@ -291,7 +304,7 @@ def agent_status(authorization: str | None = Header(default=None)):
 def submit(req: Execution, authorization: str | None = Header(default=None)):
     auth(authorization); root=validate(req)
     digest=hashlib.sha256(json.dumps(req.model_dump(),sort_keys=True).encode()).hexdigest()
-    with db() as conn: old=conn.execute("SELECT digest,state FROM executions WHERE id=?",(req.execution_id,)).fetchone()
+    with database() as conn: old=conn.execute("SELECT digest,state FROM executions WHERE id=?",(req.execution_id,)).fetchone()
     if old:
         if old["digest"]!=digest: raise HTTPException(409,detail={"code":"IDEMPOTENCY_CONFLICT","message":"Execution ID conflict"})
         return get_status(req.execution_id,authorization)
@@ -302,7 +315,7 @@ def submit(req: Execution, authorization: str | None = Header(default=None)):
 @app.get("/api/v1/executions/{execution_id}")
 def get_status(execution_id: str, authorization: str | None = Header(default=None)):
     auth(authorization); eid=valid_uuid(execution_id)
-    with db() as conn: row=conn.execute("SELECT payload,state,updated FROM executions WHERE id=?",(eid,)).fetchone()
+    with database() as conn: row=conn.execute("SELECT payload,state,updated FROM executions WHERE id=?",(eid,)).fetchone()
     if not row: raise HTTPException(404,detail={"code":"NOT_FOUND","message":"Execution not found"})
     req=json.loads(row["payload"])
     return {"execution_id":eid,"task_id":req["task_id"],"operation_id":req["operation_id"],
@@ -311,7 +324,7 @@ def get_status(execution_id: str, authorization: str | None = Header(default=Non
 @app.get("/api/v1/executions/{execution_id}/result")
 def get_result(execution_id: str, authorization: str | None = Header(default=None)):
     auth(authorization); eid=valid_uuid(execution_id)
-    with db() as conn: row=conn.execute("SELECT result FROM executions WHERE id=?",(eid,)).fetchone()
+    with database() as conn: row=conn.execute("SELECT result FROM executions WHERE id=?",(eid,)).fetchone()
     if not row: raise HTTPException(404,detail={"code":"NOT_FOUND","message":"Execution not found"})
     if not row["result"]: raise HTTPException(409,detail={"code":"NOT_READY","message":"Execution is not finished"})
     return json.loads(row["result"])
