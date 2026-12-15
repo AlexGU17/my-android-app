@@ -7,6 +7,7 @@ import com.horchestra.hods.data.repository.HodsAuditLogger
 import com.horchestra.hods.data.repository.HodsActivityLogger
 import com.horchestra.hods.data.repository.HodsExecutionRecorder
 import com.horchestra.hods.security.HodsAuthorizationGate
+import com.horchestra.hods.security.HodsWriteAuthorizer
 import com.horchestra.hods.data.dao.DevelopmentProjectDao
 import com.horchestra.hods.data.dao.DevelopmentTaskDao
 import com.horchestra.hods.data.repository.DefaultDevelopmentProjectRepository
@@ -35,6 +36,10 @@ object HodsDataModule {
     @Singleton
     fun provideHodsAuthorizationGate(auditLogger: HodsAuditLogger): HodsAuthorizationGate =
         HodsAuthorizationGate(auditLogger)
+
+    @Provides
+    @Singleton
+    fun provideHodsWriteAuthorizer(gate: HodsAuthorizationGate): HodsWriteAuthorizer = gate
 
     @Provides
     @Singleton
