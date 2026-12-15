@@ -256,6 +256,7 @@ class ChatWorkspaceViewModel @Inject constructor(
      * Diagnostics against an asynchronous Room write.
      */
     suspend fun selectConversationAndAwait(id: String) {
+        lastCoreOperationContext = null
         if (_sending.value) cancelGeneration()
         _selectedId.value = id
         logEventAndAwait("chat_selected", "Выбран чат", requestId = id)
@@ -274,6 +275,7 @@ class ChatWorkspaceViewModel @Inject constructor(
         val id = _selectedId.value
         if (clean.isEmpty() || id == null || _sending.value) return
         generationJob = viewModelScope.launch {
+            lastCoreOperationContext = null
             _sending.value = true
             _streamingText.value = ""
             _status.value = "Подготовка запроса…"
