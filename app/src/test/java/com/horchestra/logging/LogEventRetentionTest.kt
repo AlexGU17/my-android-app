@@ -56,12 +56,16 @@ class LogEventRetentionTest {
         org.junit.Assert.assertFalse(auditEventId in sizePrunable)
         dao.deleteEventsBefore(cutoff)
         dao.deleteOrphanOperationsBefore(cutoff)
+        dao.recalculateOperationEventCounts()
 
         assertEquals(3L, dao.eventCount())
         assertNull(dao.operation(expiredOperation.value))
         assertNotNull(dao.operation(activeOperation.value))
         assertNotNull(dao.operation(criticalOperation.value))
         assertNotNull(dao.operation(auditOperation.value))
+        assertEquals(1L, dao.operation(activeOperation.value)?.eventCount)
+        assertEquals(1L, dao.operation(criticalOperation.value)?.eventCount)
+        assertEquals(1L, dao.operation(auditOperation.value)?.eventCount)
     }
 
     private fun event(
