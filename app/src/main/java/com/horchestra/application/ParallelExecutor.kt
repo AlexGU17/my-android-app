@@ -76,6 +76,7 @@ class DefaultParallelExecutor(
                 val response = semaphore.withPermit {
                     val provider = providerManager.get(request.providerId)
                     if (provider == null) {
+                        log(request, ErrorCode.PROVIDER_UNAVAILABLE, "Провайдер ${request.providerId} не зарегистрирован")
                         LLMResponse(request.requestId, request.providerId, request.modelId,
                             ResponseStatus.ERROR, errorCode = ErrorCode.PROVIDER_UNAVAILABLE, operationId = request.operationId)
                     } else {
