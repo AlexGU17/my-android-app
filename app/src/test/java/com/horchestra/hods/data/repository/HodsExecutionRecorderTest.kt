@@ -8,6 +8,7 @@ import com.horchestra.hods.data.BuildExecutionEntity
 import com.horchestra.hods.data.CodeChangeEntity
 import com.horchestra.hods.data.DevelopmentTaskEntity
 import com.horchestra.hods.data.TestExecutionEntity
+import com.horchestra.hods.application.CreateHodsTaskFromCoreUseCase
 import com.horchestra.logging.DefaultExceptionSanitizer
 import com.horchestra.logging.OperationId
 import com.horchestra.logging.OperationContext
@@ -91,6 +92,66 @@ class HodsExecutionRecorderTest {
         val events = database.logEventDao().eventsForOperation(rootOperation.value)
         assertEquals(2, events.size)
         assertEquals(setOf(parent.id, child.id), events.mapNotNull { it.taskId }.toSet())
+    }
+
+    @Test
+    fun coreHandoffCreatesHodsTaskWithTheExactOrchestratorOperationId() = runTest {
+        val central = RoomCentralLoggingManager(database.logEventDao(), DefaultExceptionSanitizer())
+        val projects = DefaultDevelopmentProjectRepository(database.developmentProjectDao())
+        val tasks = DefaultDevelopmentTaskRepository(database.developmentTaskDao(), central)
+        val project = projects.createProject(
+            name = "Core handoff", description = null, projectType = "KOTLIN",
+            workspacePath = "/workspace", defaultBranch = "main",
+            repositoryId = null, executionPolicy = "{}"
+        )
+        val useCase = CreateHodsTaskFromCoreUseCase(projects, tasks)
+        val coreContext = OperationContext.newUserOperation("conversation-core")
+            .forRequest("request-core")
+
+        val task = useCase(
+            operationContext = coreContext,
+            projectId = project.id,
+            title = "Implement requested change",
+            description = "Safe task summary"
+        )
+
+        assertEquals(coreContext.operationId.value, task.operationId)
+        val event = database.logEventDao().eventsForOperation(coreContext.operationId.value).single()
+        assertEquals(task.id, event.taskId)
+        assertEquals(project.id, event.projectId)
+    }
+
+    @Test
+    fun coreHandoffRejectsParentTaskOwnedByAnotherOperation() = runTest {
+        val central = RoomCentralLoggingManager(database.logEventDao(), DefaultExceptionSanitizer())
+        val projects = DefaultDevelopmentProjectRepository(database.developmentProjectDao())
+        val tasks = DefaultDevelopmentTaskRepository(database.developmentTaskDao(), central)
+        val project = projects.createProject(
+            name = "Parent validation", description = null, projectType = "KOTLIN",
+            workspacePath = "/workspace", defaultBranch = "main",
+            repositoryId = null, executionPolicy = "{}"
+        )
+        val foreignParent = tasks.createTask(
+            project.id, null, "Foreign operation", "Existing HODS task", 1, "SEQUENTIAL",
+            OperationId.create().value
+        )
+        val coreContext = OperationContext.newUserOperation()
+        val useCase = CreateHodsTaskFromCoreUseCase(projects, tasks)
+
+        var rejected = false
+        try {
+            useCase(
+                operationContext = coreContext,
+                projectId = project.id,
+                title = "Must not cross operation boundary",
+                description = "Safe summary",
+                parentTaskId = foreignParent.id
+            )
+        } catch (_: IllegalArgumentException) {
+            rejected = true
+        }
+
+        assertEquals(true, rejected)
     }
 
     @Test
