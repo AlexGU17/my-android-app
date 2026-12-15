@@ -60,6 +60,17 @@ class HodsAgentClient @Inject constructor(
 ) {
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
+    suspend fun connectionFor(
+        baseUrl: String,
+        agentId: String,
+        certificatePin: String,
+        securityManager: SecurityManager
+    ): HodsAgentConnection {
+        val token = securityManager.getSecret(HodsSecrets.agentTokenSecretId(agentId))
+            ?: throw IllegalStateException("HODS Agent credential is not configured in Android Keystore")
+        return HodsAgentConnection(baseUrl.trimEnd('/'), token, certificatePin)
+    }
+
     suspend fun pair(
         baseUrl: String,
         pairingCode: String,
