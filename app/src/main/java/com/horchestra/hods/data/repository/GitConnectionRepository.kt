@@ -10,6 +10,7 @@ import com.horchestra.hods.security.HodsSecrets
 import com.horchestra.security.SecurityManager
 import com.horchestra.hods.security.HodsAuthorizationGate
 import com.horchestra.logging.OperationId
+import com.horchestra.logging.OperationContext
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
@@ -37,7 +38,13 @@ interface GitConnectionRepository {
     fun providerFor(platformType: GitPlatformType): GitProvider
 
     /** Собирает GitConnectionConfig для вызова GitProvider — не раскрывает сам токен наружу. */
-    fun toConfig(connection: GitConnectionEntity, operationId: String = OperationId.create().value): GitConnectionConfig
+    fun toConfig(
+        connection: GitConnectionEntity,
+        operationId: String = OperationId.create().value,
+        taskId: String? = null
+    ): GitConnectionConfig
+    fun toConfig(connection: GitConnectionEntity, context: OperationContext): GitConnectionConfig =
+        toConfig(connection, context.operationId.value, context.taskId)
 }
 
 class DefaultGitConnectionRepository(
@@ -113,11 +120,12 @@ class DefaultGitConnectionRepository(
         GitPlatformType.GITEA -> giteaProvider
     }
 
-    override fun toConfig(connection: GitConnectionEntity, operationId: String): GitConnectionConfig = GitConnectionConfig(
+    override fun toConfig(connection: GitConnectionEntity, operationId: String, taskId: String?): GitConnectionConfig = GitConnectionConfig(
         connectionId = connection.id,
         platformType = GitPlatformType.valueOf(connection.providerType),
         serverUrl = connection.serverUrl,
         credentialSecretId = connection.credentialReference,
-        operationId = operationId
+        operationId = operationId,
+        taskId = taskId
     )
 }
