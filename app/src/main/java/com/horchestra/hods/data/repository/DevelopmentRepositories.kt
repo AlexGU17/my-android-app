@@ -170,7 +170,7 @@ class DefaultDevelopmentTaskRepository(
     ) {
         val rawOperationId = task.operationId ?: return
         val operationId = runCatching { OperationId.parse(rawOperationId) }.getOrNull() ?: return
-        runCatching {
+        try {
             centralLoggingManager?.emit(
                 LogEvent(
                     operationId = operationId,
@@ -185,6 +185,10 @@ class DefaultDevelopmentTaskRepository(
                     status = status
                 )
             )
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Legacy task persistence remains available if a non-critical diagnostic write fails.
         }
     }
 }
