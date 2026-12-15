@@ -7,6 +7,8 @@ import com.horchestra.data.AppDatabase
 import com.horchestra.hods.data.AgentAuditEntity
 import com.horchestra.hods.security.HodsAuthorizationGate
 import com.horchestra.logging.DefaultExceptionSanitizer
+import com.horchestra.logging.CentralLoggingManager
+import com.horchestra.logging.LogEvent
 import com.horchestra.logging.OperationId
 import com.horchestra.logging.RoomCentralLoggingManager
 import kotlinx.coroutines.test.runTest
@@ -25,6 +27,7 @@ import org.robolectric.annotation.Config
 class HodsAuditLoggerTest {
     private lateinit var database: AppDatabase
     private lateinit var logger: HodsAuditLogger
+    private lateinit var central: CentralLoggingManager
     private lateinit var operationId: OperationId
 
     @Before
@@ -34,7 +37,7 @@ class HodsAuditLoggerTest {
             .allowMainThreadQueries()
             .build()
         val sanitizer = DefaultExceptionSanitizer()
-        val central = RoomCentralLoggingManager(database.logEventDao(), sanitizer)
+        central = RoomCentralLoggingManager(database.logEventDao(), sanitizer)
         logger = HodsAuditLogger(database, central, sanitizer)
         operationId = OperationId.create()
     }
@@ -95,6 +98,28 @@ class HodsAuditLoggerTest {
         val operation = database.logEventDao().operation(operationId.value)
         assertEquals("STARTED", operation?.status)
         assertEquals(null, operation?.finishedAt)
+    }
+
+    @Test
+    fun authorizationFailsClosedWhenDurableAuditStorageFails() = runTest {
+        val failingCentral = object : CentralLoggingManager by central {
+            override suspend fun emitCritical(event: LogEvent) {
+                throw IllegalStateException("audit storage unavailable")
+            }
+        }
+        val gate = HodsAuthorizationGate(
+            HodsAuditLogger(database, failingCentral, DefaultExceptionSanitizer())
+        )
+        try {
+            gate.requireAllowed(
+                operationId, "task-audit-failure", "agent-1",
+                "git.commit", true, "User-approved"
+            )
+            throw AssertionError("Action must not proceed without durable audit")
+        } catch (expected: IllegalStateException) {
+            assertEquals("audit storage unavailable", expected.message)
+        }
+        assertEquals(0, database.agentAuditDao().getForTask("task-audit-failure").size)
     }
 
 }
