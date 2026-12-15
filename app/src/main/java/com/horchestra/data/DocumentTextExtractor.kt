@@ -1,6 +1,8 @@
 package com.horchestra.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import android.graphics.BitmapFactory
 import android.util.Xml
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -21,6 +23,16 @@ object DocumentTextExtractor {
     private const val MAX_TEXT_CHARS = 200_000
     private const val MAX_OCR_PDF_PAGES = 50
 
+    // Source code, scripts, database query files and text-based configuration formats.
+    // SQLite databases are handled separately through a read-only schema and row extractor.
+    private val SOURCE_TEXT_EXTENSIONS = setOf(
+        "html", "htm", "css", "js", "jsx", "ts", "tsx",
+        "c", "cpp", "h", "cs", "java", "py", "rb", "go", "rs", "swift", "kt",
+        "sh", "bash", "bat", "ps1", "sql", "pgsql",
+        "json", "xml", "yaml", "yml", "ini", "conf", "toml", "properties",
+        "md", "tex", "diff", "patch", "vhd", "v"
+    )
+
     fun extract(context: Context, file: File, mimeType: String?): String? {
         val ext = file.extension.lowercase()
         return when {
@@ -29,11 +41,58 @@ object DocumentTextExtractor {
                 extractImage(context, file)
             ext == "docx" -> extractDocx(file)
             ext == "xlsx" -> extractXlsx(file)
-            ext in setOf("txt", "md", "csv", "log", "json", "xml") ||
-                mimeType?.startsWith("text/") == true -> file.readText(Charsets.UTF_8).take(MAX_TEXT_CHARS)
+            ext == "sqlite" -> extractSqlite(file)
+            ext == "db" -> null
+            ext in setOf("txt", "csv", "log") || ext in SOURCE_TEXT_EXTENSIONS ||
+                mimeType?.startsWith("text/") == true -> readTextFile(file)
             else -> null
         }
     }
+
+    /** Read a SQLite database in read-only mode and expose bounded schema/data context. */
+    private fun extractSqlite(file: File): String? {
+        return try {
+            SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { database ->
+            val tables = database.rawQuery(
+                "SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+                null
+            ).use { cursor ->
+                buildList {
+                    while (cursor.moveToNext()) add(cursor.getString(0) to cursor.getString(1))
+                }
+            }
+            if (tables.isEmpty()) return@use null
+            buildString {
+                tables.forEach { (tableName, createSql) ->
+                    if (length >= MAX_TEXT_CHARS) return@forEach
+                    append("Таблица: ").append(tableName).append('\n')
+                    if (!createSql.isNullOrBlank()) append(createSql).append('\n')
+                    val safeName = tableName.replace("\"", "\"\"")
+                    database.rawQuery("SELECT * FROM \"$safeName\" LIMIT 100", null).use { cursor ->
+                        val columns = cursor.columnNames
+                        append(columns.joinToString(" | ")).append('\n')
+                        var rowCount = 0
+                        while (cursor.moveToNext() && rowCount < 100 && length < MAX_TEXT_CHARS) {
+                            append(columns.indices.joinToString(" | ") { index ->
+                                if (cursor.isNull(index)) "NULL" else cursor.getString(index).orEmpty().take(2000)
+                            }).append('\n')
+                            rowCount++
+                        }
+                    }
+                    append('\n')
+                }
+            }.take(MAX_TEXT_CHARS).trim().takeIf(String::isNotBlank)
+            }
+        } catch (_: SQLiteException) {
+            // A .sqlite extension does not guarantee a valid SQLite database.
+            // Reject corrupt or unrelated files without failing attachment parsing.
+            null
+        }
+    }
+
+    /** Read source/configuration files as text without normalizing indentation or line endings. */
+    private fun readTextFile(file: File): String =
+        file.readText(Charsets.UTF_8).removePrefix("\uFEFF").take(MAX_TEXT_CHARS)
 
     private fun extractPdf(context: Context, file: File): String? {
         PDFBoxResourceLoader.init(context)
