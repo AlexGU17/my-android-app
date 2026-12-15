@@ -23,7 +23,7 @@ object DocumentTextExtractor {
     private const val MAX_OCR_PDF_PAGES = 50
 
     // Source code, scripts, database query files and text-based configuration formats.
-    // SQLite database files are intentionally excluded: they are binary containers, not source text.
+    // SQLite databases are handled separately through a read-only schema and row extractor.
     private val SOURCE_TEXT_EXTENSIONS = setOf(
         "html", "htm", "css", "js", "jsx", "ts", "tsx",
         "c", "cpp", "h", "cs", "java", "py", "rb", "go", "rs", "swift", "kt",
