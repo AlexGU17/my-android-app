@@ -202,6 +202,9 @@ class HodsAgentClient @Inject constructor(
             .header("Authorization", "Bearer ${connection.bearerToken}")
             .header("Accept", "application/json")
         if (method == "POST") {
+            if (url.endsWith("/api/v1/executions")) {
+                builder.header("Idempotency-Key", body?.optString("execution_id").orEmpty())
+            }
             builder.post((body ?: JSONObject()).toString().toRequestBody(jsonType))
         } else {
             builder.get()
