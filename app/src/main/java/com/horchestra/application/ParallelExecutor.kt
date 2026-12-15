@@ -196,8 +196,9 @@ class DefaultParallelExecutor(
 
     private suspend fun log(request: LLMRequest, code: ErrorCode, message: String?) {
         runCatching {
-            val operationId = runCatching { OperationId.parse(request.operationId) }
-                .getOrElse { OperationId.create() }
+            val operationId = request.operationId
+                ?.let { raw -> runCatching { OperationId.parse(raw) }.getOrNull() }
+                ?: OperationId.create()
             centralLoggingManager?.emit(
                 LogEvent(
                     operationId = operationId,
