@@ -14,12 +14,14 @@ class CentralLoggingManagerTest {
     private class InMemoryLogEventDao : LogEventDao {
         val events = mutableListOf<LogEventEntity>()
         val operations = mutableMapOf<String, LogOperationEntity>()
+        var failWrites: Boolean = false
 
         override suspend fun insertEvent(event: LogEventEntity) { events += event }
         override suspend fun upsertOperation(operation: LogOperationEntity) {
             operations[operation.operationId] = operation
         }
         override suspend fun persist(event: LogEventEntity, operation: LogOperationEntity) {
+            if (failWrites) throw IllegalStateException("disk unavailable")
             upsertOperation(operation)
             insertEvent(event)
         }
@@ -123,6 +125,18 @@ class CentralLoggingManagerTest {
 
         assertEquals(1, dao.events.size)
         assertEquals(LogEventCategory.PROVIDER.name, dao.events.single().category)
+    }
+
+    @Test
+    fun criticalAuditPropagatesStorageFailureInsteadOfPretendingSuccess() = runTest {
+        val dao = InMemoryLogEventDao().apply { failWrites = true }
+        val manager = RoomCentralLoggingManager(dao, DefaultExceptionSanitizer())
+        try {
+            manager.emitCritical(event(OperationId.create()))
+            throw AssertionError("Expected durable audit failure")
+        } catch (expected: IllegalStateException) {
+            assertEquals("disk unavailable", expected.message)
+        }
     }
 
 }
