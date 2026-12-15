@@ -17,6 +17,17 @@ class ErrorLogRetentionWorker(context: Context, params: WorkerParameters) : Coro
         try {
             val dao = db.errorLogDao()
             dao.deleteOlderThan(System.currentTimeMillis() - days * 86_400_000L)
+            val eventDao = db.logEventDao()
+            val cutoff = System.currentTimeMillis() - days * 86_400_000L
+            eventDao.deleteEventsBefore(cutoff)
+            eventDao.deleteOrphanOperationsBefore(cutoff)
+            var eventSize = eventDao.estimatedBytes()
+            while (eventSize > maxBytes) {
+                val ids = eventDao.oldestEventIds(100)
+                if (ids.isEmpty()) break
+                eventDao.deleteEventsByIds(ids)
+                eventSize = eventDao.estimatedBytes()
+            }
             var size = dao.estimatedTotalBytes()
             val priority = listOf(LogLevel.DEBUG, LogLevel.INFO, LogLevel.WARNING, LogLevel.ERROR, LogLevel.CRITICAL).map { it.name }
             var index = 0
