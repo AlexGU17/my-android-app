@@ -9,6 +9,7 @@ import com.horchestra.logging.ErrorLogManager
 import com.horchestra.logging.CentralLoggingManager
 import com.horchestra.data.LogEventEntity
 import com.horchestra.data.LogOperationEntity
+import com.horchestra.logging.OperationId
 import com.horchestra.logging.ExportFormat
 import com.horchestra.logging.LogEntry
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -49,6 +50,7 @@ class DiagnosticsViewModel @Inject constructor(
     private var selectedLevels: Set<LogLevel> = LogLevel.values().toSet()
     private var component: String? = null
     private var provider: String? = null
+    private var operationIdFilter: OperationId? = null
 
     init {
         val prefs = application.getSharedPreferences("diagnostics", 0)
@@ -64,6 +66,16 @@ class DiagnosticsViewModel @Inject constructor(
     fun setLevels(levels: Set<LogLevel>) { selectedLevels = levels.ifEmpty { setOf(LogLevel.ERROR, LogLevel.CRITICAL) }; refresh() }
     fun setComponent(value: String?) { component = value?.takeIf { it.isNotBlank() && it != "Все компоненты" }; refresh() }
     fun setProvider(value: String?) { provider = value?.takeIf { it.isNotBlank() && it != "Все провайдеры" }; refresh() }
+    fun setOperationId(value: String?) {
+        val raw = value?.trim().orEmpty()
+        operationIdFilter = if (raw.isBlank()) null else runCatching { OperationId.parse(raw) }.getOrNull()
+        if (raw.isNotBlank() && operationIdFilter == null) {
+            _status.value = "Некорректный operation_id: ожидается UUID"
+            _events.value = emptyList()
+            return
+        }
+        refresh()
+    }
 
     fun refresh() {
         // Advance the upper bound on every refresh. A screen kept open while new
@@ -71,10 +83,10 @@ class DiagnosticsViewModel @Inject constructor(
         to = System.currentTimeMillis()
         viewModelScope.launch {
             runCatching {
-                _components.value = logs.components()
-                _providers.value = logs.providers()
+                _components.value = (logs.components() + centralLogs.distinctComponents()).distinct().sorted()
+                _providers.value = (logs.providers() + centralLogs.distinctProviders()).distinct().sorted()
                 _entries.value = logs.query(from, to, selectedLevels, component, provider)
-                _events.value = centralLogs.search(from, to, component = component, providerId = provider, limit = 1000).filter { it.level in selectedLevels.map { it.name }.toSet() }
+                _events.value = centralLogs.search(from, to, operationId = operationIdFilter, component = component, providerId = provider, limit = 1000).filter { it.level in selectedLevels.map { it.name }.toSet() }
                 _operations.value = centralLogs.recentOperations(200)
                 _status.value = "Ошибок: ${_entries.value.size}; событий Core/HODS: ${_events.value.size}"
             }.onFailure { _status.value = "Не удалось прочитать журнал: ${it.javaClass.simpleName}" }
@@ -100,7 +112,7 @@ class DiagnosticsViewModel @Inject constructor(
 
     suspend fun export(format: ExportFormat): DiagnosticsExport {
         val result = logs.export(from, to, selectedLevels, format, true, component, provider)
-        val unifiedEvents = centralLogs.search(from, to, component = component, providerId = provider, limit = 5000).filter { it.level in selectedLevels.map(LogLevel::name) }
+        val unifiedEvents = centralLogs.search(from, to, operationId = operationIdFilter, component = component, providerId = provider, limit = 5000).filter { it.level in selectedLevels.map(LogLevel::name) }
         val bytes = if (format == ExportFormat.JSON) {
             val root = JSONObject(result.content.toString(Charsets.UTF_8))
             val array = org.json.JSONArray()
@@ -159,7 +171,7 @@ class DiagnosticsViewModel @Inject constructor(
             put("subsystems", subsystemState)
             put("diagnosticScope", "No chat content, API keys, OAuth secrets, request prompts or response bodies")
         }.toString(2)
-        val unifiedEvents = centralLogs.search(from, to, limit = 5000)
+        val unifiedEvents = centralLogs.search(from, to, operationId = operationIdFilter, limit = 5000)
         val operations = centralLogs.recentOperations(1000)
         val eventsJson = org.json.JSONArray().apply { unifiedEvents.forEach { put(it.toSafeJson()) } }.toString()
         val operationsJson = org.json.JSONArray().apply {
