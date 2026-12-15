@@ -36,6 +36,7 @@ object UnifiedDiagnosticsExportFormatter {
         put("eventId", eventId); put("operationId", operationId); put("timestamp", timestamp)
         put("level", level); put("category", category); put("component", component)
         put("eventName", eventName); put("message", message); put("status", status)
+        put("parentEventId", parentEventId); put("parentOperationId", parentOperationId)
         put("traceId", traceId); put("requestId", requestId); put("conversationId", conversationId)
         put("projectId", projectId); put("taskId", taskId); put("agentId", agentId)
         put("providerId", providerId); put("modelId", modelId); put("buildId", buildId)
