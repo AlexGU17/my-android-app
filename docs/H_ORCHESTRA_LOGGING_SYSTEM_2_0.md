@@ -1,7 +1,7 @@
 # H-Orchestra Logging System 2.0
 ## Инженерный этап: единое комплексное логирование H-Orchestra Core + HODS
 
-**Статус:** этапы A и базовая часть B реализованы; начата интеграция Core и HODS. Central Logging Manager подключён к жизненному циклу Orchestrator и ошибкам ParallelExecutor; HODS task repository создаёт/наследует `operation_id` и публикует события создания, изменения статуса и назначения агента. Room schema — версия 4, миграции 2→3 и 3→4 добавлены без удаления `error_logs`/`agent_audit`. Интеграция всех HODS подсистем, durable-связь Agent Audit, Diagnostics UI/экспорт, retention и полный набор тестов ещё не завершены. Изменения не компилировались и тесты не запускались.  
+**Статус:** этапы A и базовая часть B реализованы; начата интеграция Core и HODS. Central Logging Manager подключён к жизненному циклу Orchestrator и ошибкам ParallelExecutor; HODS task repository создаёт/наследует `operation_id` и публикует события создания, изменения статуса и назначения агента. Room schema — версия 4, миграции 2→3 и 3→4 добавлены без удаления `error_logs`/`agent_audit`. Добавлен `HodsAuditLogger`: критическое событие и совместимая запись `agent_audit` связываются общими `operation_id`/`event_id` и записываются через одну Room-транзакцию; критический маршрут обходит диагностические фильтры. Интеграция авторизационных точек вызова, code changes, build/test и Git operations, Diagnostics UI/экспорт, retention и полный набор тестов ещё не завершены. Изменения не компилировались и тесты не запускались.  
 **Базовая ветка:** `integration/h-orchestra-unified-2026-12-10`.  
 **Рабочая ветка:** `feature/h-orchestra-logging-system-2.0`.  
 **Ограничение CI:** не запускать новый CI до завершения реализации объёма этапа и добавления архитектурных и интеграционных тестов.  
@@ -286,7 +286,8 @@ HODS sources ─┘             |
 - [ ] Проверить Room schema/migration тестами и выполнить локальную компиляцию.
 - [x] Подключить Orchestrator и ParallelExecutor к центральному pipeline; `operation_id` отделён от `request_id`.
 - [x] Добавить HODS task operation_id и события жизненного цикла задач.
-- [ ] Подключить HODS Agent Audit, authorization, code changes, build/test и Git operations с durable-записью.
+- [x] Добавить durable HODS audit bridge для записи канонического события и `agent_audit` в одной Room-транзакции.
+- [ ] Подключить все реальные HODS authorization-вызовы к `HodsAuditLogger`; добавить интеграцию code changes, build/test и Git operations.
 - [ ] Завершить передачу одного operation_id из Core при создании HODS-задач.
 - [ ] Завершить durable-аудит и интеграцию центрального pipeline со всеми источниками Core/HODS.
 
