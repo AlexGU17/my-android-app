@@ -1,5 +1,7 @@
 package com.horchestra.hods.git
 
+import java.util.UUID
+
 /**
  * Конфигурация одного подключения (§7.6). credentialSecretId указывает на
  * запись в SecurityManager (см. hods/security/HodsSecrets.kt) — сам токен
@@ -10,7 +12,9 @@ data class GitConnectionConfig(
     val platformType: GitPlatformType,
     /** Для GitHub — обычно https://api.github.com; для self-hosted GitLab/Gitea — адрес сервера. */
     val serverUrl: String,
-    val credentialSecretId: String
+    val credentialSecretId: String,
+    val operationId: String = UUID.randomUUID().toString(),
+    val taskId: String? = null
 )
 
 /**
