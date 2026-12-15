@@ -89,12 +89,14 @@ class HodsAuthorizationGate(
         agentId: String?,
         action: String,
         allowed: Boolean,
-        safeReason: String
+        safeReason: String,
+        context: OperationContext? = null
     ) {
         recordDecision(
             operationId, taskId, agentId, action, null,
             if (allowed) Decision.ALLOWED else Decision.DENIED,
-            safeReason
+            safeReason,
+            context
         )
         check(allowed) { "HODS authorization denied for action: ${action.take(96)}" }
     }
