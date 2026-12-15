@@ -117,7 +117,7 @@ class DefaultDevelopmentTaskRepository(
             val parent = dao.getById(parentId)
                 ?: throw IllegalArgumentException("Parent HODS task not found: $parentId")
             parent.operationId?.let { OperationId.parse(it).value }
-                ?: throw IllegalStateException("Parent HODS task has no operation_id: $parentId")
+                ?: OperationId.create().value.also { generated -> dao.updateOperationId(parentId, generated) }
         }
         val effectiveOperationId = parentOperationId ?: operationId?.let { OperationId.parse(it).value }
             ?: OperationId.create().value
