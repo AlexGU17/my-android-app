@@ -5,6 +5,7 @@ import com.horchestra.logging.ExceptionSanitizer
 import com.horchestra.data.AppDatabase
 import com.horchestra.hods.data.repository.HodsAuditLogger
 import com.horchestra.hods.data.repository.HodsActivityLogger
+import com.horchestra.hods.data.repository.HodsExecutionRecorder
 import com.horchestra.hods.security.HodsAuthorizationGate
 import com.horchestra.hods.data.dao.DevelopmentProjectDao
 import com.horchestra.hods.data.dao.DevelopmentTaskDao
@@ -34,6 +35,14 @@ object HodsDataModule {
         centralLoggingManager: CentralLoggingManager,
         sanitizer: ExceptionSanitizer
     ): HodsAuditLogger = HodsAuditLogger(database, centralLoggingManager, sanitizer)
+
+    @Provides
+    @Singleton
+    fun provideHodsExecutionRecorder(
+        database: AppDatabase,
+        taskDao: DevelopmentTaskDao,
+        activityLogger: HodsActivityLogger
+    ): HodsExecutionRecorder = HodsExecutionRecorder(database, taskDao, activityLogger)
 
     @Provides
     @Singleton
