@@ -70,11 +70,18 @@ object DatabaseModule {
         }
     }
 
+    internal val MIGRATION_4_5 = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE log_events ADD COLUMN parent_operation_id TEXT")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_log_events_parent_operation_id ON log_events(parent_operation_id)")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideAppDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .build()
 
     @Provides fun provideConversationDao(db: AppDatabase): ConversationDao = db.conversationDao()
