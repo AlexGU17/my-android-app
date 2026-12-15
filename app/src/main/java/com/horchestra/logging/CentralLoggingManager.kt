@@ -109,7 +109,7 @@ class RoomCentralLoggingManager @Inject constructor(
 
     private fun LogEvent.toEntity() = LogEventEntity(
         eventId, operationId.value, timestamp, level.name, category.name, component,
-        eventName, message, status.name, parentEventId, traceId, spanId, requestId,
+        eventName, message, status.name, parentEventId, parentOperationId?.value, traceId, spanId, requestId,
         conversationId, projectId, taskId, agentId, providerId, modelId, buildId,
         testExecutionId, gitOperationId, durationMs, errorCode, exceptionClass,
         operationStage, json.encodeToString(attributes), schemaVersion
