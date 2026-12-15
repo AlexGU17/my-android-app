@@ -21,6 +21,9 @@ interface DevelopmentTaskDao {
     @Query("SELECT * FROM development_tasks WHERE parent_task_id = :parentTaskId ORDER BY created_at ASC")
     suspend fun getSubtasks(parentTaskId: String): List<DevelopmentTaskEntity>
 
+    @Query("UPDATE development_tasks SET operation_id = :operationId WHERE id = :id")
+    suspend fun updateOperationId(id: String, operationId: String)
+
     @Query("UPDATE development_tasks SET status = :status, updated_at = :updatedAt WHERE id = :id")
     suspend fun updateStatus(id: String, status: String, updatedAt: Long)
 
