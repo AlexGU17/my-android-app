@@ -320,8 +320,15 @@ def agent_status(authorization: str | None = Header(default=None)):
       "last_heartbeat":now(),"heartbeat_interval_seconds":30}
 
 @app.post("/api/v1/executions",status_code=202)
-def submit(req: Execution, authorization: str | None = Header(default=None)):
-    auth(authorization); root=validate(req)
+def submit(
+    req: Execution,
+    authorization: str | None = Header(default=None),
+    idempotency_key: str = Header(alias="Idempotency-Key")
+):
+    auth(authorization)
+    if idempotency_key != req.execution_id:
+        raise HTTPException(400, detail={"code":"IDEMPOTENCY_KEY_MISMATCH","message":"Idempotency-Key must equal execution_id"})
+    root=validate(req)
     digest=hashlib.sha256(json.dumps(req.model_dump(),sort_keys=True).encode()).hexdigest()
     with database() as conn: old=conn.execute("SELECT digest,state FROM executions WHERE id=?",(req.execution_id,)).fetchone()
     if old:
