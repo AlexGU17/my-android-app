@@ -1,0 +1,243 @@
+"""Typed HODS execution service. No client-supplied shell commands are accepted."""
+from __future__ import annotations
+import hashlib, json, os, re, secrets, signal, sqlite3, subprocess, threading, time, uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+from fastapi import FastAPI, Header, HTTPException
+from pydantic import BaseModel, Field
+
+VERSION = "1.0.0"
+AGENT_ID = os.environ.get("HODS_AGENT_ID", str(uuid.uuid4()))
+ROOT = Path(os.environ.get("HODS_WORKSPACE_ROOT", "/var/lib/hods-agent/workspaces")).resolve()
+STATE = Path(os.environ.get("HODS_STATE_DIR", "/var/lib/hods-agent")).resolve()
+TOKEN_FILE = Path(os.environ.get("HODS_TOKEN_FILE", "/etc/hods-agent/client.token"))
+ACTIONS = {"WORKSPACE_INSPECT", "CODE_CHANGE", "BUILD", "TEST"}
+MAX_OUTPUT = 256 * 1024
+MAX_EDIT = 1024 * 1024
+POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="hods")
+LOCK = threading.RLock()
+PROCESSES: dict[str, subprocess.Popen] = {}
+STARTED = time.monotonic()
+app = FastAPI(title="HODS Agent", version=VERSION)
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+def db() -> sqlite3.Connection:
+    STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    conn = sqlite3.connect(STATE / "agent.sqlite3", timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("""CREATE TABLE IF NOT EXISTS executions(
+      id TEXT PRIMARY KEY, digest TEXT NOT NULL, payload TEXT NOT NULL,
+      state TEXT NOT NULL, result TEXT, updated TEXT NOT NULL)""")
+    conn.commit()
+    return conn
+
+def audit(event: str, data: dict[str, Any]) -> None:
+    STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    safe = {"at": now(), "event": event, "agent_id": AGENT_ID}
+    for key in ("execution_id", "task_id", "project_id", "operation_id", "action", "decision", "reason"):
+        if key in data: safe[key] = str(data[key])[:160]
+    fd = os.open(STATE / "audit.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    try:
+        os.write(fd, (json.dumps(safe) + "\n").encode())
+        os.fsync(fd)
+    finally: os.close(fd)
+
+def auth(value: str | None) -> None:
+    try: expected = TOKEN_FILE.read_text().strip()
+    except OSError: expected = ""
+    supplied = value[7:].strip() if value and value.startswith("Bearer ") else ""
+    if not expected or not secrets.compare_digest(expected, supplied):
+        audit("authentication.denied", {"decision":"DENIED","reason":"invalid credential"})
+        raise HTTPException(401, detail={"code":"UNAUTHORIZED","message":"Authentication failed"})
+
+def valid_uuid(value: str) -> str:
+    try: return str(uuid.UUID(value))
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(422, detail={"code":"INVALID_ID","message":"UUID required"})
+
+def workspace(ref: str) -> Path:
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", ref) or ref in {".",".."}:
+        raise HTTPException(422, detail={"code":"INVALID_WORKSPACE","message":"Invalid workspace reference"})
+    path = (ROOT / ref).resolve()
+    if ROOT not in path.parents or not path.is_dir():
+        raise HTTPException(404, detail={"code":"WORKSPACE_NOT_FOUND","message":"Workspace is not provisioned"})
+    return path
+
+def safe_file(root: Path, raw: str) -> Path:
+    p = Path(raw)
+    if not raw or p.is_absolute() or any(x in {"..",""} for x in p.parts):
+        raise HTTPException(422, detail={"code":"INVALID_PATH","message":"Relative path required"})
+    target = (root / p).resolve()
+    if target != root and root not in target.parents:
+        raise HTTPException(422, detail={"code":"PATH_ESCAPE","message":"Path escapes workspace"})
+    cursor = root
+    for part in p.parts[:-1]:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            raise HTTPException(422, detail={"code":"SYMLINK_PATH","message":"Symlink traversal forbidden"})
+    return target
+
+class Execution(BaseModel):
+    schema_version: int = Field(1, ge=1, le=1)
+    execution_id: str
+    task_id: str
+    project_id: str
+    operation_id: str
+    agent_id: str
+    action: str
+    workspace_ref: str
+    parameters: dict[str, Any] = Field(default_factory=dict)
+    timeout_seconds: int = Field(900, ge=1, le=86400)
+    policy_snapshot: dict[str, Any]
+
+def validate(req: Execution) -> Path:
+    for key in ("execution_id","task_id","project_id","operation_id","agent_id"):
+        setattr(req, key, valid_uuid(getattr(req,key)))
+    if req.agent_id != AGENT_ID: raise HTTPException(409, detail={"code":"AGENT_MISMATCH","message":"Wrong agent"})
+    if req.action not in ACTIONS: raise HTTPException(422, detail={"code":"ACTION_NOT_ALLOWED","message":"Unsupported typed action"})
+    policy = req.policy_snapshot
+    if not isinstance(policy.get("allowed_actions"), list) or req.action not in policy["allowed_actions"]:
+        audit("authorization.denied", {**req.model_dump(),"decision":"DENIED","reason":"action absent from policy"})
+        raise HTTPException(403, detail={"code":"POLICY_DENIED","message":"Action not allowed"})
+    if not policy.get("policy_id") or not policy.get("policy_version"):
+        raise HTTPException(422, detail={"code":"INVALID_POLICY","message":"Policy identity required"})
+    if req.action == "CODE_CHANGE" and not policy.get("approval_id"):
+        audit("authorization.denied", {**req.model_dump(),"decision":"DENIED","reason":"approval missing"})
+        raise HTTPException(403, detail={"code":"APPROVAL_REQUIRED","message":"Code change requires explicit approval"})
+    return workspace(req.workspace_ref)
+
+def persist(req: Execution, state: str, result: dict | None = None) -> None:
+    payload = req.model_dump()
+    digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    with db() as conn:
+        old = conn.execute("SELECT digest FROM executions WHERE id=?", (req.execution_id,)).fetchone()
+        if old and old["digest"] != digest:
+            raise HTTPException(409, detail={"code":"IDEMPOTENCY_CONFLICT","message":"Execution ID payload mismatch"})
+        conn.execute("""INSERT INTO executions VALUES(?,?,?,?,?,?)
+          ON CONFLICT(id) DO UPDATE SET state=excluded.state,result=excluded.result,updated=excluded.updated""",
+          (req.execution_id,digest,json.dumps(payload),state,json.dumps(result) if result else None,now()))
+
+def run_profile(root: Path, action: str, timeout: int, execution_id: str) -> tuple[int,str,bool]:
+    argv = ["./gradlew","--no-daemon","--offline",
+            "assembleDebug" if action == "BUILD" else "testDebugUnitTest"]
+    if not (root / "gradlew").is_file(): raise RuntimeError("Gradle wrapper missing")
+    proc = subprocess.Popen(argv,cwd=root,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+      stderr=subprocess.STDOUT,shell=False,close_fds=True,start_new_session=True,
+      env={"PATH":"/usr/bin:/bin","HOME":str(STATE/"home"),"LANG":"C.UTF-8"})
+    with LOCK: PROCESSES[execution_id] = proc
+    try:
+        try: output,_ = proc.communicate(timeout=timeout); return proc.returncode,output[-MAX_OUTPUT:].decode("utf-8","replace"),False
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid,signal.SIGKILL); output,_=proc.communicate()
+            return 124,output[-MAX_OUTPUT:].decode("utf-8","replace"),True
+    finally:
+        with LOCK: PROCESSES.pop(execution_id,None)
+
+def execute(req: Execution, root: Path) -> None:
+    started=now(); persist(req,"RUNNING"); audit("execution.started",req.model_dump())
+    state,code,summary,metrics="FAILED",None,"",{}
+    try:
+        if req.action == "WORKSPACE_INSPECT":
+            count=sum(1 for p in root.rglob("*") if p.is_file() and not p.is_symlink()
+                      and not any(x in {".git",".gradle","build"} for x in p.relative_to(root).parts))
+            state,summary,metrics="SUCCEEDED","Workspace inventory completed",{"file_count":count}
+        elif req.action == "CODE_CHANGE":
+            edits=req.parameters.get("edits")
+            if not isinstance(edits,list) or not 1 <= len(edits) <= 100: raise ValueError("1..100 explicit edits required")
+            total=0; changed=[]
+            for edit in edits:
+                if not isinstance(edit,dict) or set(edit)!={"path","content"} or not isinstance(edit["content"],str):
+                    raise ValueError("Each edit must contain only path and content")
+                target=safe_file(root,edit["path"]); data=edit["content"].encode()
+                total+=len(data)
+                if total>MAX_EDIT: raise ValueError("Edit size limit exceeded")
+                target.parent.mkdir(parents=True,exist_ok=True)
+                temp=target.with_name(target.name+".hods-"+req.execution_id[:8])
+                fd=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+                try:
+                    with os.fdopen(fd,"wb") as stream: stream.write(data); stream.flush(); os.fsync(stream.fileno())
+                    os.replace(temp,target)
+                finally:
+                    if temp.exists(): temp.unlink()
+                changed.append({"path":edit["path"],"sha256":hashlib.sha256(data).hexdigest(),"size_bytes":len(data)})
+            state,summary,metrics="SUCCEEDED","Approved file edits applied",{"changed_files":len(changed),"files":changed}
+        else:
+            code,output,timed_out=run_profile(root,req.action,req.timeout_seconds,req.execution_id)
+            logs=STATE/"logs"; logs.mkdir(parents=True,exist_ok=True,mode=0o700)
+            (logs/(req.execution_id+".log")).write_text(output,encoding="utf-8")
+            state="TIMED_OUT" if timed_out else ("SUCCEEDED" if code==0 else "FAILED")
+            summary=f"{req.action} exited {code}; output saved locally"
+            metrics={"exit_code":code,"log_reference":req.execution_id+".log","output_bytes_captured":len(output.encode())}
+    except Exception as exc:
+        summary=f"Execution failed: {type(exc).__name__}: {str(exc)[:200]}"; state="FAILED"
+    result={"execution_id":req.execution_id,"operation_id":req.operation_id,"final_state":state,
+      "started_at":started,"finished_at":now(),"exit_code":code,"result_summary":summary[:2048],
+      "metrics":metrics,"artifacts":[]}
+    persist(req,state,result); audit("execution.finished",{**req.model_dump(),"decision":state,"reason":summary[:120]})
+
+@app.get("/api/v1/health")
+def health():
+    return {"status":"READY" if TOKEN_FILE.is_file() else "DEGRADED","api_version":"1","agent_version":VERSION,"uptime_seconds":int(time.monotonic()-STARTED)}
+
+@app.get("/api/v1/agent")
+def identity(authorization: str | None = Header(default=None)):
+    auth(authorization)
+    return {"agent_id":AGENT_ID,"runtime_id":os.uname().nodename,"platform":"ASTRA_LINUX",
+      "os_release":"1.8.6","architecture":os.uname().machine,"capabilities":sorted(ACTIONS),
+      "agent_version":VERSION,"tls_fingerprint":os.environ.get("HODS_TLS_FINGERPRINT","UNCONFIGURED")}
+
+@app.get("/api/v1/agent/status")
+def agent_status(authorization: str | None = Header(default=None)):
+    auth(authorization)
+    with LOCK: active=list(PROCESSES)
+    return {"agent_id":AGENT_ID,"status":"BUSY" if active else "IDLE","active_execution_ids":active,
+      "last_heartbeat":now(),"heartbeat_interval_seconds":30}
+
+@app.post("/api/v1/executions",status_code=202)
+def submit(req: Execution, authorization: str | None = Header(default=None)):
+    auth(authorization); root=validate(req)
+    digest=hashlib.sha256(json.dumps(req.model_dump(),sort_keys=True).encode()).hexdigest()
+    with db() as conn: old=conn.execute("SELECT digest,state FROM executions WHERE id=?",(req.execution_id,)).fetchone()
+    if old:
+        if old["digest"]!=digest: raise HTTPException(409,detail={"code":"IDEMPOTENCY_CONFLICT","message":"Execution ID conflict"})
+        return get_status(req.execution_id,authorization)
+    persist(req,"QUEUED"); audit("execution.accepted",req.model_dump()); POOL.submit(execute,req,root)
+    return {"execution_id":req.execution_id,"task_id":req.task_id,"operation_id":req.operation_id,
+      "agent_id":AGENT_ID,"state":"ACCEPTED","last_sequence_number":1,"updated_at":now()}
+
+@app.get("/api/v1/executions/{execution_id}")
+def get_status(execution_id: str, authorization: str | None = Header(default=None)):
+    auth(authorization); eid=valid_uuid(execution_id)
+    with db() as conn: row=conn.execute("SELECT payload,state,updated FROM executions WHERE id=?",(eid,)).fetchone()
+    if not row: raise HTTPException(404,detail={"code":"NOT_FOUND","message":"Execution not found"})
+    req=json.loads(row["payload"])
+    return {"execution_id":eid,"task_id":req["task_id"],"operation_id":req["operation_id"],
+      "agent_id":AGENT_ID,"state":row["state"],"last_sequence_number":1,"updated_at":row["updated"]}
+
+@app.get("/api/v1/executions/{execution_id}/result")
+def get_result(execution_id: str, authorization: str | None = Header(default=None)):
+    auth(authorization); eid=valid_uuid(execution_id)
+    with db() as conn: row=conn.execute("SELECT result FROM executions WHERE id=?",(eid,)).fetchone()
+    if not row: raise HTTPException(404,detail={"code":"NOT_FOUND","message":"Execution not found"})
+    if not row["result"]: raise HTTPException(409,detail={"code":"NOT_READY","message":"Execution is not finished"})
+    return json.loads(row["result"])
+
+@app.post("/api/v1/executions/{execution_id}/cancel",status_code=202)
+def cancel(execution_id: str, authorization: str | None = Header(default=None)):
+    auth(authorization); eid=valid_uuid(execution_id)
+    with LOCK: proc=PROCESSES.get(eid)
+    if proc:
+        os.killpg(proc.pid,signal.SIGTERM)
+        audit("execution.cancel_requested",{"execution_id":eid,"decision":"CANCELLED"})
+    return {"execution_id":eid,"state":"CANCELLED","updated_at":now()}
+
+def main():
+    import uvicorn
+    uvicorn.run(app,host=os.environ.get("HODS_BIND","0.0.0.0"),port=int(os.environ.get("HODS_PORT","9443")),
+      ssl_certfile=os.environ["HODS_TLS_CERT"],ssl_keyfile=os.environ["HODS_TLS_KEY"],log_level="info")
+
+if __name__ == "__main__": main()
