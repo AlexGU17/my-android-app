@@ -107,7 +107,7 @@ class LoggingGitProvider(
             operationId = OperationId.parse(connection.operationId),
             taskId = connection.taskId,
             action = action,
-            confirmedByUser = connection.writeAuthorized
+            confirmedByUser = connection.authorizedWriteAction == action
         )
 
     private suspend fun emitSafely(
