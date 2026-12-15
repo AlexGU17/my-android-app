@@ -29,7 +29,7 @@ class HodsAuditLoggerTest {
     private lateinit var database: AppDatabase
     private lateinit var logger: HodsAuditLogger
     private lateinit var central: CentralLoggingManager
-    private lateinit var operationId: OperationId
+    private var operationId: OperationId = OperationId.create()
 
     @Before
     fun setUp() {
