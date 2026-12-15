@@ -1,7 +1,7 @@
 package com.horchestra.di
 
 import com.horchestra.data.dao.ErrorLogDao
-import com.horchestra.logging.ErrorLogManager
+import com.horchestra.data.dao.LogEventDao\nimport com.horchestra.logging.CentralLoggingManager\nimport com.horchestra.logging.RoomCentralLoggingManager\nimport com.horchestra.logging.ErrorLogManager
 import com.horchestra.logging.ExceptionSanitizer
 import com.horchestra.logging.RoomErrorLogManager
 import dagger.Module
