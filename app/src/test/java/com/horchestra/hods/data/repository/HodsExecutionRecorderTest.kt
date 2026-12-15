@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
 class HodsExecutionRecorderTest {
     private lateinit var database: AppDatabase
     private lateinit var recorder: HodsExecutionRecorder
-    private lateinit var operationId: OperationId
+    private var operationId: OperationId = OperationId.create()
 
     @Before
     fun setUp() {
