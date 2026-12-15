@@ -74,12 +74,12 @@ class RoomCentralLoggingManager @Inject constructor(
                 projectId = safe.projectId ?: previous?.projectId,
                 taskId = safe.taskId ?: previous?.taskId,
                 requestId = safe.requestId ?: previous?.requestId,
-                startedAt = previous?.startedAt ?: safe.timestamp,
-                updatedAt = safe.timestamp,
-                finishedAt = if (finished) safe.timestamp else previous?.finishedAt,
+                startedAt = minOf(previous?.startedAt ?: safe.timestamp, safe.timestamp),
+                updatedAt = maxOf(previous?.updatedAt ?: safe.timestamp, safe.timestamp),
+                finishedAt = if (finished) maxOf(previous?.finishedAt ?: safe.timestamp, safe.timestamp) else previous?.finishedAt,
                 status = if (finished) safe.status.name else previous?.status ?: LogEventStatus.STARTED.name,
-                lastComponent = safe.component,
-                lastEventName = safe.eventName,
+                lastComponent = if (previous == null || safe.timestamp >= previous.updatedAt) safe.component else previous.lastComponent,
+                lastEventName = if (previous == null || safe.timestamp >= previous.updatedAt) safe.eventName else previous.lastEventName,
                 eventCount = (previous?.eventCount ?: 0L) + 1L
             )
             dao.persist(safe.toEntity(), operation)
