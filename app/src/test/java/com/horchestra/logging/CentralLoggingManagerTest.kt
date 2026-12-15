@@ -47,6 +47,8 @@ class CentralLoggingManagerTest {
         override suspend fun deleteOrphanOperationsBefore(cutoff: Long) = 0
         override suspend fun eventCount() = events.size.toLong()
         override suspend fun estimatedBytes() = events.sumOf { it.message.length.toLong() + it.attributesJson.length }
+        override suspend fun oldestEventIdsByLevels(levels: List<String>, limit: Int) =
+            events.filter { it.level in levels }.sortedBy { it.timestamp }.take(limit).map { it.eventId }
         override suspend fun oldestEventIds(limit: Int) = events.sortedBy { it.timestamp }.take(limit).map { it.eventId }
         override suspend fun deleteEventsByIds(ids: List<String>): Int {
             val before = events.size
