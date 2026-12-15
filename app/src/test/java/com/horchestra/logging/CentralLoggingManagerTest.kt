@@ -101,4 +101,20 @@ class CentralLoggingManagerTest {
         assertEquals(1, found.size)
         assertEquals(operationId.value, found.single().operationId)
     }
+    @Test
+    fun criticalEventsBypassDiagnosticFilters() = runTest {
+        val dao = InMemoryLogEventDao()
+        val manager = RoomCentralLoggingManager(dao, DefaultExceptionSanitizer())
+        manager.filter = LogEventFilter(
+            minimumLevel = LogLevel.CRITICAL,
+            enabledCategories = emptySet(),
+            excludedComponents = setOf("ProviderAdapter")
+        )
+
+        manager.emitCritical(event(OperationId.create()))
+
+        assertEquals(1, dao.events.size)
+        assertEquals(LogEventCategory.PROVIDER.name, dao.events.single().category)
+    }
+
 }
