@@ -93,7 +93,7 @@ class LoggingGitProviderTest {
         val provider = LoggingGitProvider(delegate, HodsActivityLogger(central), authorizer)
         val connection = GitConnectionConfig(
             "connection-2", GitPlatformType.GITHUB, "https://api.github.com",
-            "secret-reference", OperationId.create().value, "task-2", false
+            "secret-reference", OperationId.create().value, "task-2", null
         )
         val result = provider.commitChanges(
             connection, GitRepositoryRef("owner", "repo"), "main",
@@ -113,7 +113,7 @@ class LoggingGitProviderTest {
         val provider = LoggingGitProvider(delegate, HodsActivityLogger(central), authorizer)
         val connection = GitConnectionConfig(
             "connection-3", GitPlatformType.GITHUB, "https://api.github.com",
-            "secret-reference", OperationId.create().value, "task-3", true
+            "secret-reference", OperationId.create().value, "task-3", "git.commit_changes"
         )
         val result = provider.commitChanges(
             connection, GitRepositoryRef("owner", "repo"), "main",
