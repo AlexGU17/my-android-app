@@ -38,7 +38,9 @@ data class OrchestrationResult(
     val hybrid: HybridClassificationResult,
     val route: RouteSelection,
     val responses: List<LLMResponse>,
-    val report: QualityReportDraft
+    val report: QualityReportDraft,
+    /** Exact Core context that a downstream HODS handoff must reuse. */
+    val operationContext: OperationContext? = null
 )
 
 /**
@@ -186,7 +188,8 @@ class Orchestrator(
             hybrid = hybrid,
             route = route,
             responses = responses,
-            report = report
+            report = report,
+            operationContext = operationContext
         )
     }
 
