@@ -8,6 +8,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.lifecycle.viewModelScope
 import com.horchestra.application.Orchestrator
 import com.horchestra.hods.application.CreateHodsTaskFromCoreUseCase
+import com.horchestra.hods.data.DevelopmentProjectEntity
+import com.horchestra.hods.data.repository.DevelopmentProjectRepository
 import com.horchestra.logging.OperationContext
 import com.horchestra.application.UserSettingsRepository
 import com.horchestra.data.ConversationEntity
@@ -50,6 +52,7 @@ class ChatWorkspaceViewModel @Inject constructor(
     private val conversations: ConversationRepository,
     private val orchestrator: Orchestrator,
     private val createHodsTaskFromCore: CreateHodsTaskFromCoreUseCase,
+    private val hodsProjectRepository: DevelopmentProjectRepository,
     private val providerRegistry: ConfiguredProviderRegistry,
     private val providerManager: ProviderManager,
     private val errorLogs: ErrorLogManager,
@@ -63,6 +66,10 @@ class ChatWorkspaceViewModel @Inject constructor(
     val conversationList: StateFlow<List<ConversationEntity>> = _conversationList.asStateFlow()
     private val _projects = MutableStateFlow<List<ChatProjectEntity>>(emptyList())
     val projects: StateFlow<List<ChatProjectEntity>> = _projects.asStateFlow()
+    private val _hodsProjects = MutableStateFlow<List<DevelopmentProjectEntity>>(emptyList())
+    val hodsProjects: StateFlow<List<DevelopmentProjectEntity>> = _hodsProjects.asStateFlow()
+    private val _hasCoreOperationContext = MutableStateFlow(false)
+    val hasCoreOperationContext: StateFlow<Boolean> = _hasCoreOperationContext.asStateFlow()
     private val _library = MutableStateFlow<List<ChatAttachmentEntity>>(emptyList())
     val library: StateFlow<List<ChatAttachmentEntity>> = _library.asStateFlow()
     private val _attachments = MutableStateFlow<List<ChatAttachmentEntity>>(emptyList())
@@ -98,6 +105,7 @@ class ChatWorkspaceViewModel @Inject constructor(
                 .onFailure { logFailure("ProviderRegistry", ErrorCode.STORAGE_ERROR, it) }
             refreshModels()
             launch { projectDao.observeAll().collect { _projects.value = it } }
+            launch { hodsProjectRepository.observeAll().collect { _hodsProjects.value = it } }
             launch { attachmentDao.observeLibrary().collect { _library.value = it } }
             conversations.observeActive().collect { list ->
                 _conversationList.value = list
@@ -257,6 +265,7 @@ class ChatWorkspaceViewModel @Inject constructor(
      */
     suspend fun selectConversationAndAwait(id: String) {
         lastCoreOperationContext = null
+        _hasCoreOperationContext.value = false
         if (_sending.value) cancelGeneration()
         _selectedId.value = id
         logEventAndAwait("chat_selected", "Выбран чат", requestId = id)
@@ -276,6 +285,7 @@ class ChatWorkspaceViewModel @Inject constructor(
         if (clean.isEmpty() || id == null || _sending.value) return
         generationJob = viewModelScope.launch {
             lastCoreOperationContext = null
+            _hasCoreOperationContext.value = false
             _sending.value = true
             _streamingText.value = ""
             _status.value = "Подготовка запроса…"
@@ -330,6 +340,7 @@ class ChatWorkspaceViewModel @Inject constructor(
                     }
                 )
                 lastCoreOperationContext = result.operationContext
+                _hasCoreOperationContext.value = true
                 val answer = result.report.finalResponse
                     ?: result.responses.firstOrNull { it.status.name == "SUCCESS" }?.rawText
                 if (!answer.isNullOrBlank()) {
@@ -398,6 +409,8 @@ class ChatWorkspaceViewModel @Inject constructor(
                     parentTaskId = parentTaskId
                 )
                 _status.value = "Задача HODS создана и связана с операцией Core."
+                lastCoreOperationContext = null
+                _hasCoreOperationContext.value = false
                 onCreated(task.id)
             } catch (cancelled: CancellationException) {
                 throw cancelled
