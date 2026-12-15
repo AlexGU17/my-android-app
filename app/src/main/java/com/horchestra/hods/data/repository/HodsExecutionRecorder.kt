@@ -27,7 +27,8 @@ class HodsExecutionRecorder @Inject constructor(
         database.withTransaction {
             database.codeChangeDao().insertAll(listOf(change))
             activityLogger.codeChange(
-                operationId, task.id, change.id, change.changeType, change.filePath,
+                operationId, task.id, change.id, change.changeType,
+                change.filePath.substringAfterLast('/').substringAfterLast('\\').take(96),
                 validationStatus = change.validationStatus
             )
         }
