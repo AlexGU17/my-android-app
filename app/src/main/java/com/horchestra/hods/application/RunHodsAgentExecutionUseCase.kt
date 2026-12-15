@@ -61,14 +61,14 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
             "This execution profile requires the Astra Linux agent"
         }
 
-        val agentMetadata = JSONObject(agent.capabilitiesJson)
-        val capabilities = agentMetadata.optJSONArray("capabilities")
-            ?: JSONArray(agent.capabilitiesJson)
+        val agentMetadata = runCatching { JSONObject(agent.capabilitiesJson) }.getOrNull()
+        val capabilities = agentMetadata?.optJSONArray("capabilities")
+            ?: runCatching { JSONArray(agent.capabilitiesJson) }.getOrElse { JSONArray() }
         require((0 until capabilities.length()).any { capabilities.optString(it) == action }) {
             "Agent does not advertise capability $action"
         }
-        val baseUrl = agentMetadata.optString("base_url")
-        val certificatePin = agentMetadata.optString("certificate_pin")
+        val baseUrl = agentMetadata?.optString("base_url").orEmpty()
+        val certificatePin = agentMetadata?.optString("certificate_pin").orEmpty()
         require(baseUrl.isNotBlank() && certificatePin.isNotBlank()) {
             "HODS Agent endpoint or TLS pin is not configured"
         }
