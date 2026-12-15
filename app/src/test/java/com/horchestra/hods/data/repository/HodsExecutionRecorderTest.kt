@@ -56,13 +56,24 @@ class HodsExecutionRecorderTest {
             createdAt = 100L, updatedAt = 100L, operationId = operationId.value
         )
         database.developmentTaskDao().upsert(task)
+        val context = OperationContext(
+            operationId = operationId,
+            traceId = "trace-hods-recorder",
+            parentOperationId = OperationId.create(),
+            conversationId = "conversation-hods-recorder",
+            projectId = task.projectId,
+            taskId = task.id,
+            requestId = "request-hods-recorder"
+        )
 
         recorder.recordCodeChange(
-            CodeChangeEntity("change-1", task.id, "app/src/Main.kt", "MODIFY", "diff omitted", "VALIDATED", 110L)
+            CodeChangeEntity("change-1", task.id, "app/src/Main.kt", "MODIFY", "diff omitted", "VALIDATED", 110L),
+            context
         )
         recorder.recordBuild(
             BuildExecutionEntity("build-1", task.id, "agent-1", "./gradlew assembleDebug", 0,
-                "SUCCESS", 120L, 150L, null)
+                "SUCCESS", 120L, 150L, null),
+            context
         )
         recorder.recordTest(
             "build-1",
@@ -73,6 +84,10 @@ class HodsExecutionRecorderTest {
         assertEquals(3, events.size)
         assertEquals(setOf("CODE_CHANGE", "BUILD", "TEST"), events.map { it.category }.toSet())
         assertEquals(setOf(task.id), events.map { it.taskId }.toSet())
+        assertEquals(setOf(context.traceId), events.map { it.traceId }.toSet())
+        assertEquals(setOf(context.parentOperationId?.value), events.map { it.parentOperationId }.toSet())
+        assertEquals(setOf(context.conversationId), events.map { it.conversationId }.toSet())
+        assertEquals(setOf(context.requestId), events.map { it.requestId }.toSet())
     }
     @Test
     fun childTaskInheritsParentOperationAndCoreBridgeKeepsSuppliedId() = runTest {
@@ -119,6 +134,9 @@ class HodsExecutionRecorderTest {
         val event = database.logEventDao().eventsForOperation(coreContext.operationId.value).single()
         assertEquals(task.id, event.taskId)
         assertEquals(project.id, event.projectId)
+        assertEquals(coreContext.traceId, event.traceId)
+        assertEquals("conversation-core", event.conversationId)
+        assertEquals("request-core", event.requestId)
     }
 
     @Test
