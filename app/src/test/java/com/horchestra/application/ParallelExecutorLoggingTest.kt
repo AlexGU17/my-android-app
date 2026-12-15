@@ -133,7 +133,7 @@ private class RecordingCentralLoggingManager : CentralLoggingManager {
             eventId = it.eventId, operationId = it.operationId.value, timestamp = it.timestamp,
             level = it.level.name, category = it.category.name, component = it.component,
             eventName = it.eventName, message = it.message, status = it.status.name,
-            parentEventId = it.parentEventId, traceId = it.traceId, spanId = it.spanId,
+            parentEventId = it.parentEventId, parentOperationId = it.parentOperationId?.value, traceId = it.traceId, spanId = it.spanId,
             requestId = it.requestId, conversationId = it.conversationId, projectId = it.projectId,
             taskId = it.taskId, agentId = it.agentId, providerId = it.providerId, modelId = it.modelId,
             buildId = it.buildId, testExecutionId = it.testExecutionId, gitOperationId = it.gitOperationId,
