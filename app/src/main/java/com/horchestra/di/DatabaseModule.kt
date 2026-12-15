@@ -65,6 +65,13 @@ object DatabaseModule {
             db.execSQL("ALTER TABLE development_tasks ADD COLUMN operation_id TEXT")
             db.execSQL("ALTER TABLE agent_audit ADD COLUMN operation_id TEXT")
             db.execSQL("ALTER TABLE agent_audit ADD COLUMN event_id TEXT")
+            val uuidExpression = "lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))), 2, 3) || '-' || substr('89ab', abs(random()) % 4 + 1, 1) || substr(lower(hex(randomblob(2))), 2, 3) || '-' || lower(hex(randomblob(6)))"
+            // Legacy tasks receive stable correlation IDs; legacy audit rows inherit
+            // their task's ID, or receive their own when the task was already deleted.
+            db.execSQL("UPDATE development_tasks SET operation_id = $uuidExpression WHERE operation_id IS NULL")
+            db.execSQL("UPDATE agent_audit SET operation_id = (SELECT operation_id FROM development_tasks WHERE development_tasks.id = agent_audit.task_id) WHERE operation_id IS NULL")
+            db.execSQL("UPDATE agent_audit SET operation_id = $uuidExpression WHERE operation_id IS NULL")
+            db.execSQL("UPDATE agent_audit SET event_id = $uuidExpression WHERE event_id IS NULL")
             db.execSQL("CREATE INDEX IF NOT EXISTS index_development_tasks_operation_id ON development_tasks(operation_id)")
             db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_audit_operation_id ON agent_audit(operation_id)")
         }
