@@ -42,14 +42,14 @@ interface GitConnectionRepository {
         connection: GitConnectionEntity,
         operationId: String = OperationId.create().value,
         taskId: String? = null,
-        writeAuthorized: Boolean = false
+        authorizedWriteAction: String? = null
     ): GitConnectionConfig
     fun toConfig(
         connection: GitConnectionEntity,
         context: OperationContext,
-        writeAuthorized: Boolean = false
+        authorizedWriteAction: String? = null
     ): GitConnectionConfig = toConfig(
-        connection, context.operationId.value, context.taskId, writeAuthorized
+        connection, context.operationId.value, context.taskId, authorizedWriteAction
     )
 }
 
@@ -130,7 +130,7 @@ class DefaultGitConnectionRepository(
         connection: GitConnectionEntity,
         operationId: String,
         taskId: String?,
-        writeAuthorized: Boolean
+        authorizedWriteAction: String?
     ): GitConnectionConfig = GitConnectionConfig(
         connectionId = connection.id,
         platformType = GitPlatformType.valueOf(connection.providerType),
@@ -138,6 +138,6 @@ class DefaultGitConnectionRepository(
         credentialSecretId = connection.credentialReference,
         operationId = operationId,
         taskId = taskId,
-        writeAuthorized = writeAuthorized
+        authorizedWriteAction = authorizedWriteAction
     )
 }
