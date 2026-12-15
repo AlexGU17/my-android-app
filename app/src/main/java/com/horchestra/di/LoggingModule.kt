@@ -17,6 +17,13 @@ object LoggingModule {
 
     @Provides
     @Singleton
+    fun provideCentralLoggingManager(
+        logEventDao: LogEventDao,
+        exceptionSanitizer: ExceptionSanitizer
+    ): CentralLoggingManager = RoomCentralLoggingManager(logEventDao, exceptionSanitizer)
+
+    @Provides
+    @Singleton
     fun provideErrorLogManager(
         errorLogDao: ErrorLogDao,
         exceptionSanitizer: ExceptionSanitizer,
