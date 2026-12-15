@@ -25,24 +25,11 @@ object HodsDataModule {
 
     @Provides
     @Singleton
-    fun provideHodsActivityLogger(centralLoggingManager: CentralLoggingManager): HodsActivityLogger =
-        HodsActivityLogger(centralLoggingManager)
-
-    @Provides
-    @Singleton
     fun provideHodsAuditLogger(
         database: AppDatabase,
         centralLoggingManager: CentralLoggingManager,
         sanitizer: ExceptionSanitizer
     ): HodsAuditLogger = HodsAuditLogger(database, centralLoggingManager, sanitizer)
-
-    @Provides
-    @Singleton
-    fun provideHodsExecutionRecorder(
-        database: AppDatabase,
-        taskDao: DevelopmentTaskDao,
-        activityLogger: HodsActivityLogger
-    ): HodsExecutionRecorder = HodsExecutionRecorder(database, taskDao, activityLogger)
 
     @Provides
     @Singleton
