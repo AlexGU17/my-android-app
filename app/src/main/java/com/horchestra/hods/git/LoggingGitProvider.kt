@@ -2,6 +2,7 @@ package com.horchestra.hods.git
 
 import com.horchestra.hods.data.repository.HodsActivityLogger
 import com.horchestra.logging.OperationId
+import com.horchestra.hods.security.HodsAuthorizationGate
 
 /**
  * Decorator: every remote Git API operation is emitted to the shared HODS event
@@ -9,7 +10,8 @@ import com.horchestra.logging.OperationId
  */
 class LoggingGitProvider(
     private val delegate: GitProvider,
-    private val activityLogger: HodsActivityLogger
+    private val activityLogger: HodsActivityLogger,
+    private val authorizationGate: HodsAuthorizationGate
 ) : GitProvider {
     override val platformType: GitPlatformType get() = delegate.platformType
 
@@ -44,25 +46,37 @@ class LoggingGitProvider(
 
     override suspend fun createBranch(
         connection: GitConnectionConfig, repo: GitRepositoryRef, newBranchName: String, fromRef: String
-    ): GitOperationResult<GitBranch> =
-        logged(connection, "create_branch", "Создание ветки Git") {
+    ): GitOperationResult<GitBranch> {
+        if (!authorizeWrite(connection, "git.create_branch")) {
+            return GitOperationResult.Error("Git write requires explicit user confirmation")
+        }
+        return logged(connection, "create_branch", "Создание ветки Git") {
             delegate.createBranch(connection, repo, newBranchName, fromRef)
         }
+    }
 
     override suspend fun commitChanges(
         connection: GitConnectionConfig, repo: GitRepositoryRef, branch: String,
         changes: List<FileChange>, commitMessage: String
-    ): GitOperationResult<String> =
-        logged(connection, "commit_changes", "Отправка набора изменений в Git") {
+    ): GitOperationResult<String> {
+        if (!authorizeWrite(connection, "git.commit_changes")) {
+            return GitOperationResult.Error("Git write requires explicit user confirmation")
+        }
+        return logged(connection, "commit_changes", "Отправка набора изменений в Git") {
             delegate.commitChanges(connection, repo, branch, changes, commitMessage)
         }
+    }
 
     override suspend fun createPullRequest(
         connection: GitConnectionConfig, repo: GitRepositoryRef, request: CreatePullRequestRequest
-    ): GitOperationResult<GitPullRequest> =
-        logged(connection, "create_pull_request", "Создание Pull Request") {
+    ): GitOperationResult<GitPullRequest> {
+        if (!authorizeWrite(connection, "git.create_pull_request")) {
+            return GitOperationResult.Error("Git write requires explicit user confirmation")
+        }
+        return logged(connection, "create_pull_request", "Создание Pull Request") {
             delegate.createPullRequest(connection, repo, request)
         }
+    }
 
     private suspend fun <T> logged(
         connection: GitConnectionConfig,
@@ -86,6 +100,29 @@ class LoggingGitProvider(
             }
         )
         return result
+    }
+
+    private suspend fun authorizeWrite(connection: GitConnectionConfig, action: String): Boolean {
+        val operationId = OperationId.parse(connection.operationId)
+        val decision = if (connection.writeAuthorized) {
+            HodsAuthorizationGate.Decision.CONFIRMED_BY_USER
+        } else {
+            HodsAuthorizationGate.Decision.REQUIRES_CONFIRMATION
+        }
+        authorizationGate.recordDecision(
+            operationId = operationId,
+            taskId = connection.taskId,
+            agentId = null,
+            action = action,
+            safeParametersSummary = "connection_id=" + connection.connectionId.take(64),
+            decision = decision,
+            safeReason = if (connection.writeAuthorized) {
+                "Пользователь подтвердил конкретную операцию записи Git"
+            } else {
+                "Операция записи Git заблокирована до подтверждения пользователя"
+            }
+        )
+        return connection.writeAuthorized
     }
 
     private suspend fun emitSafely(
