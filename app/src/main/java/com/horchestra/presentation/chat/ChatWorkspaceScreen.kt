@@ -45,6 +45,8 @@ fun ChatWorkspaceScreen(
     val modelId by viewModel.selectedModelId.collectAsStateWithLifecycle()
     val mode by viewModel.selectedMode.collectAsStateWithLifecycle()
     val projects by viewModel.projects.collectAsStateWithLifecycle()
+    val hodsProjects by viewModel.hodsProjects.collectAsStateWithLifecycle()
+    val hasCoreOperationContext by viewModel.hasCoreOperationContext.collectAsStateWithLifecycle()
     val library by viewModel.library.collectAsStateWithLifecycle()
     val attachments by viewModel.attachments.collectAsStateWithLifecycle()
     val clipboard = LocalClipboardManager.current
@@ -64,11 +66,80 @@ fun ChatWorkspaceScreen(
     var projectDraft by remember { mutableStateOf("") }
     var previewFile by remember { mutableStateOf<ChatAttachmentEntity?>(null) }
     var exportMenuOpen by remember { mutableStateOf(false) }
+    var handoffDialogOpen by remember { mutableStateOf(false) }
+    var handoffProjectMenuOpen by remember { mutableStateOf(false) }
+    var handoffProjectId by remember { mutableStateOf<String?>(null) }
+    var handoffTitle by remember { mutableStateOf("") }
+    var handoffDescription by remember { mutableStateOf("") }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
         uris: List<Uri> -> if (uris.isNotEmpty()) viewModel.importAttachments(uris)
     }
     val providers = models.map { it.providerId }.distinct()
     val providerModels = models.filter { it.providerId == providerId }
+
+    if (handoffDialogOpen) AlertDialog(
+        onDismissRequest = { handoffDialogOpen = false },
+        title = { Text("Передать задачу в HODS") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Задача будет связана с исходной операцией Core. Введите отдельное безопасное описание для HODS.")
+                Box {
+                    OutlinedButton(
+                        onClick = { handoffProjectMenuOpen = true },
+                        enabled = hodsProjects.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(hodsProjects.firstOrNull { it.id == handoffProjectId }?.name
+                            ?: if (hodsProjects.isEmpty()) "Сначала создайте проект HODS" else "Выберите проект HODS")
+                    }
+                    DropdownMenu(
+                        expanded = handoffProjectMenuOpen,
+                        onDismissRequest = { handoffProjectMenuOpen = false }
+                    ) {
+                        hodsProjects.forEach { project ->
+                            DropdownMenuItem(
+                                text = { Text(project.name) },
+                                onClick = { handoffProjectId = project.id; handoffProjectMenuOpen = false }
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = handoffTitle,
+                    onValueChange = { handoffTitle = it },
+                    label = { Text("Название задачи") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = handoffDescription,
+                    onValueChange = { handoffDescription = it },
+                    label = { Text("Безопасное описание задачи") },
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = handoffProjectId != null && handoffTitle.isNotBlank() && handoffDescription.isNotBlank(),
+                onClick = {
+                    val projectId = handoffProjectId ?: return@TextButton
+                    viewModel.createHodsTaskFromLastOperation(
+                        projectId = projectId,
+                        title = handoffTitle,
+                        safeDescription = handoffDescription
+                    ) {
+                        handoffDialogOpen = false
+                        handoffProjectId = null
+                        handoffTitle = ""
+                        handoffDescription = ""
+                    }
+                }
+            ) { Text("Создать задачу") }
+        },
+        dismissButton = { TextButton(onClick = { handoffDialogOpen = false }) { Text("Отмена") } }
+    )
 
     if (settingsOpen) AlertDialog(
         onDismissRequest = { settingsOpen = false }, title = { Text("Параметры запроса") },
@@ -246,6 +317,7 @@ fun ChatWorkspaceScreen(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { handoffDialogOpen = true }, enabled = hasCoreOperationContext) { Text("В HODS") }
                     TextButton(onClick = { exportMenuOpen = true }, enabled = selectedId != null) { Text("Экспорт") }
                     DropdownMenu(exportMenuOpen, { exportMenuOpen = false }) {
                         listOf("TXT", "DOCX", "XLSX", "PDF").forEach { format ->
