@@ -24,7 +24,7 @@ import org.robolectric.annotation.Config
 class HodsAuthorizationGateTest {
     private lateinit var database: AppDatabase
     private lateinit var gate: HodsAuthorizationGate
-    private lateinit var operationId: OperationId
+    private var operationId: OperationId = OperationId.create()
 
     @Before
     fun setUp() {
