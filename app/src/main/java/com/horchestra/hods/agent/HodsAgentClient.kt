@@ -28,6 +28,10 @@ data class HodsAgentExecutionRequest(
     val taskId: String,
     val projectId: String,
     val operationId: String,
+    val traceId: String,
+    val parentOperationId: String?,
+    val conversationId: String?,
+    val requestId: String?,
     val agentId: String,
     val action: String,
     val workspaceRef: String,
@@ -41,6 +45,7 @@ data class HodsAgentPairingResult(val agentId: String, val runtimeId: String, va
 data class HodsAgentExecutionResult(
     val executionId: String,
     val operationId: String,
+    val traceId: String,
     val finalState: String,
     val startedAt: String,
     val finishedAt: String,
@@ -154,6 +159,10 @@ class HodsAgentClient @Inject constructor(
             .put("task_id", request.taskId)
             .put("project_id", request.projectId)
             .put("operation_id", request.operationId)
+            .put("trace_id", request.traceId)
+            .put("parent_operation_id", request.parentOperationId)
+            .put("conversation_id", request.conversationId)
+            .put("request_id", request.requestId)
             .put("agent_id", request.agentId)
             .put("action", request.action)
             .put("workspace_ref", request.workspaceRef)
@@ -171,12 +180,14 @@ class HodsAgentClient @Inject constructor(
                     client, connection,
                     "$base/api/v1/executions/${request.executionId}/result", "GET"
                 )
-                require(result.optString("operation_id") == request.operationId) {
-                    "HODS Agent returned a mismatched operation_id"
+                require(result.optString("operation_id") == request.operationId &&
+                    result.optString("trace_id") == request.traceId) {
+                    "HODS Agent returned a mismatched OperationContext"
                 }
                 return@withContext HodsAgentExecutionResult(
                     executionId = request.executionId,
                     operationId = result.getString("operation_id"),
+                    traceId = result.getString("trace_id"),
                     finalState = result.getString("final_state"),
                     startedAt = result.getString("started_at"),
                     finishedAt = result.getString("finished_at"),
