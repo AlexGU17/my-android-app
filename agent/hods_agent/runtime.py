@@ -33,6 +33,7 @@ MAX_EDIT = 1024 * 1024
 POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="hods")
 LOCK = threading.RLock()
 PROCESSES: dict[str, subprocess.Popen] = {}
+CANCEL_REQUESTED: set[str] = set()
 STARTED = time.monotonic()
 app = FastAPI(title="HODS Agent", version=VERSION)
 
@@ -200,7 +201,10 @@ def execute(req: Execution, root: Path) -> None:
             code,output,timed_out=run_profile(root,req.action,req.timeout_seconds,req.execution_id)
             logs=STATE/"logs"; logs.mkdir(parents=True,exist_ok=True,mode=0o700)
             (logs/(req.execution_id+".log")).write_text(output,encoding="utf-8")
-            state="TIMED_OUT" if timed_out else ("SUCCEEDED" if code==0 else "FAILED")
+            with LOCK:
+                cancelled = req.execution_id in CANCEL_REQUESTED
+                CANCEL_REQUESTED.discard(req.execution_id)
+            state = "CANCELLED" if cancelled else ("TIMED_OUT" if timed_out else ("SUCCEEDED" if code==0 else "FAILED"))
             summary=f"{req.action} exited {code}; output saved locally"
             metrics={"exit_code":code,"log_reference":req.execution_id+".log","output_bytes_captured":len(output.encode())}
             if req.action == "TEST":
@@ -315,10 +319,13 @@ def get_result(execution_id: str, authorization: str | None = Header(default=Non
 @app.post("/api/v1/executions/{execution_id}/cancel",status_code=202)
 def cancel(execution_id: str, authorization: str | None = Header(default=None)):
     auth(authorization); eid=valid_uuid(execution_id)
-    with LOCK: proc=PROCESSES.get(eid)
-    if proc:
-        os.killpg(proc.pid,signal.SIGTERM)
-        audit("execution.cancel_requested",{"execution_id":eid,"decision":"CANCELLED"})
+    with LOCK:
+        proc=PROCESSES.get(eid)
+        if proc: CANCEL_REQUESTED.add(eid)
+    if not proc:
+        raise HTTPException(409,detail={"code":"NOT_RUNNING","message":"Execution is not running"})
+    os.killpg(proc.pid,signal.SIGTERM)
+    audit("execution.cancel_requested",{"execution_id":eid,"decision":"CANCELLED"})
     return {"execution_id":eid,"state":"CANCELLED","updated_at":now()}
 
 def main():
