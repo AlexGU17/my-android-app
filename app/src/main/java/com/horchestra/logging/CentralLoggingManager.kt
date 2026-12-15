@@ -60,7 +60,8 @@ class RoomCentralLoggingManager @Inject constructor(
         val key = safe.operationId.value
         operationLocks.getOrPut(key) { Semaphore(1) }.withPermit {
             val previous = dao.operation(key)
-            val finished = safe.status in setOf(LogEventStatus.SUCCESS, LogEventStatus.FAILED, LogEventStatus.CANCELLED, LogEventStatus.REJECTED)
+            val finished = safe.status in setOf(LogEventStatus.SUCCESS, LogEventStatus.FAILED, LogEventStatus.CANCELLED) ||
+                (safe.status == LogEventStatus.REJECTED && safe.category == LogEventCategory.LIFECYCLE)
             val operation = LogOperationEntity(
                 operationId = key,
                 traceId = safe.traceId,
