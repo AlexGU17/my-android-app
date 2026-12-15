@@ -6,6 +6,12 @@ import com.horchestra.hods.data.dao.DevelopmentProjectDao
 import com.horchestra.hods.data.dao.DevelopmentTaskDao
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
+import com.horchestra.logging.CentralLoggingManager
+import com.horchestra.logging.LogEvent
+import com.horchestra.logging.LogEventCategory
+import com.horchestra.logging.LogEventStatus
+import com.horchestra.logging.OperationId
+import com.horchestra.domain.LogLevel
 
 interface DevelopmentProjectRepository {
     fun observeAll(): Flow<List<DevelopmentProjectEntity>>
@@ -68,7 +74,8 @@ interface DevelopmentTaskRepository {
         title: String,
         description: String,
         priority: Int,
-        executionMode: String
+        executionMode: String,
+        operationId: String? = null
     ): DevelopmentTaskEntity
 
     suspend fun updateStatus(id: String, status: String)
@@ -76,7 +83,8 @@ interface DevelopmentTaskRepository {
 }
 
 class DefaultDevelopmentTaskRepository(
-    private val dao: DevelopmentTaskDao
+    private val dao: DevelopmentTaskDao,
+    private val centralLoggingManager: CentralLoggingManager? = null
 ) : DevelopmentTaskRepository {
 
     override fun observeForProject(projectId: String): Flow<List<DevelopmentTaskEntity>> = dao.observeForProject(projectId)
@@ -88,7 +96,8 @@ class DefaultDevelopmentTaskRepository(
         title: String,
         description: String,
         priority: Int,
-        executionMode: String
+        executionMode: String,
+        operationId: String?
     ): DevelopmentTaskEntity {
         val now = System.currentTimeMillis()
         val entity = DevelopmentTaskEntity(
@@ -102,15 +111,58 @@ class DefaultDevelopmentTaskRepository(
             assignedAgentId = null,
             executionMode = executionMode,
             createdAt = now,
-            updatedAt = now
+            updatedAt = now,
+            operationId = operationId ?: OperationId.create().value
         )
         dao.upsert(entity)
+        emitTaskEvent(entity, "hods.task.created", "Задача HODS создана", LogEventStatus.STARTED)
         return entity
     }
 
-    override suspend fun updateStatus(id: String, status: String) =
+    override suspend fun updateStatus(id: String, status: String) {
+        val task = dao.getById(id) ?: return
+        val operationId = task.operationId ?: OperationId.create().value.also { dao.updateOperationId(id, it) }
         dao.updateStatus(id, status, System.currentTimeMillis())
+        val eventStatus = when (status.uppercase()) {
+            "COMPLETED", "SUCCESS" -> LogEventStatus.SUCCESS
+            "FAILED", "ERROR" -> LogEventStatus.FAILED
+            "CANCELLED" -> LogEventStatus.CANCELLED
+            "WAITING_APPROVAL" -> LogEventStatus.REJECTED
+            else -> LogEventStatus.INFO
+        }
+        emitTaskEvent(task.copy(operationId = operationId), "hods.task.status_changed", "Изменён статус задачи HODS: ${status.take(48)}", eventStatus)
+    }
 
-    override suspend fun assignAgent(id: String, agentId: String?) =
+    override suspend fun assignAgent(id: String, agentId: String?) {
+        val task = dao.getById(id) ?: return
+        val operationId = task.operationId ?: OperationId.create().value.also { dao.updateOperationId(id, it) }
         dao.assignAgent(id, agentId, System.currentTimeMillis())
+        emitTaskEvent(task.copy(operationId = operationId, assignedAgentId = agentId),
+            "hods.task.agent_assigned", "Изменено назначение агента HODS", LogEventStatus.INFO)
+    }
+
+    private suspend fun emitTaskEvent(
+        task: DevelopmentTaskEntity,
+        eventName: String,
+        message: String,
+        status: LogEventStatus
+    ) {
+        runCatching {
+            centralLoggingManager?.emit(
+                LogEvent(
+                    operationId = OperationId.parse(task.operationId ?: return),
+                    requestId = task.id,
+                    projectId = task.projectId,
+                    taskId = task.id,
+                    agentId = task.assignedAgentId,
+                    level = if (status == LogEventStatus.FAILED) LogLevel.ERROR else LogLevel.INFO,
+                    category = LogEventCategory.HODS_TASK,
+                    component = "HODS.DevelopmentTaskRepository",
+                    eventName = eventName,
+                    message = message,
+                    status = status
+                )
+            )
+        }
+    }
 }
