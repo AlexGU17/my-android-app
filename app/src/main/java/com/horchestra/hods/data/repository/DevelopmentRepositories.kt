@@ -99,6 +99,14 @@ class DefaultDevelopmentTaskRepository(
         executionMode: String,
         operationId: String?
     ): DevelopmentTaskEntity {
+        val parentOperationId = parentTaskId?.let { parentId ->
+            val parent = dao.getById(parentId)
+                ?: throw IllegalArgumentException("Parent HODS task not found: $parentId")
+            parent.operationId?.let { OperationId.parse(it).value }
+                ?: throw IllegalStateException("Parent HODS task has no operation_id: $parentId")
+        }
+        val effectiveOperationId = parentOperationId ?: operationId?.let { OperationId.parse(it).value }
+            ?: OperationId.create().value
         val now = System.currentTimeMillis()
         val entity = DevelopmentTaskEntity(
             id = UUID.randomUUID().toString(),
@@ -112,7 +120,7 @@ class DefaultDevelopmentTaskRepository(
             executionMode = executionMode,
             createdAt = now,
             updatedAt = now,
-            operationId = operationId?.let { OperationId.parse(it).value } ?: OperationId.create().value
+            operationId = effectiveOperationId
         )
         dao.upsert(entity)
         emitTaskEvent(entity, "hods.task.created", "Задача HODS создана", LogEventStatus.STARTED)
