@@ -38,7 +38,9 @@ import androidx.room.RoomDatabase
         UsageRecordEntity::class,
         QualityReportEntity::class,
         AuditLogEntity::class,
-        ErrorLogEntity::class,\n        LogEventEntity::class,\n        LogOperationEntity::class,
+        ErrorLogEntity::class,
+        LogEventEntity::class,
+        LogOperationEntity::class,
         // HODS (§10 технического задания H-Orchestra Development Studio) —
         // отдельная подсистема, но одна физическая БД (Modularity, §2.10:
         // не требует отдельной инфраструктуры хранения).
@@ -75,7 +77,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun usageRecordDao(): com.horchestra.data.dao.UsageRecordDao
     abstract fun qualityReportDao(): com.horchestra.data.dao.QualityReportDao
     abstract fun auditLogDao(): com.horchestra.data.dao.AuditLogDao
-    abstract fun errorLogDao(): com.horchestra.data.dao.ErrorLogDao\n    abstract fun logEventDao(): com.horchestra.data.dao.LogEventDao
+    abstract fun errorLogDao(): com.horchestra.data.dao.ErrorLogDao
+    abstract fun logEventDao(): com.horchestra.data.dao.LogEventDao
 
     // --- HODS (§10) ---
     abstract fun developmentProjectDao(): com.horchestra.hods.data.dao.DevelopmentProjectDao
