@@ -61,10 +61,8 @@ data class OperationContext(
                 conversationId = conversationId
             )
 
-        fun newSystemOperation(component: String): OperationContext {
-            require(component.isNotBlank()) { "component must not be blank" }
-            return OperationContext(operationId = OperationId.create())
-        }
+        fun newSystemOperation(): OperationContext =
+            OperationContext(operationId = OperationId.create())
     }
 }
 
