@@ -1,13 +1,13 @@
 """Typed HODS execution service. No client-supplied shell commands are accepted."""
 from __future__ import annotations
-import difflib, hashlib, json, os, re, secrets, shutil, signal, sqlite3, subprocess, threading, time, uuid, xml.etree.ElementTree as ET
+import difflib, hashlib, json, os, re, secrets, shutil, signal, sqlite3, subprocess, tempfile, threading, time, uuid, xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from fastapi import FastAPI, Header, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 VERSION = "1.0.0"
 STATE = Path(os.environ.get("HODS_STATE_DIR", "/var/lib/hods-agent")).resolve()
@@ -103,7 +103,7 @@ def workspace(ref: str) -> Path:
 
 def safe_file(root: Path, raw: str) -> Path:
     p = Path(raw)
-    if not raw or p.is_absolute() or any(x in {"..",""} for x in p.parts):
+    if not raw or not p.parts or p == Path(".") or p.is_absolute() or any(x in {"..",""} for x in p.parts):
         raise HTTPException(422, detail={"code":"INVALID_PATH","message":"Relative path required"})
     target = (root / p).resolve()
     if target != root and root not in target.parents:
@@ -116,6 +116,7 @@ def safe_file(root: Path, raw: str) -> Path:
     return target
 
 class Execution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     schema_version: int = Field(1, ge=1, le=1)
     execution_id: str
     task_id: str
@@ -163,21 +164,30 @@ def run_profile(root: Path, action: str, timeout: int, execution_id: str) -> tup
     argv = [bwrap, "--unshare-all", "--die-with-parent", "--new-session",
       "--ro-bind", "/", "/", "--tmpfs", "/tmp", "--dir", "/tmp/hods-workspace",
       "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/etc/hods-agent",
-      "--tmpfs", "/var/lib/hods-agent", "--bind", str(root), "/tmp/hods-workspace",
+      "--bind", str(root), "/tmp/hods-workspace", "--tmpfs", "/var/lib/hods-agent",
       "--chdir", "/tmp/hods-workspace", "--setenv", "PATH", "/usr/bin:/bin",
       "--setenv", "HOME", "/tmp/hods-workspace/.home",
       "--setenv", "GRADLE_USER_HOME", "/tmp/hods-workspace/.gradle-home",
       "--setenv", "LANG", "C.UTF-8", "./gradlew", "--no-daemon", "--offline", task]
-    proc = subprocess.Popen(argv,cwd=root,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
-      stderr=subprocess.STDOUT,shell=False,close_fds=True,start_new_session=True)
-    with LOCK: PROCESSES[execution_id] = proc
-    try:
-        try: output,_ = proc.communicate(timeout=timeout); return proc.returncode,output[-MAX_OUTPUT:].decode("utf-8","replace"),False
-        except subprocess.TimeoutExpired:
-            os.killpg(proc.pid,signal.SIGKILL); output,_=proc.communicate()
-            return 124,output[-MAX_OUTPUT:].decode("utf-8","replace"),True
-    finally:
-        with LOCK: PROCESSES.pop(execution_id,None)
+    with tempfile.TemporaryFile() as output_file:
+        proc = subprocess.Popen(argv,cwd=root,stdin=subprocess.DEVNULL,stdout=output_file,
+          stderr=subprocess.STDOUT,shell=False,close_fds=True,start_new_session=True)
+        with LOCK: PROCESSES[execution_id] = proc
+        try:
+            try:
+                proc.wait(timeout=timeout)
+                timed_out = False
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid,signal.SIGKILL)
+                proc.wait()
+                timed_out = True
+            output_file.seek(0, os.SEEK_END)
+            size = output_file.tell()
+            output_file.seek(max(0, size - MAX_OUTPUT))
+            output = output_file.read(MAX_OUTPUT).decode("utf-8","replace")
+            return (124 if timed_out else proc.returncode), output, timed_out
+        finally:
+            with LOCK: PROCESSES.pop(execution_id,None)
 
 def execute(req: Execution, root: Path) -> None:
     started=now(); persist(req,"RUNNING"); audit("execution.started",req.model_dump())
