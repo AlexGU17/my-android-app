@@ -212,7 +212,8 @@ def execute(req: Execution, root: Path) -> None:
                     if temp.exists(): temp.unlink()
                 changed.append({"path":raw_path,"change_type":change_type,
                   "sha256":hashlib.sha256(data).hexdigest(),"size_bytes":len(data),"diff":diff})
-            state,summary,metrics="SUCCEEDED","Approved file edits applied",{"changed_files":len(changed),"files":changed}
+                metrics={"changed_files":len(changed),"files":changed}
+            state,summary="SUCCEEDED","Approved file edits applied"
         else:
             code,output,timed_out=run_profile(root,req.action,req.timeout_seconds,req.execution_id)
             logs=STATE/"logs"; logs.mkdir(parents=True,exist_ok=True,mode=0o700)
