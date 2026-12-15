@@ -102,6 +102,11 @@ class ConfiguredProviderRegistryTest : BoundedTest() {
         registry = registry()
         val restored = registry.restoreSavedProviders()
         assertEquals(4, restored.restored)
+        assertEquals(4, restored.storedProviders)
+        assertEquals(4, restored.storedModels)
+        assertEquals(4, restored.credentialsPresent)
+        assertEquals(0, restored.credentialsUnreadable)
+        assertEquals(0, restored.providersWithoutModels)
         assertEquals(0, restored.missingCredentials)
         assertEquals(0, restored.invalidEntries)
         assertNotNull(manager.get("deepseek"))
@@ -175,6 +180,20 @@ class ConfiguredProviderRegistryTest : BoundedTest() {
         registry.removeProvider("openai")
         assertNull(manager.get("openai"))
         assertTrue(!security.hasSecret(ProviderSecrets.OPENAI_API_KEY))
+    }
+
+    @Test fun emptyRoomRegistryIsReportedExplicitlyWithoutChangingStoredData() = runBlocking {
+        val registry = registry()
+
+        val result = registry.restoreSavedProviders()
+
+        assertEquals(0, result.storedProviders)
+        assertEquals(0, result.storedModels)
+        assertEquals(0, result.restored)
+        assertEquals(0, result.missingCredentials)
+        assertEquals(0, result.invalidEntries)
+        assertTrue(db.providerDao().getAllForRegistry().isEmpty())
+        assertTrue(manager.listConfigs().isEmpty())
     }
 
     @Test fun invalidExternalHttpEndpointIsRejectedBeforePersisting() = runBlocking {
