@@ -294,7 +294,7 @@ HODS sources ─┘             |
 - [x] Добавить HODS task operation_id и события жизненного цикла задач.
 - [x] Добавить durable HODS audit bridge для записи канонического события и `agent_audit` в одной Room-транзакции.
 - [x] Подключить доступные user-confirmed Git connection authorization decisions к `HodsAuditLogger`.
-- [x] Заблокировать Git write без `writeAuthorized=true`; подтверждение и durable audit выполняются до вызова Git provider.
+- [x] Заблокировать Git write без `authorizedWriteAction` с точным идентификатором действия; подтверждение и durable audit выполняются до вызова Git provider.
 - [x] Обернуть GitHub/GitLab/Gitea API providers для регистрации Git operations.
 - [x] Добавить `HodsExecutionRecorder` для транзакционной записи Code Changes/Build/Test вместе с canonical event.
 - [ ] Подключить recorder ко всем фактическим producers Code/Build/Test и gate ко всем agent action authorization points (такие runtime call sites пока отсутствуют в текущем дереве).
