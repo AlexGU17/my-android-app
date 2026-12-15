@@ -2,7 +2,7 @@ package com.horchestra.hods.git
 
 import com.horchestra.hods.data.repository.HodsActivityLogger
 import com.horchestra.logging.OperationId
-import com.horchestra.hods.security.HodsAuthorizationGate
+import com.horchestra.hods.security.HodsWriteAuthorizer
 
 /**
  * Decorator: every remote Git API operation is emitted to the shared HODS event
@@ -11,7 +11,7 @@ import com.horchestra.hods.security.HodsAuthorizationGate
 class LoggingGitProvider(
     private val delegate: GitProvider,
     private val activityLogger: HodsActivityLogger,
-    private val authorizationGate: HodsAuthorizationGate
+    private val authorizationGate: HodsWriteAuthorizer
 ) : GitProvider {
     override val platformType: GitPlatformType get() = delegate.platformType
 
@@ -102,28 +102,13 @@ class LoggingGitProvider(
         return result
     }
 
-    private suspend fun authorizeWrite(connection: GitConnectionConfig, action: String): Boolean {
-        val operationId = OperationId.parse(connection.operationId)
-        val decision = if (connection.writeAuthorized) {
-            HodsAuthorizationGate.Decision.CONFIRMED_BY_USER
-        } else {
-            HodsAuthorizationGate.Decision.REQUIRES_CONFIRMATION
-        }
-        authorizationGate.recordDecision(
-            operationId = operationId,
+    private suspend fun authorizeWrite(connection: GitConnectionConfig, action: String): Boolean =
+        authorizationGate.authorizeGitWrite(
+            operationId = OperationId.parse(connection.operationId),
             taskId = connection.taskId,
-            agentId = null,
             action = action,
-            safeParametersSummary = "connection_id=" + connection.connectionId.take(64),
-            decision = decision,
-            safeReason = if (connection.writeAuthorized) {
-                "Пользователь подтвердил конкретную операцию записи Git"
-            } else {
-                "Операция записи Git заблокирована до подтверждения пользователя"
-            }
+            confirmedByUser = connection.writeAuthorized
         )
-        return connection.writeAuthorized
-    }
 
     private suspend fun emitSafely(
         connection: GitConnectionConfig,
