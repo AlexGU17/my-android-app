@@ -66,10 +66,10 @@ class LoggingGitProvider(
     ): GitOperationResult<T> {
         val result = try { call() } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (error: Exception) {
             activityLogger.git(id(connection), connection.taskId, operationId(connection, action),
                 action, false, "Git-операция завершилась исключением")
-            throw
+            throw error
         }
         val success = result is GitOperationResult.Success
         activityLogger.git(
