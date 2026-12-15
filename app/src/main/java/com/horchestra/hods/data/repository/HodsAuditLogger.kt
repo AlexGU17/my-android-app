@@ -50,12 +50,16 @@ class HodsAuditLogger(
             component = "HODS.AgentAudit",
             eventName = eventName,
             message = sanitizer.sanitizeMessage(safeMessage, emptySet()).take(512),
-            status = LogEventStatus.INFO,
+            status = when (entry.authorizationDecision) {
+                "DENIED" -> LogEventStatus.REJECTED
+                "REQUIRES_CONFIRMATION" -> LogEventStatus.STARTED
+                else -> LogEventStatus.INFO
+            },
             taskId = entry.taskId,
             agentId = entry.agentId,
             attributes = mapOf(
                 "authorization_decision" to entry.authorizationDecision.take(64),
-                "audit_operation" to entry.operation.take(96)
+                "audit_operation" to sanitizer.sanitizeMessage(entry.operation, emptySet()).take(96)
             )
         )
         database.withTransaction {
