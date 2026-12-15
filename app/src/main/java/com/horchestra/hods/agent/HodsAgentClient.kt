@@ -36,7 +36,7 @@ data class HodsAgentExecutionRequest(
     val policySnapshot: JSONObject
 )
 
-data class HodsAgentPairingResult(val agentId: String, val connection: HodsAgentConnection, val capabilities: List<String>)
+data class HodsAgentPairingResult(val agentId: String, val runtimeId: String, val platform: String, val connection: HodsAgentConnection, val capabilities: List<String>)
 
 data class HodsAgentExecutionResult(
     val executionId: String,
@@ -104,21 +104,28 @@ class HodsAgentClient @Inject constructor(
         require(paired.getString("tls_fingerprint") == certificatePin) {
             "HODS Agent TLS fingerprint differs from the pinned certificate"
         }
-        val connection = HodsAgentConnection(base, credential, certificatePin)
-        val identity = call(pinned, connection, "$base/api/v1/agent", "GET")
-        require(identity.optString("agent_id") == agentId &&
-            identity.optString("platform") == "ASTRA_LINUX" &&
-            identity.optString("os_release") == "1.8.6") {
-            "Paired endpoint is not a supported Astra Linux SE 1.8.6 HODS Agent"
-        }
         securityManager.storeSecret(HodsSecrets.agentTokenSecretId(agentId), credential)
-        HodsAgentPairingResult(
-            agentId = agentId,
-            connection = connection.copy(bearerToken = ""),
-            capabilities = identity.optJSONArray("capabilities")?.let { values ->
-                (0 until values.length()).map { values.optString(it) }
-            } ?: emptyList()
-        )
+        val connection = HodsAgentConnection(base, credential, certificatePin)
+        try {
+            val identity = call(pinned, connection, "$base/api/v1/agent", "GET")
+            require(identity.optString("agent_id") == agentId &&
+                identity.optString("platform") == "ASTRA_LINUX" &&
+                identity.optString("os_release") == "1.8.6") {
+                "Paired endpoint is not a supported Astra Linux SE 1.8.6 HODS Agent"
+            }
+            HodsAgentPairingResult(
+                agentId = agentId,
+                runtimeId = identity.optString("runtime_id"),
+                platform = identity.optString("platform"),
+                connection = connection.copy(bearerToken = ""),
+                capabilities = identity.optJSONArray("capabilities")?.let { values ->
+                    (0 until values.length()).map { values.optString(it) }
+                } ?: emptyList()
+            )
+        } catch (error: Exception) {
+            securityManager.deleteSecret(HodsSecrets.agentTokenSecretId(agentId))
+            throw error
+        }
     }
 
     suspend fun execute(
