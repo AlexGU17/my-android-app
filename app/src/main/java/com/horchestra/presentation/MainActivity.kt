@@ -26,7 +26,7 @@ import com.horchestra.BuildConfig
 import com.horchestra.data.ChatAttachmentEntity
 import com.horchestra.data.ChatProjectEntity
 import com.horchestra.data.ConversationEntity
-import com.horchestra.hods.presentation.GitConnectionScreen
+import com.horchestra.hods.presentation.DevelopmentWorkspace
 import com.horchestra.presentation.chat.ChatWorkspaceScreen
 import com.horchestra.presentation.chat.ChatWorkspaceViewModel
 import com.horchestra.presentation.diagnostics.DiagnosticsScreen
@@ -135,7 +135,7 @@ private fun HOrchestraApp() {
                             MainDestination.PROJECTS -> ProjectsWorkspace(projects, conversations)
                             MainDestination.MODELS -> ProviderSetupScreen()
                             MainDestination.EMBEDDINGS -> EmbeddingModelSetupScreen()
-                            MainDestination.DEVELOPMENT -> GitConnectionScreen()
+                            MainDestination.DEVELOPMENT -> DevelopmentWorkspace()
                             MainDestination.DIAGNOSTICS -> DiagnosticsScreen()
                             MainDestination.SETTINGS -> SettingsWorkspace()
                             MainDestination.CHATS -> Unit
