@@ -52,7 +52,7 @@ interface LogEventDao {
     @Query("SELECT * FROM log_operations ORDER BY updated_at DESC LIMIT :limit")
     suspend fun recentOperations(limit: Int): List<LogOperationEntity>
 
-    @Query("DELETE FROM log_events WHERE timestamp < :cutoff")
+    @Query("DELETE FROM log_events WHERE timestamp < :cutoff AND level != 'CRITICAL' AND category NOT IN ('AUTHORIZATION', 'SECURITY')")
     suspend fun deleteEventsBefore(cutoff: Long): Int
 
     @Query("DELETE FROM log_operations WHERE updated_at < :cutoff AND operation_id NOT IN (SELECT DISTINCT operation_id FROM log_events)")
@@ -64,10 +64,10 @@ interface LogEventDao {
     @Query("SELECT COALESCE(SUM(LENGTH(message) + LENGTH(attributes_json) + LENGTH(component) + LENGTH(event_name)), 0) FROM log_events")
     suspend fun estimatedBytes(): Long
 
-    @Query("SELECT event_id FROM log_events WHERE level IN (:levels) ORDER BY timestamp ASC LIMIT :limit")
+    @Query("SELECT event_id FROM log_events WHERE level IN (:levels) AND level != 'CRITICAL' AND category NOT IN ('AUTHORIZATION', 'SECURITY') ORDER BY timestamp ASC LIMIT :limit")
     suspend fun oldestEventIdsByLevels(levels: List<String>, limit: Int): List<String>
 
-    @Query("SELECT event_id FROM log_events ORDER BY timestamp ASC LIMIT :limit")
+    @Query("SELECT event_id FROM log_events WHERE level != 'CRITICAL' AND category NOT IN ('AUTHORIZATION', 'SECURITY') ORDER BY timestamp ASC LIMIT :limit")
     suspend fun oldestEventIds(limit: Int): List<String>
 
     @Query("DELETE FROM log_events WHERE event_id IN (:ids)")
