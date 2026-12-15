@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-private val providerChoices = listOf("DeepSeek", "Qwen", "GigaChat", "YandexGPT", "OpenAI-compatible")
+private val providerChoices = listOf("OpenAI", "DeepSeek", "Qwen", "GigaChat", "YandexGPT", "OpenAI-compatible")
 
 @Composable
 fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
@@ -60,6 +60,7 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
 
     LaunchedEffect(selected) {
         endpoint = when (selected) {
+            "OpenAI" -> "https://api.openai.com"
             "DeepSeek" -> "https://api.deepseek.com"
             "Qwen" -> "https://{WorkspaceId}.ap-southeast-1.maas.aliyuncs.com"
             "GigaChat" -> "https://api.giga.chat"
@@ -67,6 +68,7 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
             else -> "https://api.openai.com"
         }
         models = when (selected) {
+            "OpenAI" -> "gpt-4o-mini"
             "DeepSeek" -> "deepseek-flash"
             "Qwen" -> "qwen-plus"
             "GigaChat" -> "GigaChat-2-Max"
@@ -101,6 +103,15 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
         }
 
         when (selected) {
+            "OpenAI" -> {
+                Text("OpenAI API: официальный Chat Completions endpoint.")
+                OutlinedTextField(endpoint, { endpoint = it }, Modifier.fillMaxWidth(), label = { Text("Базовый URL") }, singleLine = true)
+                OutlinedTextField(models, { models = it }, Modifier.fillMaxWidth(), label = { Text("Модели (через запятую)") })
+                secretField(apiKey, { apiKey = it }, "OpenAI API Key")
+                saveButton(saving, apiKey.isNotBlank() && models.isNotBlank()) {
+                    viewModel.addOpenAi(apiKey, models, endpoint); apiKey = ""
+                }
+            }
             "DeepSeek" -> {
                 Text("DeepSeek API: OpenAI-совместимый Chat Completions endpoint.")
                 OutlinedTextField(endpoint, { endpoint = it }, Modifier.fillMaxWidth(), label = { Text("Базовый URL") }, singleLine = true)
