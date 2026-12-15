@@ -143,7 +143,7 @@ class DiagnosticsViewModel @Inject constructor(
         }.toString(2)
         val unifiedEvents = centralLogs.search(from, to, operationId = operationIdFilter, component = component, providerId = provider, limit = 5000).filter { it.level in selectedLevels.map { level -> level.name }.toSet() }
         val operations = centralLogs.recentOperations(1000)
-        val eventsJson = org.json.JSONArray().apply { unifiedEvents.forEach { put(UnifiedDiagnosticsExportFormatter.format("{}".toByteArray(), listOf(it), ExportFormat.JSON).toString(Charsets.UTF_8).let { formatted -> JSONObject(formatted).getJSONArray("events").getJSONObject(0) }) } }.toString()
+        val eventsJson = UnifiedDiagnosticsExportFormatter.eventsJson(unifiedEvents)
         val operationsJson = org.json.JSONArray().apply {
             operations.forEach { operation -> put(JSONObject().apply {
                 put("operationId", operation.operationId); put("traceId", operation.traceId)
