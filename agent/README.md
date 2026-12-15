@@ -5,12 +5,12 @@ This is the external execution service controlled by the Android H-Orchestra HOD
 ## Security model
 
 - HTTPS is mandatory. Install a certificate whose chain is trusted by Android and configure its OkHttp SPKI SHA-256 pin in `HODS_TLS_FINGERPRINT`.
-- Pairing is single-use. The pairing code is read from `/etc/hods-agent/pairing.code`; after successful pairing it is deleted. The returned bearer credential is stored by Android in Android Keystore and expires after one year.
+- Pairing is single-use. The pairing code expires after ten minutes and is read from `/var/lib/hods-agent/pairing.code`; after successful pairing it is deleted. The returned bearer credential is stored by Android in Android Keystore and expires after one year.
 - The service runs as the unprivileged `hods-agent` account. It never accepts a shell command from a client.
 - BUILD and TEST use fixed Gradle profiles only and run inside `bubblewrap` with isolated namespaces and no network. If `bwrap` is missing, execution fails closed.
 - CODE_CHANGE accepts explicit relative-path file contents only, requires a policy approval ID, rejects path traversal and symlink escape, and returns bounded unified diffs.
 - Audit data is stored in `/var/lib/hods-agent/audit.jsonl`; execution state is stored in SQLite. Credentials and source text are excluded from the audit journal.
-- Gradle must already be provisioned in the workspace/cache because build profiles run with `--offline`. No package download is performed by the executor.
+- Gradle must already be provisioned in the workspace cache at `.gradle-home` because build profiles run with `--offline` and `GRADLE_USER_HOME` is isolated inside that workspace. No package download is performed by the executor.
 
 ## Installation outline
 
@@ -29,9 +29,10 @@ This is the external execution service controlled by the Android H-Orchestra HOD
 
    ```sh
    umask 077
-   openssl rand -hex 24 > /etc/hods-agent/pairing.code
-   chown root:hods-agent /etc/hods-agent/pairing.code
-   chmod 0640 /etc/hods-agent/pairing.code
+   openssl rand -hex 24 > /var/lib/hods-agent/pairing.code
+   chown root:hods-agent /var/lib/hods-agent/pairing.code
+   chown hods-agent:hods-agent /var/lib/hods-agent/pairing.code
+   chmod 0600 /var/lib/hods-agent/pairing.code
    ```
 
 6. Copy `systemd/hods-agent.service` to `/etc/systemd/system/`, create `/etc/hods-agent/agent.env` from `agent.env.example`, then enable and start the service.
