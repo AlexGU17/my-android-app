@@ -1,6 +1,6 @@
 """Typed HODS execution service. No client-supplied shell commands are accepted."""
 from __future__ import annotations
-import hashlib, json, os, re, secrets, signal, sqlite3, subprocess, threading, time, uuid
+import difflib, hashlib, json, os, re, secrets, signal, sqlite3, subprocess, threading, time, uuid, xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -155,6 +155,10 @@ def execute(req: Execution, root: Path) -> None:
                 target=safe_file(root,edit["path"]); data=edit["content"].encode()
                 total+=len(data)
                 if total>MAX_EDIT: raise ValueError("Edit size limit exceeded")
+                existed=target.is_file()
+                previous=target.read_text(encoding="utf-8").splitlines(keepends=True) if existed else []
+                replacement=edit["content"].splitlines(keepends=True)
+                diff="".join(difflib.unified_diff(previous,replacement,fromfile=edit["path"],tofile=edit["path"],n=3))[:32768]
                 target.parent.mkdir(parents=True,exist_ok=True)
                 temp=target.with_name(target.name+".hods-"+req.execution_id[:8])
                 fd=os.open(temp,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
@@ -163,7 +167,8 @@ def execute(req: Execution, root: Path) -> None:
                     os.replace(temp,target)
                 finally:
                     if temp.exists(): temp.unlink()
-                changed.append({"path":edit["path"],"sha256":hashlib.sha256(data).hexdigest(),"size_bytes":len(data)})
+                changed.append({"path":edit["path"],"change_type":"MODIFY" if existed else "ADD",
+                  "sha256":hashlib.sha256(data).hexdigest(),"size_bytes":len(data),"diff":diff})
             state,summary,metrics="SUCCEEDED","Approved file edits applied",{"changed_files":len(changed),"files":changed}
         else:
             code,output,timed_out=run_profile(root,req.action,req.timeout_seconds,req.execution_id)
@@ -172,6 +177,21 @@ def execute(req: Execution, root: Path) -> None:
             state="TIMED_OUT" if timed_out else ("SUCCEEDED" if code==0 else "FAILED")
             summary=f"{req.action} exited {code}; output saved locally"
             metrics={"exit_code":code,"log_reference":req.execution_id+".log","output_bytes_captured":len(output.encode())}
+            if req.action == "TEST":
+                total=passed=failed=skipped=0
+                report_dir=root/"app"/"build"/"test-results"/"testDebugUnitTest"
+                if report_dir.is_dir():
+                    for report in list(report_dir.glob("TEST-*.xml"))[:500]:
+                        if report.stat().st_size > 5 * 1024 * 1024: continue
+                        try:
+                            suite=ET.parse(report).getroot()
+                            tests=int(suite.attrib.get("tests",0))
+                            failures=int(suite.attrib.get("failures",0))+int(suite.attrib.get("errors",0))
+                            ignored=int(suite.attrib.get("skipped",0))
+                            total+=tests; failed+=failures; skipped+=ignored
+                            passed+=max(0,tests-failures-ignored)
+                        except (ET.ParseError,ValueError,OSError): continue
+                metrics.update({"total_tests":total,"passed_tests":passed,"failed_tests":failed,"skipped_tests":skipped})
     except Exception as exc:
         summary=f"Execution failed: {type(exc).__name__}: {str(exc)[:200]}"; state="FAILED"
     result={"execution_id":req.execution_id,"operation_id":req.operation_id,"final_state":state,
