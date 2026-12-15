@@ -42,7 +42,11 @@ class RoomCentralLoggingManager @Inject constructor(
     private val sanitizer: ExceptionSanitizer
 ) : CentralLoggingManager {
     @Volatile var filter: LogEventFilter = LogEventFilter()
-    private val operationLocks = ConcurrentHashMap<String, Semaphore>()
+    private class OperationLock {
+        val semaphore = Semaphore(1)
+        var references: Int = 0
+    }
+    private val operationLocks = ConcurrentHashMap<String, OperationLock>()
     private val json = Json { encodeDefaults = true; explicitNulls = false }
 
     override suspend fun emit(event: LogEvent) = persist(event, force = false)
@@ -58,7 +62,7 @@ class RoomCentralLoggingManager @Inject constructor(
 
         val safe = sanitize(normalized)
         val key = safe.operationId.value
-        operationLocks.getOrPut(key) { Semaphore(1) }.withPermit {
+        withOperationLock(key) {
             val previous = dao.operation(key)
             val finished = safe.category == LogEventCategory.LIFECYCLE &&
                 safe.status in setOf(LogEventStatus.SUCCESS, LogEventStatus.FAILED, LogEventStatus.CANCELLED, LogEventStatus.REJECTED)
@@ -79,6 +83,21 @@ class RoomCentralLoggingManager @Inject constructor(
                 eventCount = (previous?.eventCount ?: 0L) + 1L
             )
             dao.persist(safe.toEntity(), operation)
+        }
+    }
+
+
+    private suspend fun withOperationLock(key: String, block: suspend () -> Unit) {
+        val lock = operationLocks.compute(key) { _, current ->
+            (current ?: OperationLock()).also { it.references += 1 }
+        }!!
+        try {
+            lock.semaphore.withPermit { block() }
+        } finally {
+            operationLocks.computeIfPresent(key) { _, current ->
+                current.references -= 1
+                if (current.references == 0) null else current
+            }
         }
     }
 
