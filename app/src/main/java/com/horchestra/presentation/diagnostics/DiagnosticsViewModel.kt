@@ -74,7 +74,7 @@ class DiagnosticsViewModel @Inject constructor(
                 _components.value = logs.components()
                 _providers.value = logs.providers()
                 _entries.value = logs.query(from, to, selectedLevels, component, provider)
-                _events.value = centralLogs.search(from, to, component = component, providerId = provider, limit = 1000).filter { it.level in selectedLevels.map(LogLevel::name) }
+                _events.value = centralLogs.search(from, to, component = component, providerId = provider, limit = 1000).filter { it.level in selectedLevels.map { it.name }.toSet() }
                 _operations.value = centralLogs.recentOperations(200)
                 _status.value = "Ошибок: ${_entries.value.size}; событий Core/HODS: ${_events.value.size}"
             }.onFailure { _status.value = "Не удалось прочитать журнал: ${it.javaClass.simpleName}" }
