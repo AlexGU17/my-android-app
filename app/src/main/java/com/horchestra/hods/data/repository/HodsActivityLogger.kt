@@ -6,6 +6,7 @@ import com.horchestra.logging.LogEvent
 import com.horchestra.logging.LogEventCategory
 import com.horchestra.logging.LogEventStatus
 import com.horchestra.logging.OperationId
+import com.horchestra.logging.OperationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -20,7 +21,8 @@ class HodsActivityLogger @Inject constructor(
 ) {
     suspend fun codeChange(
         operationId: OperationId, taskId: String, changeId: String,
-        changeType: String, safePathSummary: String, validationStatus: String
+        changeType: String, safePathSummary: String, validationStatus: String,
+        context: OperationContext? = null
     ) = emit(
         operationId, LogEventCategory.CODE_CHANGE, "HODS.CodeChange",
         "hods.code_change.${validationStatus.lowercase().take(24)}",
@@ -30,23 +32,24 @@ class HodsActivityLogger @Inject constructor(
             "REJECTED" -> LogEventStatus.REJECTED
             else -> LogEventStatus.INFO
         },
-        LogLevel.INFO, taskId = taskId, attributes = mapOf("change_id" to changeId.take(64))
+        LogLevel.INFO, taskId = taskId, attributes = mapOf("change_id" to changeId.take(64)),
+        context = context
     )
 
     suspend fun build(
         operationId: OperationId, taskId: String, buildId: String,
-        status: String, exitCode: Int?, durationMs: Long?
+        status: String, exitCode: Int?, durationMs: Long?, context: OperationContext? = null
     ) = emit(
         operationId, LogEventCategory.BUILD, "HODS.Build",
         "hods.build.${status.lowercase().take(32)}",
         "Состояние сборки HODS: ${status.take(32)}, exitCode=${exitCode ?: "—"}",
         statusFor(status), levelFor(status), taskId = taskId, buildId = buildId,
-        durationMs = durationMs
+        durationMs = durationMs, context = context
     )
 
     suspend fun test(
         operationId: OperationId, taskId: String, buildId: String, testExecutionId: String,
-        total: Int, passed: Int, failed: Int, skipped: Int
+        total: Int, passed: Int, failed: Int, skipped: Int, context: OperationContext? = null
     ) = emit(
         operationId, LogEventCategory.TEST, "HODS.Tests", "hods.tests.completed",
         "Тесты завершены: всего=$total, успешно=$passed, ошибок=$failed, пропущено=$skipped",
@@ -60,7 +63,8 @@ class HodsActivityLogger @Inject constructor(
             total == 0 -> LogLevel.WARNING
             else -> LogLevel.INFO
         },
-        taskId = taskId, buildId = buildId, testExecutionId = testExecutionId
+        taskId = taskId, buildId = buildId, testExecutionId = testExecutionId,
+        context = context
     )
 
     suspend fun git(
@@ -88,15 +92,22 @@ class HodsActivityLogger @Inject constructor(
         eventName: String, message: String, status: LogEventStatus, level: LogLevel,
         taskId: String? = null, buildId: String? = null,
         testExecutionId: String? = null, gitOperationId: String? = null,
-        durationMs: Long? = null, attributes: Map<String, String> = emptyMap()
+        durationMs: Long? = null, attributes: Map<String, String> = emptyMap(),
+        context: OperationContext? = null
     ) {
         central.emit(
             LogEvent(
                 operationId = operationId, level = level, category = category,
                 component = component, eventName = eventName, message = message,
-                status = status, taskId = taskId, buildId = buildId,
-                testExecutionId = testExecutionId, gitOperationId = gitOperationId,
-                durationMs = durationMs, attributes = attributes
+                status = status, traceId = context?.traceId ?: operationId.value,
+                parentOperationId = context?.parentOperationId,
+                conversationId = context?.conversationId,
+                projectId = context?.projectId,
+                taskId = context?.taskId ?: taskId,
+                requestId = context?.requestId,
+                buildId = buildId, testExecutionId = testExecutionId,
+                gitOperationId = gitOperationId, durationMs = durationMs,
+                attributes = attributes
             )
         )
     }
