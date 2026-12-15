@@ -139,21 +139,23 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
         when (action) {
             "CODE_CHANGE" -> {
                 val files = result.metrics.optJSONArray("files")
-                    ?: throw IllegalStateException("Agent omitted actual changed-file results")
-                for (index in 0 until files.length()) {
-                    val file = files.getJSONObject(index)
-                    recorder.recordCodeChange(
-                        CodeChangeEntity(
-                            id = UUID.randomUUID().toString(),
-                            taskId = taskId,
-                            filePath = file.getString("path"),
-                            changeType = file.getString("change_type"),
-                            diff = file.optString("diff").take(32768),
-                            validationStatus = if (result.finalState == "SUCCEEDED") "VALIDATED" else "REJECTED",
-                            createdAt = finishedAt
-                        )
+                if (files == null && result.finalState == "SUCCEEDED") {
+                    throw IllegalStateException("Agent omitted actual changed-file results")
+                }
+                val changes = (0 until (files?.length() ?: 0)).map { index ->
+                    val file = files!!.getJSONObject(index)
+                    CodeChangeEntity(
+                        id = UUID.randomUUID().toString(),
+                        taskId = taskId,
+                        filePath = file.getString("path"),
+                        changeType = file.getString("change_type"),
+                        diff = file.optString("diff").take(32768),
+                        // Applying a patch is not the same as validating it with a build/test.
+                        validationStatus = if (result.finalState == "SUCCEEDED") "PENDING" else "REJECTED",
+                        createdAt = finishedAt
                     )
                 }
+                recorder.recordCodeChanges(changes)
             }
             "BUILD" -> recorder.recordBuild(
                 BuildExecutionEntity(
