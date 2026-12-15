@@ -56,9 +56,10 @@ class RoomCentralLoggingManager @Inject constructor(
     private suspend fun persist(event: LogEvent, force: Boolean) {
         val normalized = normalize(event)
         val activeFilter = filter
-        if (!force && normalized.level.ordinal < activeFilter.minimumLevel.ordinal) return
-        if (!force && normalized.category !in activeFilter.enabledCategories) return
-        if (!force && normalized.component in activeFilter.excludedComponents) return
+        val lifecycle = normalized.category == LogEventCategory.LIFECYCLE
+        if (!force && !lifecycle && normalized.level.ordinal < activeFilter.minimumLevel.ordinal) return
+        if (!force && !lifecycle && normalized.category !in activeFilter.enabledCategories) return
+        if (!force && !lifecycle && normalized.component in activeFilter.excludedComponents) return
 
         val safe = sanitize(normalized)
         val key = safe.operationId.value
