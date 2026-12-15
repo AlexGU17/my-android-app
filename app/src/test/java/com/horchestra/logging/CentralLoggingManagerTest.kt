@@ -28,13 +28,14 @@ class CentralLoggingManagerTest {
         override suspend fun operation(operationId: String) = operations[operationId]
         override suspend fun search(
             from: Long, to: Long, operationId: String?, component: String?,
-            category: String?, level: String?, limit: Int
+            category: String?, level: String?, providerId: String?, limit: Int
         ) = events.filter {
             it.timestamp in from..to &&
                 (operationId == null || it.operationId == operationId) &&
                 (component == null || it.component == component) &&
                 (category == null || it.category == category) &&
-                (level == null || it.level == level)
+                (level == null || it.level == level) &&
+                (providerId == null || it.providerId == providerId)
         }.take(limit)
         override suspend fun recentOperations(limit: Int) =
             operations.values.sortedByDescending { it.updatedAt }.take(limit)
