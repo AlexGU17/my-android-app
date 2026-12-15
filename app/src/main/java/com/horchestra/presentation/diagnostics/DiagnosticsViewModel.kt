@@ -112,7 +112,7 @@ class DiagnosticsViewModel @Inject constructor(
 
     suspend fun export(format: ExportFormat): DiagnosticsExport {
         val result = logs.export(from, to, selectedLevels, format, true, component, provider)
-        val unifiedEvents = centralLogs.search(from, to, operationId = operationIdFilter, component = component, providerId = provider, limit = 5000).filter { it.level in selectedLevels.map(LogLevel::name) }
+        val unifiedEvents = centralLogs.search(from, to, operationId = operationIdFilter, component = component, providerId = provider, limit = 5000).filter { it.level in selectedLevels.map { it.name }.toSet() }
         val bytes = if (format == ExportFormat.JSON) {
             val root = JSONObject(result.content.toString(Charsets.UTF_8))
             val array = org.json.JSONArray()
@@ -171,7 +171,7 @@ class DiagnosticsViewModel @Inject constructor(
             put("subsystems", subsystemState)
             put("diagnosticScope", "No chat content, API keys, OAuth secrets, request prompts or response bodies")
         }.toString(2)
-        val unifiedEvents = centralLogs.search(from, to, operationId = operationIdFilter, limit = 5000)
+        val unifiedEvents = centralLogs.search(from, to, operationId = operationIdFilter, component = component, providerId = provider, limit = 5000).filter { it.level in selectedLevels.map { level -> level.name }.toSet() }
         val operations = centralLogs.recentOperations(1000)
         val eventsJson = org.json.JSONArray().apply { unifiedEvents.forEach { put(it.toSafeJson()) } }.toString()
         val operationsJson = org.json.JSONArray().apply {
