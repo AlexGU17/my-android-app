@@ -11,6 +11,7 @@ on:
     branches:
       - build/h-orchestra-apk-2026-12-10
       - integration/h-orchestra-unified-2026-12-10
+      - feature/h-orchestra-logging-system-2.0
   workflow_dispatch:
 
 permissions:
