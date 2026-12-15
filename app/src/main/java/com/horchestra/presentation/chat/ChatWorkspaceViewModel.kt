@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import androidx.lifecycle.viewModelScope
 import com.horchestra.application.Orchestrator
+import com.horchestra.hods.application.CreateHodsTaskFromCoreUseCase
+import com.horchestra.logging.OperationContext
 import com.horchestra.application.UserSettingsRepository
 import com.horchestra.data.ConversationEntity
 import com.horchestra.data.ChatAttachmentEntity
@@ -47,6 +49,7 @@ import kotlinx.coroutines.withContext
 class ChatWorkspaceViewModel @Inject constructor(
     private val conversations: ConversationRepository,
     private val orchestrator: Orchestrator,
+    private val createHodsTaskFromCore: CreateHodsTaskFromCoreUseCase,
     private val providerRegistry: ConfiguredProviderRegistry,
     private val providerManager: ProviderManager,
     private val errorLogs: ErrorLogManager,
@@ -85,6 +88,7 @@ class ChatWorkspaceViewModel @Inject constructor(
     private var messagesJob: Job? = null
     private var attachmentsJob: Job? = null
     private var generationJob: Job? = null
+    private var lastCoreOperationContext: OperationContext? = null
 
     init {
         viewModelScope.launch {
@@ -323,6 +327,7 @@ class ChatWorkspaceViewModel @Inject constructor(
                         if (model == chosenTarget) _streamingText.value += delta
                     }
                 )
+                lastCoreOperationContext = result.operationContext
                 val answer = result.report.finalResponse
                     ?: result.responses.firstOrNull { it.status.name == "SUCCESS" }?.rawText
                 if (!answer.isNullOrBlank()) {
@@ -355,6 +360,47 @@ class ChatWorkspaceViewModel @Inject constructor(
             } finally {
                 _sending.value = false
                 generationJob = null
+            }
+        }
+    }
+
+    /**
+     * Starts an explicit HODS task from the most recent Core operation.
+     * The operation context is returned by Orchestrator; no request/task ID is
+     * substituted for operation_id. UI may bind this method to a user-confirmed
+     * "Передать в HODS" action.
+     */
+    fun createHodsTaskFromLastOperation(
+        projectId: String,
+        title: String,
+        safeDescription: String,
+        parentTaskId: String? = null,
+        priority: Int = 1,
+        executionMode: String = "SEQUENTIAL",
+        onCreated: (String) -> Unit = {}
+    ) {
+        val operationContext = lastCoreOperationContext
+        if (operationContext == null) {
+            _status.value = "Сначала выполните запрос Core, затем передайте его в HODS."
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val task = createHodsTaskFromCore(
+                    operationContext = operationContext,
+                    projectId = projectId,
+                    title = title,
+                    description = safeDescription,
+                    priority = priority,
+                    executionMode = executionMode,
+                    parentTaskId = parentTaskId
+                )
+                _status.value = "Задача HODS создана и связана с операцией Core."
+                onCreated(task.id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _status.value = "Не удалось передать задачу в HODS: ${error.message ?: "ошибка"}"
             }
         }
     }
