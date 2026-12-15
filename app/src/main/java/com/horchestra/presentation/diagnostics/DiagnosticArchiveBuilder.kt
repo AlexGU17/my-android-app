@@ -26,7 +26,7 @@ object DiagnosticArchiveBuilder {
                 zip.closeEntry()
             }
             zip.putNextEntry(ZipEntry("README.txt"))
-            zip.write("H-Orchestra diagnostic package. Contains sanitised error log and non-secret environment metadata only.".toByteArray(Charsets.UTF_8))
+            zip.write("H-Orchestra diagnostic package. Contains sanitised error log, unified Core/HODS events, operation metadata and non-secret environment metadata only.".toByteArray(Charsets.UTF_8))
             zip.closeEntry()
         }
         return output.toByteArray()
