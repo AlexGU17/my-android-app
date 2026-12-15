@@ -151,4 +151,37 @@ class HodsExecutionRecorderTest {
         assertEquals(null, operation?.finishedAt)
     }
 
+    @Test
+    fun failedCentralEventRollsBackCodeChangeBusinessRecord() = runTest {
+        val task = DevelopmentTaskEntity(
+            id = "task-rollback", projectId = "project-1", parentTaskId = null,
+            title = "Rollback", description = "Atomic write", status = "IN_PROGRESS",
+            priority = 1, assignedAgentId = null, executionMode = "SEQUENTIAL",
+            createdAt = 100L, updatedAt = 100L, operationId = operationId.value
+        )
+        database.developmentTaskDao().upsert(task)
+        val base = RoomCentralLoggingManager(database.logEventDao(), DefaultExceptionSanitizer())
+        val failingCentral = object : com.horchestra.logging.CentralLoggingManager by base {
+            override suspend fun emit(event: LogEvent) {
+                throw IllegalStateException("event storage unavailable")
+            }
+        }
+        val failingRecorder = HodsExecutionRecorder(
+            database, database.developmentTaskDao(), HodsActivityLogger(failingCentral)
+        )
+
+        var failed = false
+        try {
+            failingRecorder.recordCodeChange(
+                CodeChangeEntity("change-rollback", task.id, "Main.kt", "MODIFY", "diff omitted", "VALIDATED", 110L)
+            )
+        } catch (_: IllegalStateException) {
+            failed = true
+        }
+
+        assertEquals(true, failed)
+        assertEquals(0, database.codeChangeDao().getForTask(task.id).size)
+        assertEquals(0, database.logEventDao().eventCount())
+    }
+
 }
