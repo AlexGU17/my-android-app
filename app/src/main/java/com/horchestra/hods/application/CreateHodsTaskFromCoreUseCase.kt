@@ -44,7 +44,7 @@ class CreateHodsTaskFromCoreUseCase @Inject constructor(
             require(parent.projectId == projectId) {
                 "Parent HODS task belongs to another project"
             }
-            val parentOperationId = parent.operationId?.let(OperationId::parse)
+            val parentOperationId = parent.operationId?.let { OperationId.parse(it) }
             require(parentOperationId == null || parentOperationId == operationId) {
                 "Parent HODS task belongs to another operation"
             }
