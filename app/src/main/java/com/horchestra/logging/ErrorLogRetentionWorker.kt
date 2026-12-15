@@ -36,6 +36,7 @@ class ErrorLogRetentionWorker(context: Context, params: WorkerParameters) : Coro
                 }
                 if (eventSize + errorSize <= maxBytes) break
             }
+            eventDao.recalculateOperationEventCounts()
         } finally { db.close() }
         Result.success()
     } catch (_: Exception) { Result.retry() }
