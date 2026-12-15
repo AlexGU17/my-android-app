@@ -6,7 +6,7 @@ import java.util.zip.ZipOutputStream
 
 /** Builds a deterministic, content-only diagnostic archive. */
 object DiagnosticArchiveBuilder {
-    fun build(errorLogJson: ByteArray, environmentJson: ByteArray, eventsJson: ByteArray? = null, operationsJson: ByteArray? = null): ByteArray {
+    fun build(errorLogJson: ByteArray, environmentJson: ByteArray, eventsJson: ByteArray? = null, operationsJson: ByteArray? = null, manifestJson: ByteArray? = null): ByteArray {
         val output = ByteArrayOutputStream()
         ZipOutputStream(output).use { zip ->
             zip.putNextEntry(ZipEntry("error-log.json"))
@@ -22,6 +22,11 @@ object DiagnosticArchiveBuilder {
             }
             operationsJson?.let {
                 zip.putNextEntry(ZipEntry("operations.json"))
+                zip.write(it)
+                zip.closeEntry()
+            }
+            manifestJson?.let {
+                zip.putNextEntry(ZipEntry("manifest.json"))
                 zip.write(it)
                 zip.closeEntry()
             }
