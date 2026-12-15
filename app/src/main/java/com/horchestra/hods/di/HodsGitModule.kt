@@ -9,7 +9,7 @@ import com.horchestra.hods.git.github.GitHubProvider
 import com.horchestra.hods.git.gitlab.GitLabProvider
 import com.horchestra.logging.ErrorLogManager
 import com.horchestra.hods.data.repository.HodsActivityLogger
-import com.horchestra.hods.security.HodsAuthorizationGate
+import com.horchestra.hods.security.HodsWriteAuthorizer
 import com.horchestra.hods.git.LoggingGitProvider
 import com.horchestra.logging.ExceptionSanitizer
 import com.horchestra.security.SecurityManager
@@ -53,8 +53,8 @@ object HodsGitModule {
         exceptionSanitizer: ExceptionSanitizer,
         appVersion: String,
         activityLogger: HodsActivityLogger,
-        authorizationGate: HodsAuthorizationGate
-    ): GitProvider = LoggingGitProvider(GitHubProvider(httpClient, securityManager, errorLogManager, exceptionSanitizer, appVersion), activityLogger, authorizationGate)
+        writeAuthorizer: HodsWriteAuthorizer
+    ): GitProvider = LoggingGitProvider(GitHubProvider(httpClient, securityManager, errorLogManager, exceptionSanitizer, appVersion), activityLogger, writeAuthorizer)
 
     @Provides
     @Singleton
