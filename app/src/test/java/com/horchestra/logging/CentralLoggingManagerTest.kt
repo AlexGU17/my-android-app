@@ -5,6 +5,8 @@ import com.horchestra.data.LogOperationEntity
 import com.horchestra.data.dao.LogEventDao
 import com.horchestra.domain.LogLevel
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -164,6 +166,22 @@ class CentralLoggingManagerTest {
 
         assertEquals(parent.value, dao.events.single().parentOperationId)
         assertEquals(parent.value, dao.operations.getValue(child.value).parentOperationId)
+    }
+
+    @Test
+    fun concurrentEventsForOneOperationAreSerializedWithoutLostCounts() = runTest {
+        val dao = InMemoryLogEventDao()
+        val manager = RoomCentralLoggingManager(dao, DefaultExceptionSanitizer())
+        val operationId = OperationId.create()
+
+        coroutineScope {
+            repeat(40) { index ->
+                launch { manager.emit(event(operationId, message = "event-$index")) }
+            }
+        }
+
+        assertEquals(40, dao.events.size)
+        assertEquals(40L, dao.operations.getValue(operationId.value).eventCount)
     }
 
 }
