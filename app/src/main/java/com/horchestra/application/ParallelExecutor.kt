@@ -89,6 +89,7 @@ class DefaultParallelExecutor(
                         }
                     }
                 }
+                emitProviderResult(request, response)
                 val correlated = response.copy(operationId = request.operationId)
                 results[index] = correlated
                 onResponseReady(correlated)
@@ -101,6 +102,7 @@ class DefaultParallelExecutor(
                     if (results[index] == null) {
                         val cancelled = LLMResponse(request.requestId, request.providerId, request.modelId,
                             ResponseStatus.CANCELLED, errorCode = ErrorCode.CANCELLED, operationId = request.operationId)
+                        emitProviderResult(request, cancelled)
                         results[index] = cancelled
                         onResponseReady(cancelled)
                     }
@@ -194,28 +196,46 @@ class DefaultParallelExecutor(
         }
     }
 
-    private suspend fun log(request: LLMRequest, code: ErrorCode, message: String?) {
-        runCatching {
-            val operationId = request.operationId
-                ?.let { raw -> runCatching { OperationId.parse(raw) }.getOrNull() }
-                ?: OperationId.create()
+    private suspend fun emitProviderResult(request: LLMRequest, response: LLMResponse) {
+        val operationId = request.operationId
+            ?.let { raw -> runCatching { OperationId.parse(raw) }.getOrNull() }
+            ?: OperationId.create()
+        val status = when (response.status) {
+            ResponseStatus.SUCCESS -> LogEventStatus.SUCCESS
+            ResponseStatus.CANCELLED -> LogEventStatus.CANCELLED
+            else -> LogEventStatus.FAILED
+        }
+        val level = when (response.status) {
+            ResponseStatus.SUCCESS -> LogLevel.INFO
+            ResponseStatus.RATE_LIMITED -> LogLevel.WARNING
+            ResponseStatus.CANCELLED -> LogLevel.WARNING
+            ResponseStatus.TIMEOUT, ResponseStatus.ERROR -> LogLevel.ERROR
+        }
+        try {
             centralLoggingManager?.emit(
                 LogEvent(
                     operationId = operationId,
                     requestId = request.requestId,
-                    level = LogLevel.ERROR,
+                    level = level,
                     category = LogEventCategory.PROVIDER,
                     component = "ParallelExecutor",
-                    eventName = "provider.request.failed",
-                    message = code.name,
-                    status = LogEventStatus.FAILED,
+                    eventName = "provider.request.${response.status.name.lowercase()}",
+                    message = response.errorCode?.name ?: "Provider request ${response.status.name.lowercase()}",
+                    status = status,
                     providerId = request.providerId,
                     modelId = request.modelId,
-                    errorCode = code.name
+                    durationMs = response.latencyMs,
+                    errorCode = response.errorCode?.name
                 )
             )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Provider execution must not fail because a non-critical event could not be stored.
         }
+    }
 
+    private fun log(request: LLMRequest, code: ErrorCode, message: String?) {
         errorLogManager.log(
             LogEntry(
                 id = UUID.randomUUID().toString(),
@@ -232,5 +252,4 @@ class DefaultParallelExecutor(
                 relatedToUserOperation = true
             )
         )
-    }
-}
+    }}
