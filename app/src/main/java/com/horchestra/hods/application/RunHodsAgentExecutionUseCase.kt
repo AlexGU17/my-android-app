@@ -49,7 +49,7 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
         val project = projects.getById(task.projectId) ?: throw IllegalArgumentException("HODS project not found")
         val agent = agents.getById(agentId) ?: throw IllegalArgumentException("HODS agent not registered")
         val operationId = OperationId.parse(operationContext.operationId.value)
-        require(task.operationId?.let(OperationId::parse) == operationId) {
+        require(task.operationId?.let { OperationId.parse(it) } == operationId) {
             "Core OperationContext does not match HODS task operation_id"
         }
         require(operationContext.projectId == null || operationContext.projectId == project.id) {
