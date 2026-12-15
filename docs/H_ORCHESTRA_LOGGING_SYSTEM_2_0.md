@@ -1,7 +1,7 @@
 # H-Orchestra Logging System 2.0
 ## Инженерный этап: единое комплексное логирование H-Orchestra Core + HODS
 
-**Статус:** инженерный этап открыт; архитектурная спецификация и базовый контракт события/операции добавлены. Central Logging Manager, единое хранилище и интеграция Core/HODS ещё не реализованы.  
+**Статус:** этап A выполнен на уровне базового контракта; этап B начат. Добавлены Central Logging Manager, фильтр, санитизация/нормализация, корреляция операций, Room-сущности `log_events`/`log_operations`, DAO и миграция 2→3. Интеграция Core/HODS, расширение Diagnostics UI/экспорта, retention и полный набор тестов ещё не завершены. Изменения не компилировались и тесты не запускались.  
 **Базовая ветка:** `integration/h-orchestra-unified-2026-12-10`.  
 **Рабочая ветка:** `feature/h-orchestra-logging-system-2.0`.  
 **Ограничение CI:** не запускать новый CI до завершения реализации объёма этапа и добавления архитектурных и интеграционных тестов.  
@@ -126,7 +126,7 @@ HODS sources ─┘             |
 
 ## 5. Central Logging Manager
 
-Создать интерфейс и singleton-реализацию `CentralLoggingManager`. Центральный менеджер — единственная точка входа для публикации событий из Core и HODS.
+Создать интерфейс и singleton-реализацию `CentralLoggingManager`. Центральный менеджер — единственная точка входа для публикации событий из Core и HODS. Начальная реализация находится в `logging/CentralLoggingManager.kt`: выполняет нормализацию полей, сериализацию атрибутов, корреляцию и обновление сводки операции, фильтрацию по уровню/категории/компоненту, санитизацию значений и маршрутизацию принятых событий в канонический Room DAO. Пока не подключена ко всем источникам Core/HODS.
 
 Обязательные внутренние компоненты:
 
@@ -154,8 +154,9 @@ HODS sources ─┘             |
 
 ### Целевые сущности
 
-- `log_events` — канонический поток всех событий Core + HODS.
-- `log_operations` — начало, завершение, статус и безопасная сводка операции.
+- `log_events` — канонический поток событий Core + HODS; сущность и DAO добавлены.
+- `log_operations` — начало, завершение, статус и безопасная сводка операции; сущность и DAO добавлены.
+- Room schema повышена до версии 3; добавлена non-destructive `MIGRATION_2_3` с таблицами и индексами. Старые `error_logs` и `agent_audit` не изменяются.
 - `log_event_links` (или эквивалентная индексируемая связь) — только если связь parent/child не покрывается полями события и запросы требуют отдельной таблицы.
 - `error_logs` — сохранить как legacy-совместимость/проекцию на период миграции.
 - `agent_audit` — сохранить специализированные поля аудита и совместимость существующих DAO; каждая запись должна иметь ссылку на каноническое событие и тот же `operation_id`.
@@ -278,10 +279,12 @@ HODS sources ─┘             |
 - Не менять существующие точки записи до готовности адаптера.
 
 ### Этап B — хранилище и центральный pipeline
-- Добавить Room entities/DAO и non-destructive migration.
-- Реализовать Normalizer, Correlation, Filtering, Sanitization, Routing.
-- Реализовать `CentralLoggingManager` как singleton.
-- Сохранить `RoomErrorLogManager` и существующий интерфейс через adapter/facade.
+- [x] Добавить Room entities/DAO и non-destructive migration 2→3.
+- [x] Добавить первую реализацию Normalizer, Correlation, Filtering, Sanitization, Routing.
+- [x] Зарегистрировать `CentralLoggingManager` как singleton через Hilt.
+- [x] Сохранить `RoomErrorLogManager`, `error_logs`, `agent_audit` и существующий интерфейс без изменений.
+- [ ] Проверить Room schema/migration тестами и выполнить локальную компиляцию.
+- [ ] Завершить durable-аудит и интеграцию центрального pipeline с Core/HODS.
 
 ### Этап C — интеграция Core
 - Перевести пользовательскую операцию, Orchestrator, ParallelExecutor, providers, embedding, routing/analysis на единый контекст.
