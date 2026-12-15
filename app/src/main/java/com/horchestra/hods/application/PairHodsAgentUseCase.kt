@@ -33,7 +33,11 @@ class PairHodsAgentUseCase @Inject constructor(
             agentType = "DEVELOPER",
             runtimeId = paired.runtimeId,
             platform = paired.platform,
-            capabilitiesJson = JSONArray(paired.capabilities).toString(),
+            capabilitiesJson = org.json.JSONObject()
+                .put("capabilities", JSONArray(paired.capabilities))
+                .put("base_url", baseUrl.trimEnd('/'))
+                .put("certificate_pin", certificatePin)
+                .toString(),
             status = "ONLINE",
             lastHeartbeat = System.currentTimeMillis()
         )
