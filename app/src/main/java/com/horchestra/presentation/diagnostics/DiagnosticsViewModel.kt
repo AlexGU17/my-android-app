@@ -7,9 +7,8 @@ import com.horchestra.data.AppDatabase
 import com.horchestra.domain.LogLevel
 import com.horchestra.logging.ErrorLogManager
 import com.horchestra.logging.CentralLoggingManager
-import com.horchestra.data.LogEventEntity
-import com.horchestra.data.LogOperationEntity
 import com.horchestra.logging.OperationId
+import com.horchestra.data.LogOperationEntity
 import com.horchestra.logging.ExportFormat
 import com.horchestra.logging.LogEntry
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -113,41 +112,12 @@ class DiagnosticsViewModel @Inject constructor(
     suspend fun export(format: ExportFormat): DiagnosticsExport {
         val result = logs.export(from, to, selectedLevels, format, true, component, provider)
         val unifiedEvents = centralLogs.search(from, to, operationId = operationIdFilter, component = component, providerId = provider, limit = 5000).filter { it.level in selectedLevels.map { it.name }.toSet() }
-        val bytes = if (format == ExportFormat.JSON) {
-            val root = JSONObject(result.content.toString(Charsets.UTF_8))
-            val array = org.json.JSONArray()
-            unifiedEvents.forEach { array.put(it.toSafeJson()) }
-            root.put("events", array).put("eventCount", unifiedEvents.size)
-            root.toString(2).toByteArray(Charsets.UTF_8)
-        } else {
-            buildString {
-                append(result.content.toString(Charsets.UTF_8))
-                appendLine()
-                appendLine("=== Unified Core/HODS events ===")
-                unifiedEvents.forEach { event ->
-                    appendLine("[${event.timestamp}] ${event.level} ${event.category} ${event.component} ${event.eventName}")
-                    appendLine("operation_id=${event.operationId} status=${event.status}")
-                    appendLine(event.message)
-                }
-            }.toByteArray(Charsets.UTF_8)
-        }
+        val bytes = UnifiedDiagnosticsExportFormatter.format(result.content, unifiedEvents, format)
         return DiagnosticsExport(
             result.fileName.replace("errorlog", "unified-diagnostics"),
             if (format == ExportFormat.JSON) "application/json" else "text/plain",
             bytes
         )
-    }
-
-    private fun LogEventEntity.toSafeJson() = JSONObject().apply {
-        put("eventId", eventId); put("operationId", operationId); put("timestamp", timestamp)
-        put("level", level); put("category", category); put("component", component)
-        put("eventName", eventName); put("message", message); put("status", status)
-        put("traceId", traceId); put("requestId", requestId); put("conversationId", conversationId)
-        put("projectId", projectId); put("taskId", taskId); put("agentId", agentId)
-        put("providerId", providerId); put("modelId", modelId); put("buildId", buildId)
-        put("testExecutionId", testExecutionId); put("gitOperationId", gitOperationId)
-        put("durationMs", durationMs); put("errorCode", errorCode); put("operationStage", operationStage)
-        put("attributes", org.json.JSONObject(attributesJson))
     }
 
     suspend fun diagnosticZip(): DiagnosticsExport {
@@ -173,7 +143,7 @@ class DiagnosticsViewModel @Inject constructor(
         }.toString(2)
         val unifiedEvents = centralLogs.search(from, to, operationId = operationIdFilter, component = component, providerId = provider, limit = 5000).filter { it.level in selectedLevels.map { level -> level.name }.toSet() }
         val operations = centralLogs.recentOperations(1000)
-        val eventsJson = org.json.JSONArray().apply { unifiedEvents.forEach { put(it.toSafeJson()) } }.toString()
+        val eventsJson = org.json.JSONArray().apply { unifiedEvents.forEach { put(UnifiedDiagnosticsExportFormatter.format("{}".toByteArray(), listOf(it), ExportFormat.JSON).toString(Charsets.UTF_8).let { formatted -> JSONObject(formatted).getJSONArray("events").getJSONObject(0) }) } }.toString()
         val operationsJson = org.json.JSONArray().apply {
             operations.forEach { operation -> put(JSONObject().apply {
                 put("operationId", operation.operationId); put("traceId", operation.traceId)
