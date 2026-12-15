@@ -47,8 +47,13 @@ class LogEventRetentionTest {
         manager.emit(event(activeOperation, 3_000L))
         manager.emit(event(criticalOperation, 1_000L, level = LogLevel.CRITICAL))
         manager.emit(event(auditOperation, 1_000L, category = LogEventCategory.AUTHORIZATION))
+        val criticalEventId = dao.eventsForOperation(criticalOperation.value).single().eventId
+        val auditEventId = dao.eventsForOperation(auditOperation.value).single().eventId
 
         assertEquals(4L, dao.eventCount())
+        val sizePrunable = dao.oldestEventIdsByLevels(listOf("INFO", "CRITICAL"), 100)
+        org.junit.Assert.assertFalse(criticalEventId in sizePrunable)
+        org.junit.Assert.assertFalse(auditEventId in sizePrunable)
         dao.deleteEventsBefore(cutoff)
         dao.deleteOrphanOperationsBefore(cutoff)
 
