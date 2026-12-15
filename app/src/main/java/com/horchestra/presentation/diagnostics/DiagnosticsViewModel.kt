@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.horchestra.data.AppDatabase
+import com.horchestra.data.LogEventEntity
 import com.horchestra.domain.LogLevel
 import com.horchestra.logging.ErrorLogManager
 import com.horchestra.logging.CentralLoggingManager
@@ -142,7 +143,8 @@ class DiagnosticsViewModel @Inject constructor(
             put("diagnosticScope", "No chat content, API keys, OAuth secrets, request prompts or response bodies")
         }.toString(2)
         val unifiedEvents = centralLogs.search(from, to, operationId = operationIdFilter, component = component, providerId = provider, limit = 5000).filter { it.level in selectedLevels.map { level -> level.name }.toSet() }
-        val operations = centralLogs.recentOperations(1000)
+        val eventOperationIds = unifiedEvents.map { it.operationId }.toSet()
+        val operations = centralLogs.recentOperations(1000).filter { it.operationId in eventOperationIds }
         val eventsJson = UnifiedDiagnosticsExportFormatter.eventsJson(unifiedEvents)
         val operationsJson = org.json.JSONArray().apply {
             operations.forEach { operation -> put(JSONObject().apply {
