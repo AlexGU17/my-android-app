@@ -40,6 +40,12 @@ interface LogEventDao {
         category: String?, level: String?, providerId: String?, limit: Int
     ): List<LogEventEntity>
 
+    @Query("SELECT DISTINCT component FROM log_events ORDER BY component")
+    suspend fun distinctComponents(): List<String>
+
+    @Query("SELECT DISTINCT provider_id FROM log_events WHERE provider_id IS NOT NULL ORDER BY provider_id")
+    suspend fun distinctProviders(): List<String>
+
     @Query("SELECT * FROM log_operations WHERE operation_id = :operationId LIMIT 1")
     suspend fun operation(operationId: String): LogOperationEntity?
 
