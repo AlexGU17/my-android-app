@@ -12,7 +12,7 @@ class UnifiedDiagnosticsExportFormatterTest {
         eventId = "event-1", operationId = "op-1", timestamp = 100L,
         level = "ERROR", category = "BUILD", component = "HODS.Build",
         eventName = "hods.build.failed", message = "Build failed", status = "FAILED",
-        parentEventId = null, traceId = "op-1", spanId = null, requestId = null,
+        parentEventId = null, parentOperationId = null, traceId = "op-1", spanId = null, requestId = null,
         conversationId = null, projectId = "project-1", taskId = "task-1",
         agentId = "agent-1", providerId = null, modelId = null, buildId = "build-1",
         testExecutionId = null, gitOperationId = null, durationMs = 20L,
