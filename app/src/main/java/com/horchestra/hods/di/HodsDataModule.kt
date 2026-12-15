@@ -4,6 +4,7 @@ import com.horchestra.logging.CentralLoggingManager
 import com.horchestra.logging.ExceptionSanitizer
 import com.horchestra.data.AppDatabase
 import com.horchestra.hods.data.repository.HodsAuditLogger
+import com.horchestra.hods.data.repository.HodsActivityLogger
 import com.horchestra.hods.security.HodsAuthorizationGate
 import com.horchestra.hods.data.dao.DevelopmentProjectDao
 import com.horchestra.hods.data.dao.DevelopmentTaskDao
@@ -20,6 +21,11 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object HodsDataModule {
+
+    @Provides
+    @Singleton
+    fun provideHodsActivityLogger(centralLoggingManager: CentralLoggingManager): HodsActivityLogger =
+        HodsActivityLogger(centralLoggingManager)
 
     @Provides
     @Singleton
