@@ -3,9 +3,11 @@ package com.horchestra.hods.git
 import com.horchestra.domain.LogLevel
 import com.horchestra.hods.data.repository.HodsActivityLogger
 import com.horchestra.hods.security.HodsWriteAuthorizer
+import com.horchestra.hods.security.HodsWriteAuthorizer
 import com.horchestra.logging.CentralLoggingManager
 import com.horchestra.logging.LogEvent
 import com.horchestra.logging.LogEventCategory
+import com.horchestra.logging.LogEventStatus
 import com.horchestra.data.LogEventEntity
 import com.horchestra.data.LogOperationEntity
 import com.horchestra.logging.OperationId
@@ -58,8 +60,10 @@ class LoggingGitProviderTest {
             GitOperationResult.Unsupported("unsupported")
         override suspend fun createBranch(connection: GitConnectionConfig, repo: GitRepositoryRef, newBranchName: String, fromRef: String) =
             GitOperationResult.Unsupported("unsupported")
-        override suspend fun commitChanges(connection: GitConnectionConfig, repo: GitRepositoryRef, branch: String, changes: List<FileChange>, commitMessage: String) =
-            GitOperationResult.Success("commit-sha").also { commitCalls++ }
+        override suspend fun commitChanges(connection: GitConnectionConfig, repo: GitRepositoryRef, branch: String, changes: List<FileChange>, commitMessage: String): GitOperationResult<String> {
+            commitCalls += 1
+            return GitOperationResult.Success("commit-sha")
+        }.also { commitCalls++ }
         override suspend fun createPullRequest(connection: GitConnectionConfig, repo: GitRepositoryRef, request: CreatePullRequestRequest) =
             GitOperationResult.Unsupported("unsupported")
     }
@@ -155,6 +159,34 @@ class LoggingGitProviderTest {
         assertTrue(failedClosed)
         assertEquals(0, delegate.commitCalls)
         assertTrue(central.events.isEmpty())
+    }
+
+    @Test
+    fun gitWriteIsBlockedAndAuditedUntilExplicitConfirmationIsPassed() = runTest {
+        val central = RecordingCentral()
+        val fakeProvider = FakeGitProvider()
+        val authorizer = RecordingAuthorizer(allowed = false)
+        val provider = LoggingGitProvider(fakeProvider, HodsActivityLogger(central), authorizer)
+        val connection = GitConnectionConfig(
+            connectionId = "connection-2",
+            platformType = GitPlatformType.GITHUB,
+            serverUrl = "https://api.github.com",
+            credentialSecretId = "secret-reference",
+            operationId = OperationId.create().value,
+            taskId = "task-2"
+        )
+
+        val result = provider.commitChanges(
+            connection, GitRepositoryRef("owner", "repo"), "main",
+            listOf(FileChange("README.md", "safe content", FileChangeType.MODIFY)),
+            "update README"
+        )
+
+        assertTrue(result is GitOperationResult.Error)
+        assertEquals(1, authorizer.calls)
+        assertEquals(0, fakeProvider.commitCalls)
+        assertEquals("hods.git.commit_changes", central.events.single().eventName)
+        assertEquals(LogEventStatus.FAILED, central.events.single().status)
     }
 
 }
