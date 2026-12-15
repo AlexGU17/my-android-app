@@ -150,7 +150,7 @@ class LoggingRoomMigrationTest {
                         id TEXT NOT NULL PRIMARY KEY,
                         created_at INTEGER NOT NULL,
                         title TEXT,
-                        archived INTEGER NOT NULL,
+                        archived INTEGER NOT NULL DEFAULT 0,
                         archived_at INTEGER
                     )"""
                 )
