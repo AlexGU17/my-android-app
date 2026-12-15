@@ -1,0 +1,71 @@
+package com.horchestra.hods.data.repository
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.horchestra.data.AppDatabase
+import com.horchestra.hods.data.BuildExecutionEntity
+import com.horchestra.hods.data.CodeChangeEntity
+import com.horchestra.hods.data.DevelopmentTaskEntity
+import com.horchestra.hods.data.TestExecutionEntity
+import com.horchestra.logging.DefaultExceptionSanitizer
+import com.horchestra.logging.OperationId
+import com.horchestra.logging.RoomCentralLoggingManager
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class HodsExecutionRecorderTest {
+    private lateinit var database: AppDatabase
+    private lateinit var recorder: HodsExecutionRecorder
+    private lateinit var operationId: OperationId
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val central = RoomCentralLoggingManager(database.logEventDao(), DefaultExceptionSanitizer())
+        recorder = HodsExecutionRecorder(database, database.developmentTaskDao(), HodsActivityLogger(central))
+        operationId = OperationId.create()
+    }
+
+    @After
+    fun tearDown() { database.close() }
+
+    @Test
+    fun codeBuildAndTestEventsShareTheParentTaskOperationId() = runTest {
+        val task = DevelopmentTaskEntity(
+            id = "task-1", projectId = "project-1", parentTaskId = null,
+            title = "Build app", description = "Safe test task", status = "IN_PROGRESS",
+            priority = 1, assignedAgentId = "agent-1", executionMode = "SEQUENTIAL",
+            createdAt = 100L, updatedAt = 100L, operationId = operationId.value
+        )
+        database.developmentTaskDao().upsert(task)
+
+        recorder.recordCodeChange(
+            CodeChangeEntity("change-1", task.id, "app/src/Main.kt", "MODIFY", "diff omitted", "VALIDATED", 110L)
+        )
+        recorder.recordBuild(
+            BuildExecutionEntity("build-1", task.id, "agent-1", "./gradlew assembleDebug", 0,
+                "SUCCESS", 120L, 150L, null)
+        )
+        recorder.recordTest(
+            "build-1",
+            TestExecutionEntity("test-1", "build-1", "JUnit", 5, 5, 0, 0, null)
+        )
+
+        val events = database.logEventDao().eventsForOperation(operationId.value)
+        assertEquals(3, events.size)
+        assertEquals(setOf("CODE_CHANGE", "BUILD", "TEST"), events.map { it.category }.toSet())
+        assertEquals(setOf(task.id), events.map { it.taskId }.toSet())
+    }
+}
