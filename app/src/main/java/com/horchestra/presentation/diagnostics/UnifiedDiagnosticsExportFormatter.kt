@@ -28,6 +28,10 @@ object UnifiedDiagnosticsExportFormatter {
             }.toByteArray(Charsets.UTF_8)
         }
 
+    fun eventsJson(events: List<LogEventEntity>): String = JSONArray().apply { events.forEach { put(it.toSafeJson()) } }.toString()
+
+    fun eventJson(event: LogEventEntity): JSONObject = event.toSafeJson()
+
     private fun LogEventEntity.toSafeJson() = JSONObject().apply {
         put("eventId", eventId); put("operationId", operationId); put("timestamp", timestamp)
         put("level", level); put("category", category); put("component", component)
