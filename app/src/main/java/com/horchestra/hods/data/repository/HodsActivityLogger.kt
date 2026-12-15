@@ -50,8 +50,16 @@ class HodsActivityLogger @Inject constructor(
     ) = emit(
         operationId, LogEventCategory.TEST, "HODS.Tests", "hods.tests.completed",
         "Тесты завершены: всего=$total, успешно=$passed, ошибок=$failed, пропущено=$skipped",
-        if (failed > 0) LogEventStatus.FAILED else LogEventStatus.SUCCESS,
-        if (failed > 0) LogLevel.ERROR else LogLevel.INFO,
+        when {
+            failed > 0 -> LogEventStatus.FAILED
+            total == 0 -> LogEventStatus.REJECTED
+            else -> LogEventStatus.SUCCESS
+        },
+        when {
+            failed > 0 -> LogLevel.ERROR
+            total == 0 -> LogLevel.WARNING
+            else -> LogLevel.INFO
+        },
         taskId = taskId, buildId = buildId, testExecutionId = testExecutionId
     )
 
