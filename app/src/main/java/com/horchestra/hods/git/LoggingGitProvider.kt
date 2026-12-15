@@ -3,6 +3,7 @@ package com.horchestra.hods.git
 import com.horchestra.hods.data.repository.HodsActivityLogger
 import com.horchestra.logging.OperationId
 import com.horchestra.hods.security.HodsWriteAuthorizer
+import com.horchestra.hods.security.HodsWriteAuthorizer
 
 /**
  * Decorator: every remote Git API operation is emitted to the shared HODS event
@@ -77,6 +78,15 @@ class LoggingGitProvider(
             delegate.createPullRequest(connection, repo, request)
         }
     }
+
+
+    private suspend fun authorizeWrite(connection: GitConnectionConfig, action: String): Boolean =
+        writeAuthorizer.authorizeGitWrite(
+            OperationId.parse(connection.operationId),
+            connection.taskId,
+            action,
+            connection.writeAuthorized
+        )
 
     private suspend fun <T> logged(
         connection: GitConnectionConfig,
