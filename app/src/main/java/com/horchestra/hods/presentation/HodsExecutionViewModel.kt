@@ -6,6 +6,7 @@ import com.horchestra.hods.application.RunHodsAgentExecutionUseCase
 import com.horchestra.hods.data.DevelopmentAgentEntity
 import com.horchestra.hods.data.DevelopmentProjectEntity
 import com.horchestra.hods.data.DevelopmentTaskEntity
+import com.horchestra.hods.data.DevelopmentProjectEntity
 import com.horchestra.hods.data.dao.DevelopmentAgentDao
 import com.horchestra.hods.data.dao.DevelopmentProjectDao
 import com.horchestra.hods.data.dao.DevelopmentTaskDao
@@ -60,6 +61,41 @@ class HodsExecutionViewModel @Inject constructor(
 
     private val _state = MutableStateFlow(HodsExecutionUiState())
     val state: StateFlow<HodsExecutionUiState> = _state.asStateFlow()
+
+    fun createProject(name: String, allowedActions: Set<String>) {
+        val safeName = name.trim().take(120)
+        if (safeName.isBlank() || allowedActions.isEmpty()) {
+            _state.value = _state.value.copy(error = "Укажите название проекта и хотя бы одно разрешённое действие")
+            return
+        }
+        val id = UUID.randomUUID().toString()
+        val timestamp = System.currentTimeMillis()
+        val project = DevelopmentProjectEntity(
+            id = id,
+            name = safeName,
+            description = "Удалённое рабочее пространство HODS Agent",
+            projectType = "KOTLIN",
+            workspacePath = "agent-workspace://$id",
+            defaultBranch = "main",
+            repositoryId = null,
+            executionPolicy = JSONObject()
+                .put("policy_id", id)
+                .put("policy_version", "1")
+                .put("allowed_actions", org.json.JSONArray(allowedActions.toList()))
+                .toString(),
+            createdAt = timestamp,
+            updatedAt = timestamp
+        )
+        viewModelScope.launch {
+            try {
+                projectsDao.upsert(project)
+                _projectId.value = project.id
+                _state.value = _state.value.copy(message = "Проект создан. Создайте на Astra Linux каталог workspaces/$id", error = null)
+            } catch (error: Exception) {
+                _state.value = _state.value.copy(error = error.message ?: "Не удалось создать проект")
+            }
+        }
+    }
 
     fun selectProject(project: DevelopmentProjectEntity) {
         _projectId.value = project.id
