@@ -55,7 +55,7 @@ import androidx.room.RoomDatabase
         com.horchestra.hods.data.PullRequestEntity::class,
         com.horchestra.hods.data.AgentAuditEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
