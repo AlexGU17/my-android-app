@@ -26,8 +26,8 @@ class LogEventContractTest {
 
     @Test
     fun independentlyCreatedOperationsHaveDifferentIds() {
-        val first = OperationContext.newSystemOperation("Worker")
-        val second = OperationContext.newSystemOperation("Worker")
+        val first = OperationContext.newSystemOperation()
+        val second = OperationContext.newSystemOperation()
 
         assertNotEquals(first.operationId, second.operationId)
     }
