@@ -1,6 +1,6 @@
 """Typed HODS execution service. No client-supplied shell commands are accepted."""
 from __future__ import annotations
-import difflib, hashlib, json, os, re, secrets, signal, sqlite3, subprocess, threading, time, uuid, xml.etree.ElementTree as ET
+import difflib, hashlib, json, os, re, secrets, shutil, signal, sqlite3, subprocess, threading, time, uuid, xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -9,10 +9,24 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 VERSION = "1.0.0"
-AGENT_ID = os.environ.get("HODS_AGENT_ID", str(uuid.uuid4()))
-ROOT = Path(os.environ.get("HODS_WORKSPACE_ROOT", "/var/lib/hods-agent/workspaces")).resolve()
 STATE = Path(os.environ.get("HODS_STATE_DIR", "/var/lib/hods-agent")).resolve()
+ROOT = Path(os.environ.get("HODS_WORKSPACE_ROOT", "/var/lib/hods-agent/workspaces")).resolve()
 TOKEN_FILE = Path(os.environ.get("HODS_TOKEN_FILE", "/etc/hods-agent/client.token"))
+PAIR_FILE = Path(os.environ.get("HODS_PAIRING_CODE_FILE", "/etc/hods-agent/pairing.code"))
+EXPIRY_FILE = TOKEN_FILE.with_suffix(".expires")
+def stable_agent_id() -> str:
+    configured = os.environ.get("HODS_AGENT_ID")
+    if configured: return str(uuid.UUID(configured))
+    STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = STATE / "agent.id"
+    if path.exists(): return str(uuid.UUID(path.read_text().strip()))
+    value = str(uuid.uuid4())
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as stream: stream.write(value)
+    return value
+AGENT_ID = stable_agent_id()
+PAIR_ATTEMPTS = 0
+PAIR_LOCK = threading.Lock()
 ACTIONS = {"WORKSPACE_INSPECT", "CODE_CHANGE", "BUILD", "TEST"}
 MAX_OUTPUT = 256 * 1024
 MAX_EDIT = 1024 * 1024
@@ -47,12 +61,18 @@ def audit(event: str, data: dict[str, Any]) -> None:
     finally: os.close(fd)
 
 def auth(value: str | None) -> None:
-    try: expected = TOKEN_FILE.read_text().strip()
-    except OSError: expected = ""
+    expected = _token()
     supplied = value[7:].strip() if value and value.startswith("Bearer ") else ""
     if not expected or not secrets.compare_digest(expected, supplied):
         audit("authentication.denied", {"decision":"DENIED","reason":"invalid credential"})
         raise HTTPException(401, detail={"code":"UNAUTHORIZED","message":"Authentication failed"})
+
+def _token() -> str:
+    try:
+        if int(EXPIRY_FILE.read_text().strip()) < int(time.time()): return ""
+        return TOKEN_FILE.read_text().strip()
+    except (OSError, ValueError):
+        return ""
 
 def valid_uuid(value: str) -> str:
     try: return str(uuid.UUID(value))
@@ -122,12 +142,18 @@ def persist(req: Execution, state: str, result: dict | None = None) -> None:
           (req.execution_id,digest,json.dumps(payload),state,json.dumps(result) if result else None,now()))
 
 def run_profile(root: Path, action: str, timeout: int, execution_id: str) -> tuple[int,str,bool]:
-    argv = ["./gradlew","--no-daemon","--offline",
-            "assembleDebug" if action == "BUILD" else "testDebugUnitTest"]
     if not (root / "gradlew").is_file(): raise RuntimeError("Gradle wrapper missing")
+    bwrap = shutil.which("bwrap")
+    if not bwrap: raise RuntimeError("Build/test blocked: bubblewrap sandbox is unavailable")
+    task = "assembleDebug" if action == "BUILD" else "testDebugUnitTest"
+    argv = [bwrap, "--unshare-all", "--die-with-parent", "--new-session",
+      "--ro-bind", "/", "/", "--tmpfs", "/tmp", "--dev", "/dev", "--proc", "/proc",
+      "--tmpfs", "/etc/hods-agent", "--tmpfs", "/var/lib/hods-agent",
+      "--bind", str(root), "/workspace", "--chdir", "/workspace",
+      "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "HOME", "/tmp",
+      "--setenv", "LANG", "C.UTF-8", "./gradlew", "--no-daemon", "--offline", task]
     proc = subprocess.Popen(argv,cwd=root,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
-      stderr=subprocess.STDOUT,shell=False,close_fds=True,start_new_session=True,
-      env={"PATH":"/usr/bin:/bin","HOME":str(STATE/"home"),"LANG":"C.UTF-8"})
+      stderr=subprocess.STDOUT,shell=False,close_fds=True,start_new_session=True)
     with LOCK: PROCESSES[execution_id] = proc
     try:
         try: output,_ = proc.communicate(timeout=timeout); return proc.returncode,output[-MAX_OUTPUT:].decode("utf-8","replace"),False
@@ -201,14 +227,54 @@ def execute(req: Execution, root: Path) -> None:
 
 @app.get("/api/v1/health")
 def health():
-    return {"status":"READY" if TOKEN_FILE.is_file() else "DEGRADED","api_version":"1","agent_version":VERSION,"uptime_seconds":int(time.monotonic()-STARTED)}
+    return {"status":"READY" if _token() else "DEGRADED","api_version":"1","agent_version":VERSION,"uptime_seconds":int(time.monotonic()-STARTED)}
+
+class PairRequest(BaseModel):
+    pairing_code: str = Field(min_length=8, max_length=128)
+    client_instance_id: str
+
+@app.post("/api/v1/pair", status_code=201)
+def pair(req: PairRequest):
+    global PAIR_ATTEMPTS
+    _ = valid_uuid(req.client_instance_id)
+    with PAIR_LOCK:
+        PAIR_ATTEMPTS += 1
+        if PAIR_ATTEMPTS > 5:
+            raise HTTPException(429, detail={"code":"PAIR_RATE_LIMIT","message":"Pairing temporarily locked"})
+        try: expected = PAIR_FILE.read_text().strip()
+        except OSError: expected = ""
+        if TOKEN_FILE.exists() or not expected or not secrets.compare_digest(expected, req.pairing_code):
+            audit("pairing.denied", {"decision":"DENIED","reason":"invalid or consumed pairing code"})
+            raise HTTPException(409, detail={"code":"PAIRING_REJECTED","message":"Pairing code invalid, expired or already used"})
+        fingerprint = os.environ.get("HODS_TLS_FINGERPRINT", "")
+        if len(fingerprint) < 32:
+            raise HTTPException(503, detail={"code":"TLS_NOT_CONFIGURED","message":"TLS fingerprint is not configured"})
+        credential = secrets.token_urlsafe(48)
+        expiry = int(time.time()) + 365 * 24 * 60 * 60
+        TOKEN_FILE.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd = os.open(TOKEN_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as stream: stream.write(credential)
+        EXPIRY_FILE.write_text(str(expiry))
+        os.chmod(EXPIRY_FILE, 0o600)
+        PAIR_FILE.unlink(missing_ok=True)
+        audit("pairing.completed", {"decision":"ALLOWED","reason":"single-use pairing"})
+        return {"agent_id":AGENT_ID,"credential":credential,
+          "credential_expires_at":datetime.fromtimestamp(expiry,timezone.utc).isoformat(),
+          "tls_fingerprint":fingerprint}
 
 @app.get("/api/v1/agent")
 def identity(authorization: str | None = Header(default=None)):
     auth(authorization)
+    try: release = Path("/etc/astra_version").read_text().strip()
+    except OSError:
+        try:
+            release = next((line.split("=",1)[1].strip().strip('"') for line in Path("/etc/os-release").read_text().splitlines() if line.startswith("PRETTY_NAME=")), "UNKNOWN")
+        except OSError: release = "UNKNOWN"
+    if "1.8.6" not in release:
+        raise HTTPException(503, detail={"code":"UNSUPPORTED_OS","message":"Agent is not running on Astra Linux SE 1.8.6"})
     return {"agent_id":AGENT_ID,"runtime_id":os.uname().nodename,"platform":"ASTRA_LINUX",
       "os_release":"1.8.6","architecture":os.uname().machine,"capabilities":sorted(ACTIONS),
-      "agent_version":VERSION,"tls_fingerprint":os.environ.get("HODS_TLS_FINGERPRINT","UNCONFIGURED")}
+      "agent_version":VERSION,"tls_fingerprint":os.environ.get("HODS_TLS_FINGERPRINT","")}
 
 @app.get("/api/v1/agent/status")
 def agent_status(authorization: str | None = Header(default=None)):
