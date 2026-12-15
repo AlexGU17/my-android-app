@@ -48,8 +48,12 @@ object OrchestrationModule {
         providerManager: ProviderManager,
         errorLogManager: ErrorLogManager,
         exceptionSanitizer: ExceptionSanitizer,
-        appVersion: String
-    ): ParallelExecutor = DefaultParallelExecutor(providerManager, errorLogManager, exceptionSanitizer, appVersion)
+        appVersion: String,
+        centralLoggingManager: CentralLoggingManager
+    ): ParallelExecutor = DefaultParallelExecutor(
+        providerManager, errorLogManager, exceptionSanitizer, appVersion,
+        centralLoggingManager = centralLoggingManager
+    )
 
     /**
      * Реальный экземпляр, не заглушка — JudgeValidator сам по себе дёшев и
