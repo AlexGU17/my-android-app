@@ -19,6 +19,8 @@ data class LogEventFilter(
 
 interface CentralLoggingManager {
     suspend fun emit(event: LogEvent)
+    /** Durable audit/security route; bypasses diagnostic filters and propagates persistence failures. */
+    suspend fun emitCritical(event: LogEvent)
     suspend fun eventsForOperation(operationId: OperationId): List<LogEventEntity>
     suspend fun recentOperations(limit: Int = 100): List<LogOperationEntity>
     suspend fun search(
@@ -41,12 +43,16 @@ class RoomCentralLoggingManager @Inject constructor(
     private val operationLocks = ConcurrentHashMap<String, Semaphore>()
     private val json = Json { encodeDefaults = true; explicitNulls = false }
 
-    override suspend fun emit(event: LogEvent) {
+    override suspend fun emit(event: LogEvent) = persist(event, force = false)
+
+    override suspend fun emitCritical(event: LogEvent) = persist(event, force = true)
+
+    private suspend fun persist(event: LogEvent, force: Boolean) {
         val normalized = normalize(event)
         val activeFilter = filter
-        if (normalized.level.ordinal < activeFilter.minimumLevel.ordinal) return
-        if (normalized.category !in activeFilter.enabledCategories) return
-        if (normalized.component in activeFilter.excludedComponents) return
+        if (!force && normalized.level.ordinal < activeFilter.minimumLevel.ordinal) return
+        if (!force && normalized.category !in activeFilter.enabledCategories) return
+        if (!force && normalized.component in activeFilter.excludedComponents) return
 
         val safe = sanitize(normalized)
         val key = safe.operationId.value
