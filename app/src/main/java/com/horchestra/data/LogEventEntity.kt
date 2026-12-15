@@ -13,7 +13,8 @@ import androidx.room.PrimaryKey
         Index(value = ["category", "timestamp"]),
         Index(value = ["component", "timestamp"]),
         Index(value = ["level", "timestamp"]),
-        Index(value = ["task_id"])
+        Index(value = ["task_id"]),
+        Index(value = ["parent_operation_id"])
     ]
 )
 data class LogEventEntity(
@@ -27,6 +28,7 @@ data class LogEventEntity(
     val message: String,
     val status: String,
     @ColumnInfo(name = "parent_event_id") val parentEventId: String?,
+    @ColumnInfo(name = "parent_operation_id") val parentOperationId: String?,
     @ColumnInfo(name = "trace_id") val traceId: String,
     @ColumnInfo(name = "span_id") val spanId: String?,
     @ColumnInfo(name = "request_id") val requestId: String?,
