@@ -23,6 +23,8 @@ interface CentralLoggingManager {
     suspend fun emitCritical(event: LogEvent)
     suspend fun eventsForOperation(operationId: OperationId): List<LogEventEntity>
     suspend fun recentOperations(limit: Int = 100): List<LogOperationEntity>
+    suspend fun distinctComponents(): List<String>
+    suspend fun distinctProviders(): List<String>
     suspend fun search(
         from: Long, to: Long, operationId: OperationId? = null,
         component: String? = null, category: LogEventCategory? = null,
@@ -115,6 +117,8 @@ class RoomCentralLoggingManager @Inject constructor(
         dao.eventsForOperation(operationId.value)
 
     override suspend fun recentOperations(limit: Int) = dao.recentOperations(limit.coerceIn(1, 1000))
+    override suspend fun distinctComponents() = dao.distinctComponents()
+    override suspend fun distinctProviders() = dao.distinctProviders()
 
     override suspend fun search(
         from: Long, to: Long, operationId: OperationId?, component: String?,
