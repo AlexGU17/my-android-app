@@ -156,10 +156,23 @@ class DiagnosticsViewModel @Inject constructor(
                 put("eventCount", operation.eventCount)
             }) }
         }.toString()
+        val manifest = JSONObject().apply {
+            put("schemaVersion", 1)
+            put("generatedAt", System.currentTimeMillis())
+            put("from", from)
+            put("to", to)
+            put("operationId", operationIdFilter?.value)
+            put("component", component)
+            put("providerId", provider)
+            put("levels", org.json.JSONArray(selectedLevels.map { it.name }))
+            put("eventCount", unifiedEvents.size)
+            put("operationCount", operations.size)
+        }.toString(2)
         val bytes = DiagnosticArchiveBuilder.build(
             log.content, metadata.toByteArray(Charsets.UTF_8),
             eventsJson.toByteArray(Charsets.UTF_8),
-            operationsJson.toByteArray(Charsets.UTF_8)
+            operationsJson.toByteArray(Charsets.UTF_8),
+            manifest.toByteArray(Charsets.UTF_8)
         )
         return DiagnosticsExport("h-orchestra_diagnostics_${System.currentTimeMillis()}.zip", "application/zip", bytes)
     }
