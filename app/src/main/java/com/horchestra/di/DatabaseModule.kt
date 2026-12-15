@@ -14,15 +14,14 @@ import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
 /**
- * §23: миграции обязательны, fallbackToDestructiveMigration() ЗАПРЕЩЁН. Схема
- * сейчас версии 1 и ещё не поставлялась пользователям (см. KDoc AppDatabase.kt)
- * — поэтому .addMigrations(...) пока пуст; как только появится первая реальная
- * миграция (версия 2), она добавляется сюда, а НЕ через fallbackToDestructiveMigration.
+ * Non-destructive schema history. The legacy tables are never dropped; every
+ * schema change is applied through an explicit migration. Destructive fallback
+ * is intentionally not configured.
  */
 @Module
 @InstallIn(SingletonComponent::class)
 object DatabaseModule {
-    private val MIGRATION_1_2 = object : Migration(1, 2) {
+    internal val MIGRATION_1_2 = object : Migration(1, 2) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE conversations ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0")
             db.execSQL("ALTER TABLE conversations ADD COLUMN project_id TEXT")
@@ -31,7 +30,7 @@ object DatabaseModule {
         }
     }
 
-    private val MIGRATION_2_3 = object : Migration(2, 3) {
+    internal val MIGRATION_2_3 = object : Migration(2, 3) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("""CREATE TABLE IF NOT EXISTS log_events (
                 event_id TEXT NOT NULL PRIMARY KEY, operation_id TEXT NOT NULL, timestamp INTEGER NOT NULL,
@@ -61,7 +60,7 @@ object DatabaseModule {
         }
     }
 
-    private val MIGRATION_3_4 = object : Migration(3, 4) {
+    internal val MIGRATION_3_4 = object : Migration(3, 4) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL("ALTER TABLE development_tasks ADD COLUMN operation_id TEXT")
             db.execSQL("ALTER TABLE agent_audit ADD COLUMN operation_id TEXT")
