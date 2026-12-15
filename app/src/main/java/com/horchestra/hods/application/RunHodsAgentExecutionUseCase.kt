@@ -12,6 +12,7 @@ import com.horchestra.hods.data.dao.DevelopmentTaskDao
 import com.horchestra.hods.data.repository.HodsExecutionRecorder
 import com.horchestra.hods.security.HodsAuthorizationGate
 import com.horchestra.logging.OperationContext
+import com.horchestra.data.AppDatabase
 import com.horchestra.logging.OperationId
 import com.horchestra.security.SecurityManager
 import org.json.JSONArray
@@ -26,6 +27,7 @@ import javax.inject.Inject
  * agent, approval, or operation correlation fails closed.
  */
 class RunHodsAgentExecutionUseCase @Inject constructor(
+    private val database: AppDatabase,
     private val projects: DevelopmentProjectDao,
     private val tasks: DevelopmentTaskDao,
     private val agents: DevelopmentAgentDao,
@@ -55,6 +57,18 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
         require(operationContext.projectId == null || operationContext.projectId == project.id) {
             "Core OperationContext project does not match HODS task project"
         }
+        val persistedOperation = database.logEventDao().operation(operationId.value)
+        val fullContext = operationContext.copy(
+            traceId = if (operationContext.traceId == operationId.value) {
+                persistedOperation?.traceId ?: operationId.value
+            } else operationContext.traceId,
+            parentOperationId = operationContext.parentOperationId
+                ?: persistedOperation?.parentOperationId?.let { OperationId.parse(it) },
+            conversationId = operationContext.conversationId ?: persistedOperation?.conversationId,
+            projectId = project.id,
+            taskId = task.id,
+            requestId = operationContext.requestId ?: persistedOperation?.requestId
+        )
         require(task.assignedAgentId == agent.id) { "HODS task is not assigned to this agent" }
         require(agent.status == "ONLINE") { "HODS agent is not online" }
         require(agent.platform.equals("ASTRA_LINUX", true) || agent.platform.equals("LINUX", true)) {
@@ -127,10 +141,10 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
             agents.updateHeartbeat(agent.id, "OFFLINE", System.currentTimeMillis())
             throw error
         }
-        require(result.operationId == operationId.value) {
+        require(result.operationId == operationId.value && result.traceId == fullContext.traceId) {
             "HODS Agent result has a mismatched operation_id"
         }
-        persistActualResult(result, task.id, agent.id, action, parameters)
+        persistActualResult(result, task.id, agent.id, action, parameters, fullContext)
         return result
     }
 
@@ -139,7 +153,8 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
         taskId: String,
         agentId: String,
         action: String,
-        parameters: JSONObject
+        parameters: JSONObject,
+        operationContext: OperationContext
     ) {
         val finishedAt = epoch(result.finishedAt)
         val startedAt = epoch(result.startedAt)
@@ -162,7 +177,7 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
                         createdAt = finishedAt
                     )
                 }
-                recorder.recordCodeChanges(changes)
+                recorder.recordCodeChanges(changes, operationContext)
             }
             "BUILD" -> recorder.recordBuild(
                 BuildExecutionEntity(
@@ -175,7 +190,8 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
                     startedAt = startedAt,
                     finishedAt = finishedAt,
                     logReference = result.metrics.optString("log_reference").takeIf { it.isNotBlank() }
-                )
+                ),
+                operationContext
             )
             "TEST" -> {
                 val buildId = parameters.optString("build_execution_id")
@@ -192,7 +208,8 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
                         failedTests = result.metrics.optInt("failed_tests"),
                         skippedTests = result.metrics.optInt("skipped_tests"),
                         resultReference = result.metrics.optString("log_reference").takeIf { it.isNotBlank() }
-                    )
+                    ),
+                    operationContext
                 )
             }
         }
