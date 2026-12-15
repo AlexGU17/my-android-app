@@ -91,6 +91,7 @@ class HodsAuditLoggerTest {
         assertEquals(operationId.value, audit.operationId)
         assertEquals("AUTHORIZATION", events.single().category)
         assertEquals("hods.authorization.denied", events.single().eventName)
+        assertEquals("DENIED", org.json.JSONObject(events.single().attributesJson).getString("authorization_decision"))
         val operation = database.logEventDao().operation(operationId.value)
         assertEquals("STARTED", operation?.status)
         assertEquals(null, operation?.finishedAt)
