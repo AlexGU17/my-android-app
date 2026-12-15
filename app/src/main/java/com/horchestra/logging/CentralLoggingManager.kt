@@ -5,7 +5,6 @@ import com.horchestra.data.LogOperationEntity
 import com.horchestra.data.dao.LogEventDao
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import javax.inject.Inject
