@@ -32,11 +32,12 @@ interface LogEventDao {
           AND (:component IS NULL OR component = :component)
           AND (:category IS NULL OR category = :category)
           AND (:level IS NULL OR level = :level)
+          AND (:providerId IS NULL OR provider_id = :providerId)
         ORDER BY timestamp DESC LIMIT :limit
     """)
     suspend fun search(
         from: Long, to: Long, operationId: String?, component: String?,
-        category: String?, level: String?, limit: Int
+        category: String?, level: String?, providerId: String?, limit: Int
     ): List<LogEventEntity>
 
     @Query("SELECT * FROM log_operations WHERE operation_id = :operationId LIMIT 1")
@@ -53,4 +54,13 @@ interface LogEventDao {
 
     @Query("SELECT COUNT(*) FROM log_events")
     suspend fun eventCount(): Long
+
+    @Query("SELECT COALESCE(SUM(LENGTH(message) + LENGTH(attributes_json) + LENGTH(component) + LENGTH(event_name)), 0) FROM log_events")
+    suspend fun estimatedBytes(): Long
+
+    @Query("SELECT event_id FROM log_events ORDER BY timestamp ASC LIMIT :limit")
+    suspend fun oldestEventIds(limit: Int): List<String>
+
+    @Query("DELETE FROM log_events WHERE event_id IN (:ids)")
+    suspend fun deleteEventsByIds(ids: List<String>): Int
 }
