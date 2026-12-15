@@ -201,4 +201,26 @@ class CentralLoggingManagerTest {
         assertEquals(2L, operation.eventCount)
     }
 
+    @Test
+    fun lifecycleEventsBypassDiagnosticFiltersToPreserveOperationState() = runTest {
+        val dao = InMemoryLogEventDao()
+        val manager = RoomCentralLoggingManager(dao, DefaultExceptionSanitizer())
+        manager.filter = LogEventFilter(
+            minimumLevel = LogLevel.CRITICAL,
+            enabledCategories = emptySet(),
+            excludedComponents = setOf("Orchestrator")
+        )
+
+        manager.emit(
+            event(
+                OperationId.create(),
+                category = LogEventCategory.LIFECYCLE,
+                message = "operation started"
+            )
+        )
+
+        assertEquals(1, dao.events.size)
+        assertEquals(LogEventCategory.LIFECYCLE.name, dao.events.single().category)
+    }
+
 }
