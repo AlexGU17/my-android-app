@@ -10,6 +10,7 @@ import com.horchestra.hods.data.DevelopmentTaskEntity
 import com.horchestra.hods.data.TestExecutionEntity
 import com.horchestra.logging.DefaultExceptionSanitizer
 import com.horchestra.logging.OperationId
+import com.horchestra.logging.OperationContext
 import com.horchestra.logging.RoomCentralLoggingManager
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -72,9 +73,10 @@ class HodsExecutionRecorderTest {
     fun childTaskInheritsParentOperationAndCoreBridgeKeepsSuppliedId() = runTest {
         val central = RoomCentralLoggingManager(database.logEventDao(), DefaultExceptionSanitizer())
         val repository = DefaultDevelopmentTaskRepository(database.developmentTaskDao(), central)
-        val rootOperation = OperationId.create()
-        val parent = repository.createTask(
-            "project-1", null, "Core initiated", "root task", 1, "SEQUENTIAL", rootOperation.value
+        val operationContext = OperationContext.newUserOperation(conversationId = "conversation-1")
+        val rootOperation = operationContext.operationId
+        val parent = repository.createTaskFromOperation(
+            operationContext, "project-1", null, "Core initiated", "root task", 1, "SEQUENTIAL"
         )
         val child = repository.createTask(
             "project-1", parent.id, "Child", "child task", 1, "SEQUENTIAL", null
