@@ -61,7 +61,8 @@ class CentralLoggingManagerTest {
         operationId: OperationId,
         status: LogEventStatus = LogEventStatus.INFO,
         message: String = "Bearer abcdefghijklmnopqrstuvwxyz0123456789",
-        category: LogEventCategory = LogEventCategory.PROVIDER
+        category: LogEventCategory = LogEventCategory.PROVIDER,
+        parentOperationId: OperationId? = null
     ) = LogEvent(
         operationId = operationId,
         timestamp = 1_700_000_000_000,
@@ -71,6 +72,7 @@ class CentralLoggingManagerTest {
         eventName = " provider.response ",
         message = message,
         status = status,
+        parentOperationId = parentOperationId,
         attributes = mapOf("endpoint" to "https://host.test/path?api_key=secret")
     )
 
@@ -142,6 +144,19 @@ class CentralLoggingManagerTest {
         } catch (expected: IllegalStateException) {
             assertEquals("disk unavailable", expected.message)
         }
+    }
+
+    @Test
+    fun parentOperationCorrelationIsPersistedOnEventAndOperationSummary() = runTest {
+        val dao = InMemoryLogEventDao()
+        val manager = RoomCentralLoggingManager(dao, DefaultExceptionSanitizer())
+        val parent = OperationId.create()
+        val child = OperationId.create()
+
+        manager.emit(event(child, parentOperationId = parent))
+
+        assertEquals(parent.value, dao.events.single().parentOperationId)
+        assertEquals(parent.value, dao.operations.getValue(child.value).parentOperationId)
     }
 
 }
