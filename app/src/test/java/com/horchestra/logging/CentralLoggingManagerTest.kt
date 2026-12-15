@@ -60,12 +60,13 @@ class CentralLoggingManagerTest {
     private fun event(
         operationId: OperationId,
         status: LogEventStatus = LogEventStatus.INFO,
-        message: String = "Bearer abcdefghijklmnopqrstuvwxyz0123456789"
+        message: String = "Bearer abcdefghijklmnopqrstuvwxyz0123456789",
+        category: LogEventCategory = LogEventCategory.PROVIDER
     ) = LogEvent(
         operationId = operationId,
         timestamp = 1_700_000_000_000,
         level = LogLevel.INFO,
-        category = LogEventCategory.PROVIDER,
+        category = category,
         component = " ProviderAdapter ",
         eventName = " provider.response ",
         message = message,
@@ -80,7 +81,7 @@ class CentralLoggingManagerTest {
         val operationId = OperationId.create()
 
         manager.emit(event(operationId))
-        manager.emit(event(operationId, status = LogEventStatus.SUCCESS, message = "completed"))
+        manager.emit(event(operationId, status = LogEventStatus.SUCCESS, message = "completed", category = LogEventCategory.LIFECYCLE))
 
         assertEquals(2, dao.events.size)
         assertEquals("ProviderAdapter", dao.events.first().component)
