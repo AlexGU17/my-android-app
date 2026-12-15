@@ -72,44 +72,35 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
-  /agents/register:
-    post:
+  /agent:
+    get:
       tags: [Agent]
-      operationId: registerAgent
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/AgentRegistration"
+      operationId: getAgentIdentity
+      description: Returns the Agent identity and capabilities. H-Orchestra persists this registration in its local HODS database.
       responses:
         "200":
-          description: Agent registration accepted.
+          description: Agent identity and advertised capabilities.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AgentRegistrationResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
+                $ref: "#/components/schemas/AgentIdentity"
         "401":
           $ref: "#/components/responses/Unauthorized"
-  /agents/heartbeat:
-    post:
+  /agent/status:
+    get:
       tags: [Agent]
-      operationId: sendHeartbeat
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/HeartbeatRequest"
+      operationId: getAgentStatus
+      description: |
+        Returns the current Agent service state and server-side heartbeat time.
+        The Android client polls this endpoint to detect an unavailable Agent;
+        event streaming carries live status changes while connected.
       responses:
         "200":
-          description: Heartbeat accepted.
+          description: Current Agent service status.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/HeartbeatResponse"
+                $ref: "#/components/schemas/AgentStatus"
         "401":
           $ref: "#/components/responses/Unauthorized"
   /executions:
@@ -334,10 +325,10 @@ components:
         tls_fingerprint:
           type: string
           minLength: 32
-    AgentRegistration:
+    AgentIdentity:
       type: object
       additionalProperties: false
-      required: [agent_id, runtime_id, platform, os_release, architecture, capabilities, agent_version]
+      required: [agent_id, runtime_id, platform, os_release, architecture, capabilities, agent_version, tls_fingerprint]
       properties:
         agent_id:
           type: string
@@ -365,51 +356,26 @@ components:
           type: string
           minLength: 1
           maxLength: 64
-    AgentRegistrationResponse:
+        tls_fingerprint:
+          type: string
+          minLength: 32
+    AgentStatus:
       type: object
       additionalProperties: false
-      required: [agent_id, status, heartbeat_interval_seconds]
+      required: [agent_id, status, active_execution_ids, last_heartbeat, heartbeat_interval_seconds]
       properties:
         agent_id:
           type: string
           format: uuid
         status:
           type: string
-          enum: [ONLINE, DEGRADED]
-        heartbeat_interval_seconds:
-          type: integer
-          minimum: 5
-          maximum: 300
-    HeartbeatRequest:
-      type: object
-      additionalProperties: false
-      required: [agent_id, runtime_id, status, active_execution_ids, sent_at]
-      properties:
-        agent_id:
-          type: string
-          format: uuid
-        runtime_id:
-          type: string
-        status:
-          type: string
-          enum: [IDLE, BUSY, DEGRADED]
+          enum: [IDLE, BUSY, DEGRADED, STOPPING]
         active_execution_ids:
           type: array
           items:
             type: string
             format: uuid
-        sent_at:
-          type: string
-          format: date-time
-    HeartbeatResponse:
-      type: object
-      additionalProperties: false
-      required: [accepted, server_time, heartbeat_interval_seconds]
-      properties:
-        accepted:
-          type: boolean
-          const: true
-        server_time:
+        last_heartbeat:
           type: string
           format: date-time
         heartbeat_interval_seconds:
