@@ -1,6 +1,7 @@
 package com.horchestra.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import android.graphics.BitmapFactory
 import android.util.Xml
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -39,10 +40,46 @@ object DocumentTextExtractor {
                 extractImage(context, file)
             ext == "docx" -> extractDocx(file)
             ext == "xlsx" -> extractXlsx(file)
-            ext == "sqlite" || ext == "db" -> null
+            ext == "sqlite" -> extractSqlite(file)
+            ext == "db" -> null
             ext in setOf("txt", "csv", "log") || ext in SOURCE_TEXT_EXTENSIONS ||
                 mimeType?.startsWith("text/") == true -> readTextFile(file)
             else -> null
+        }
+    }
+
+    /** Read a SQLite database in read-only mode and expose bounded schema/data context. */
+    private fun extractSqlite(file: File): String? {
+        return SQLiteDatabase.openDatabase(file.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use { database ->
+            val tables = database.rawQuery(
+                "SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+                null
+            ).use { cursor ->
+                buildList {
+                    while (cursor.moveToNext()) add(cursor.getString(0) to cursor.getString(1))
+                }
+            }
+            if (tables.isEmpty()) return@use null
+            buildString {
+                tables.forEach { (tableName, createSql) ->
+                    if (length >= MAX_TEXT_CHARS) return@forEach
+                    append("Таблица: ").append(tableName).append('\\n')
+                    if (!createSql.isNullOrBlank()) append(createSql).append('\\n')
+                    val safeName = tableName.replace("\\"", "\\"\\"")
+                    database.rawQuery("SELECT * FROM \\"$safeName\\" LIMIT 100", null).use { cursor ->
+                        val columns = cursor.columnNames
+                        append(columns.joinToString(" | ")).append('\\n')
+                        var rowCount = 0
+                        while (cursor.moveToNext() && rowCount < 100 && length < MAX_TEXT_CHARS) {
+                            append(columns.indices.joinToString(" | ") { index ->
+                                if (cursor.isNull(index)) "NULL" else cursor.getString(index).orEmpty().take(2000)
+                            }).append('\\n')
+                            rowCount++
+                        }
+                    }
+                    append('\\n')
+                }
+            }.take(MAX_TEXT_CHARS).trim().takeIf(String::isNotBlank)
         }
     }
 
