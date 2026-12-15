@@ -50,13 +50,57 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
         val task = tasks.getById(taskId) ?: throw IllegalArgumentException("HODS task not found")
         val project = projects.getById(task.projectId) ?: throw IllegalArgumentException("HODS project not found")
         val agent = agents.getById(agentId) ?: throw IllegalArgumentException("HODS agent not registered")
-        val operationId = OperationId.parse(operationContext.operationId.value)
-        require(task.operationId?.let { OperationId.parse(it) } == operationId) {
-            "Core OperationContext does not match HODS task operation_id"
+        val suppliedOperationId = runCatching {
+            OperationId.parse(operationContext.operationId.value)
+        }.getOrNull()
+        // The task's persisted operation_id is authoritative. If Core supplies a
+        // missing/malformed/mismatched context, record the denial against the
+        // task's canonical operation before rejecting the request.
+        val canonicalOperationId = runCatching {
+            task.operationId?.let { OperationId.parse(it) }
+        }.getOrNull() ?: OperationId.parse(operationContext.operationId.value)
+        val canonicalPersistedOperation = database.logEventDao().operation(canonicalOperationId.value)
+        val canonicalContext = OperationContext(
+            operationId = canonicalOperationId,
+            traceId = canonicalPersistedOperation?.traceId ?: canonicalOperationId.value,
+            parentOperationId = canonicalPersistedOperation?.parentOperationId?.let { OperationId.parse(it) },
+            conversationId = canonicalPersistedOperation?.conversationId,
+            projectId = project.id,
+            taskId = task.id,
+            requestId = canonicalPersistedOperation?.requestId
+        )
+        if (task.operationId.isNullOrBlank() || suppliedOperationId != canonicalOperationId ||
+            runCatching { OperationId.parse(task.operationId.orEmpty()) }.isFailure) {
+            authorization.recordDecision(
+                operationId = canonicalOperationId,
+                taskId = task.id,
+                agentId = agent.id,
+                action = "agent.execute.$action",
+                safeParametersSummary = "typed_action=$action",
+                decision = HodsAuthorizationGate.Decision.DENIED,
+                safeReason = if (task.operationId.isNullOrBlank()) {
+                    "У задачи отсутствует канонический operation_id"
+                } else {
+                    "Core OperationContext operation_id не совпадает с HODS task operation_id"
+                },
+                context = canonicalContext
+            )
+            throw IllegalArgumentException("Core OperationContext does not match HODS task operation_id")
         }
-        require(operationContext.projectId == null || operationContext.projectId == project.id) {
-            "Core OperationContext project does not match HODS task project"
+        if (operationContext.projectId != null && operationContext.projectId != project.id) {
+            authorization.recordDecision(
+                operationId = canonicalOperationId,
+                taskId = task.id,
+                agentId = agent.id,
+                action = "agent.execute.$action",
+                safeParametersSummary = "typed_action=$action",
+                decision = HodsAuthorizationGate.Decision.DENIED,
+                safeReason = "Core OperationContext project does not match HODS task project",
+                context = canonicalContext
+            )
+            throw IllegalArgumentException("Core OperationContext project does not match HODS task project")
         }
+        val operationId = canonicalOperationId
         val persistedOperation = database.logEventDao().operation(operationId.value)
         val fullContext = operationContext.copy(
             traceId = if (operationContext.traceId == operationId.value) {
