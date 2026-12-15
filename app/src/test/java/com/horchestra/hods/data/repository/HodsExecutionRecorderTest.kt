@@ -213,6 +213,78 @@ class HodsExecutionRecorderTest {
     }
 
     @Test
+    fun failedCentralEventRollsBackBuildBusinessRecord() = runTest {
+        val task = DevelopmentTaskEntity(
+            id = "task-build-rollback", projectId = "project-1", parentTaskId = null,
+            title = "Build rollback", description = "Atomic build event", status = "IN_PROGRESS",
+            priority = 1, assignedAgentId = null, executionMode = "SEQUENTIAL",
+            createdAt = 100L, updatedAt = 100L, operationId = operationId.value
+        )
+        database.developmentTaskDao().upsert(task)
+        val base = RoomCentralLoggingManager(database.logEventDao(), DefaultExceptionSanitizer())
+        val failingCentral = object : com.horchestra.logging.CentralLoggingManager by base {
+            override suspend fun emit(event: LogEvent) {
+                throw IllegalStateException("event storage unavailable")
+            }
+        }
+        val failingRecorder = HodsExecutionRecorder(
+            database, database.developmentTaskDao(), HodsActivityLogger(failingCentral)
+        )
+
+        var failed = false
+        try {
+            failingRecorder.recordBuild(
+                BuildExecutionEntity("build-rollback", task.id, "agent-1", "gradle", null,
+                    "RUNNING", 110L, null, null)
+            )
+        } catch (_: IllegalStateException) {
+            failed = true
+        }
+
+        assertEquals(true, failed)
+        assertEquals(0, database.buildExecutionDao().getForTask(task.id).size)
+        assertEquals(0, database.logEventDao().eventCount())
+    }
+
+    @Test
+    fun failedCentralEventRollsBackTestBusinessRecord() = runTest {
+        val task = DevelopmentTaskEntity(
+            id = "task-test-rollback", projectId = "project-1", parentTaskId = null,
+            title = "Test rollback", description = "Atomic test event", status = "IN_PROGRESS",
+            priority = 1, assignedAgentId = null, executionMode = "SEQUENTIAL",
+            createdAt = 100L, updatedAt = 100L, operationId = operationId.value
+        )
+        database.developmentTaskDao().upsert(task)
+        database.buildExecutionDao().upsert(
+            BuildExecutionEntity("build-test-rollback", task.id, "agent-1", "gradle", 0,
+                "SUCCESS", 110L, 120L, null)
+        )
+        val base = RoomCentralLoggingManager(database.logEventDao(), DefaultExceptionSanitizer())
+        val failingCentral = object : com.horchestra.logging.CentralLoggingManager by base {
+            override suspend fun emit(event: LogEvent) {
+                throw IllegalStateException("event storage unavailable")
+            }
+        }
+        val failingRecorder = HodsExecutionRecorder(
+            database, database.developmentTaskDao(), HodsActivityLogger(failingCentral)
+        )
+
+        var failed = false
+        try {
+            failingRecorder.recordTest(
+                "build-test-rollback",
+                TestExecutionEntity("test-rollback", "build-test-rollback", "JUnit", 2, 1, 1, 0, null)
+            )
+        } catch (_: IllegalStateException) {
+            failed = true
+        }
+
+        assertEquals(true, failed)
+        assertEquals(0, database.testExecutionDao().getForBuild("build-test-rollback").size)
+        assertEquals(0, database.logEventDao().eventCount())
+    }
+
+    @Test
     fun failedCentralEventRollsBackCodeChangeBusinessRecord() = runTest {
         val task = DevelopmentTaskEntity(
             id = "task-rollback", projectId = "project-1", parentTaskId = null,
