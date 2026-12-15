@@ -68,6 +68,9 @@ def audit(event: str, data: dict[str, Any]) -> None:
     safe = {"at": now(), "event": event, "agent_id": AGENT_ID}
     for key in ("execution_id", "task_id", "project_id", "operation_id", "trace_id", "parent_operation_id", "conversation_id", "request_id", "action", "decision", "reason"):
         if key in data: safe[key] = str(data[key])[:160]
+    policy = data.get("policy_snapshot")
+    if isinstance(policy, dict) and policy.get("approval_id"):
+        safe["approval_id"] = str(policy["approval_id"])[:64]
     fd = os.open(STATE / "audit.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:
         os.write(fd, (json.dumps(safe) + "\n").encode())
