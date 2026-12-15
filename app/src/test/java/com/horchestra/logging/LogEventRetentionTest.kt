@@ -1,0 +1,66 @@
+package com.horchestra.logging
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.horchestra.data.AppDatabase
+import com.horchestra.domain.LogLevel
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class LogEventRetentionTest {
+    private lateinit var database: AppDatabase
+    private lateinit var dao: com.horchestra.data.dao.LogEventDao
+    private lateinit var manager: RoomCentralLoggingManager
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        dao = database.logEventDao()
+        manager = RoomCentralLoggingManager(dao, DefaultExceptionSanitizer())
+    }
+
+    @After
+    fun tearDown() { database.close() }
+
+    @Test
+    fun retentionDeletesExpiredEventsAndOnlyOrphanedOldOperations() = runTest {
+        val cutoff = 2_000L
+        val expiredOperation = OperationId.create()
+        val activeOperation = OperationId.create()
+        manager.emit(event(expiredOperation, 1_000L))
+        manager.emit(event(activeOperation, 3_000L))
+
+        assertEquals(2L, dao.eventCount())
+        dao.deleteEventsBefore(cutoff)
+        dao.deleteOrphanOperationsBefore(cutoff)
+
+        assertEquals(1L, dao.eventCount())
+        assertNull(dao.operation(expiredOperation.value))
+        assertNotNull(dao.operation(activeOperation.value))
+    }
+
+    private fun event(operationId: OperationId, timestamp: Long) = LogEvent(
+        operationId = operationId,
+        timestamp = timestamp,
+        level = LogLevel.INFO,
+        category = LogEventCategory.LIFECYCLE,
+        component = "RetentionTest",
+        eventName = "retention.test",
+        message = "safe event",
+        status = LogEventStatus.INFO
+    )
+}
