@@ -1,0 +1,91 @@
+package com.horchestra.hods.git
+
+import com.horchestra.hods.data.repository.HodsActivityLogger
+import com.horchestra.logging.OperationId
+
+/**
+ * Decorator: every remote Git API operation is emitted to the shared HODS event
+ * stream with the operation id carried by GitConnectionConfig.
+ */
+class LoggingGitProvider(
+    private val delegate: GitProvider,
+    private val activityLogger: HodsActivityLogger
+) : GitProvider {
+    override val platformType: GitPlatformType get() = delegate.platformType
+
+    override suspend fun testConnection(connection: GitConnectionConfig): GitConnectionTestResult {
+        val result = delegate.testConnection(connection)
+        activityLogger.git(id(connection), connection.taskId, operationId(connection, "test_connection"),
+            "test_connection", result.success, "Проверка соединения завершена")
+        return result
+    }
+
+    override suspend fun listRepositories(connection: GitConnectionConfig): GitOperationResult<List<GitRepository>> =
+        logged(connection, "list_repositories", "Получен список репозиториев") { delegate.listRepositories(connection) }
+
+    override suspend fun getRepository(connection: GitConnectionConfig, ref: GitRepositoryRef): GitOperationResult<GitRepository> =
+        logged(connection, "get_repository", "Получены сведения о репозитории") { delegate.getRepository(connection, ref) }
+
+    override suspend fun listBranches(connection: GitConnectionConfig, repo: GitRepositoryRef): GitOperationResult<List<GitBranch>> =
+        logged(connection, "list_branches", "Получен список веток") { delegate.listBranches(connection, repo) }
+
+    override suspend fun getFileContent(
+        connection: GitConnectionConfig, repo: GitRepositoryRef, path: String, ref: String
+    ): GitOperationResult<GitFileContent> =
+        logged(connection, "get_file_content", "Получено содержимое файла из Git") {
+            delegate.getFileContent(connection, repo, path, ref)
+        }
+
+    override suspend fun createBranch(
+        connection: GitConnectionConfig, repo: GitRepositoryRef, newBranchName: String, fromRef: String
+    ): GitOperationResult<GitBranch> =
+        logged(connection, "create_branch", "Создание ветки Git") {
+            delegate.createBranch(connection, repo, newBranchName, fromRef)
+        }
+
+    override suspend fun commitChanges(
+        connection: GitConnectionConfig, repo: GitRepositoryRef, branch: String,
+        changes: List<FileChange>, commitMessage: String
+    ): GitOperationResult<String> =
+        logged(connection, "commit_changes", "Отправка набора изменений в Git") {
+            delegate.commitChanges(connection, repo, branch, changes, commitMessage)
+        }
+
+    override suspend fun createPullRequest(
+        connection: GitConnectionConfig, repo: GitRepositoryRef, request: CreatePullRequestRequest
+    ): GitOperationResult<GitPullRequest> =
+        logged(connection, "create_pull_request", "Создание Pull Request") {
+            delegate.createPullRequest(connection, repo, request)
+        }
+
+    private suspend fun <T> logged(
+        connection: GitConnectionConfig,
+        action: String,
+        summary: String,
+        call: suspend () -> GitOperationResult<T>
+    ): GitOperationResult<T> {
+        val result = try { call() } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            activityLogger.git(id(connection), connection.taskId, operationId(connection, action),
+                action, false, "Git-операция завершилась исключением")
+            throw
+        }
+        val success = result is GitOperationResult.Success
+        activityLogger.git(
+            id(connection), connection.taskId, operationId(connection, action),
+            action, success,
+            when (result) {
+                is GitOperationResult.Success -> summary
+                is GitOperationResult.Unsupported -> "Операция не поддерживается платформой"
+                is GitOperationResult.Error -> "Git-операция завершилась ошибкой"
+            }
+        )
+        return result
+    }
+
+    private fun id(connection: GitConnectionConfig) = OperationId.parse(connection.operationId)
+
+    private fun operationId(connection: GitConnectionConfig, action: String) =
+        "${connection.connectionId}:${action}:${System.nanoTime()}"
+}
