@@ -62,8 +62,16 @@ class HodsActivityLogger @Inject constructor(
         operationId, LogEventCategory.GIT, "HODS.Git",
         "hods.git.${operation.lowercase().take(32)}",
         "Git-операция ${operation.take(32)}: ${safeSummary.take(128)}",
-        if (success) LogEventStatus.SUCCESS else LogEventStatus.FAILED,
-        if (success) LogLevel.INFO else LogLevel.ERROR,
+        when {
+            success -> LogEventStatus.SUCCESS
+            safeSummary.contains("заблокирована", ignoreCase = true) -> LogEventStatus.REJECTED
+            else -> LogEventStatus.FAILED
+        },
+        when {
+            success -> LogLevel.INFO
+            safeSummary.contains("заблокирована", ignoreCase = true) -> LogLevel.WARNING
+            else -> LogLevel.ERROR
+        },
         taskId = taskId, gitOperationId = gitOperationId
     )
 
