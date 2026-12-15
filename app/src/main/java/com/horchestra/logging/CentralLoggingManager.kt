@@ -26,7 +26,7 @@ interface CentralLoggingManager {
     suspend fun search(
         from: Long, to: Long, operationId: OperationId? = null,
         component: String? = null, category: LogEventCategory? = null,
-        level: com.horchestra.domain.LogLevel? = null, limit: Int = 500
+        level: com.horchestra.domain.LogLevel? = null, providerId: String? = null, limit: Int = 500
     ): List<LogEventEntity>
 }
 
@@ -118,6 +118,6 @@ class RoomCentralLoggingManager @Inject constructor(
 
     override suspend fun search(
         from: Long, to: Long, operationId: OperationId?, component: String?,
-        category: LogEventCategory?, level: com.horchestra.domain.LogLevel?, limit: Int
-    ) = dao.search(from, to, operationId?.value, component, category?.name, level?.name, limit.coerceIn(1, 5000))
+        category: LogEventCategory?, level: com.horchestra.domain.LogLevel?, providerId: String?, limit: Int
+    ) = dao.search(from, to, operationId?.value, component, category?.name, level?.name, providerId, limit.coerceIn(1, 5000))
 }
