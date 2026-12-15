@@ -47,8 +47,10 @@ class CentralLoggingManagerTest {
         override suspend fun deleteOrphanOperationsBefore(cutoff: Long) = 0
         override suspend fun eventCount() = events.size.toLong()
         override suspend fun recalculateOperationEventCounts() {
-            operations.replaceAll { operationId, operation ->
-                operation.copy(eventCount = events.count { it.operationId == operationId }.toLong())
+            operations.toMap().forEach { (operationId, operation) ->
+                operations[operationId] = operation.copy(
+                    eventCount = events.count { it.operationId == operationId }.toLong()
+                )
             }
         }
         override suspend fun estimatedBytes() = events.sumOf { it.message.length.toLong() + it.attributesJson.length }
