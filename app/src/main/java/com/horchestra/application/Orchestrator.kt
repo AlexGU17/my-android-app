@@ -92,7 +92,7 @@ class Orchestrator(
         val operationContext = OperationContext.newUserOperation(conversationId).forRequest(requestId)
         val context = OrchestrationContext(requestId, conversationId, query, System.currentTimeMillis(), operationContext)
         val effectivePrompt = conversationContext?.takeIf(String::isNotBlank)?.let {
-            "Контекст предыдущего общения в этом чате:\\n$it\\n\\nТекущий запрос пользователя:\\n$query"
+            "Контекст предыдущего общения в этом чате:\n$it\n\nТекущий запрос пользователя:\n$query"
         } ?: query
         emitCentralEvent(context, "orchestration.started", "Обработка пользовательского запроса начата", LogEventStatus.STARTED)
 
