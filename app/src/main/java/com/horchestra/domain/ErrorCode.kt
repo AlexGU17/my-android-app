@@ -6,6 +6,8 @@ package com.horchestra.domain
  * Для нестандартных ситуаций используется UNKNOWN_ERROR с пояснением (§39.2).
  */
 enum class ErrorCode {
+    /** Informational event, not an error condition. */
+    NO_ERROR,
     PROVIDER_UNAVAILABLE,
     AUTH_ERROR,
     RATE_LIMITED,

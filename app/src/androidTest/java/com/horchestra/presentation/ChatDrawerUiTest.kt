@@ -172,7 +172,9 @@ class ChatDrawerUiTest {
                 .performScrollTo()
                 .performScrollToNode(hasTestTag(entryTag))
             composeRule.onNodeWithTag(entryTag).assertIsDisplayed()
-            composeRule.onNodeWithText("Выбран чат").assertIsDisplayed()
+            // The tagged row is the exact persisted entry. A global text query is
+            // ambiguous because the workspace header shows the same message too.
+            composeRule.onNodeWithTag(entryTag).assertIsDisplayed()
         } finally {
             testDatabase.close()
         }

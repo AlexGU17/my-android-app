@@ -27,7 +27,7 @@ import java.net.URI
 import javax.inject.Inject
 import javax.inject.Singleton
 
-data class ProviderRestoreResult(val restored: Int, val missingCredentials: Int, val invalidEntries: Int)
+data class ProviderRestoreResult(val restored: Int, val missingCredentials: Int, val invalidEntries: Int, val savedEntries: Int = 0)
 
 enum class ManagedProviderType { OPENAI, OPENAI_COMPATIBLE, DEEPSEEK, QWEN, GIGACHAT, YANDEXGPT }
 
@@ -126,7 +126,8 @@ class ConfiguredProviderRegistry @Inject constructor(
         var restored = 0
         var missingCredentials = 0
         var invalidEntries = 0
-        providerDao.getAllForRegistry().forEach { entity ->
+        val savedEntries = providerDao.getAllForRegistry()
+        savedEntries.forEach { entity ->
             try {
                 val models = modelDao.getForProvider(entity.providerId).map { it.modelId }
                 if (models.isEmpty()) { invalidEntries++; return@forEach }
@@ -142,7 +143,7 @@ class ConfiguredProviderRegistry @Inject constructor(
                 restored++
             } catch (_: Exception) { invalidEntries++ }
         }
-        return ProviderRestoreResult(restored, missingCredentials, invalidEntries)
+        return ProviderRestoreResult(restored, missingCredentials, invalidEntries, savedEntries.size)
     }
 
     suspend fun testConnection(providerId: String): ConnectionResult? = providerManager.testConnection(providerId)

@@ -90,7 +90,19 @@ class ChatWorkspaceViewModel @Inject constructor(
         viewModelScope.launch {
             logEvent("startup", "Начато восстановление подключений провайдеров")
             runCatching { providerRegistry.restoreSavedProviders() }
-                .onSuccess { result -> logEvent("provider_restore", "Восстановление провайдеров завершено: restored=${result.restored}, missingCredentials=${result.missingCredentials}, invalidEntries=${result.invalidEntries}") }
+                .onSuccess { result ->
+                    logEvent("provider_restore", "Восстановление провайдеров завершено: saved=${result.savedEntries}, restored=${result.restored}, missingCredentials=${result.missingCredentials}, invalidEntries=${result.invalidEntries}")
+                    when {
+                        result.savedEntries == 0 -> logWarning(
+                            "provider_restore_empty",
+                            "В Room не найдено сохранённых конфигураций провайдеров. Если подключения были настроены ранее, проверьте сохранность h-orchestra.db и факт переустановки/очистки данных приложения."
+                        )
+                        result.restored < result.savedEntries -> logWarning(
+                            "provider_restore_partial",
+                            "Восстановлено ${result.restored} из ${result.savedEntries} сохранённых подключений; без восстановления: missingCredentials=${result.missingCredentials}, invalidEntries=${result.invalidEntries}."
+                        )
+                    }
+                }
                 .onFailure { logFailure("ProviderRegistry", ErrorCode.STORAGE_ERROR, it) }
             refreshModels()
             launch { projectDao.observeAll().collect { _projects.value = it } }
@@ -159,7 +171,15 @@ class ChatWorkspaceViewModel @Inject constructor(
 
     fun deleteConversation(id: String) {
         viewModelScope.launch {
-            runCatching { conversations.deleteConversation(id) }
+            runCatching {
+                // Remove only attachments belonging to this chat; preserve all other chats and files.
+                val chatAttachments: List<ChatAttachmentEntity> = attachmentDao.getForConversation(id)
+                chatAttachments.forEach { attachment: ChatAttachmentEntity ->
+                    runCatching { File(attachment.storedPath).delete() }
+                }
+                attachmentDao.deleteForConversation(id)
+                conversations.deleteConversation(id)
+            }
                 .onSuccess {
                     logEvent("chat_deleted", "Чат удалён", requestId = id)
                     if (_selectedId.value == id) {
@@ -197,6 +217,27 @@ class ChatWorkspaceViewModel @Inject constructor(
                 projectDao.insert(ChatProjectEntity(UUID.randomUUID().toString(), clean, System.currentTimeMillis()))
             }.onSuccess { _status.value = "Проект создан." }
                 .onFailure { _status.value = "Не удалось создать проект." }
+        }
+    }
+
+    fun renameProject(id: String, name: String) {
+        val clean = name.trim()
+        if (clean.isBlank()) { _status.value = "Название проекта не может быть пустым."; return }
+        viewModelScope.launch {
+            runCatching { projectDao.rename(id, clean) }
+                .onSuccess { logEvent("project_renamed", "Проект переименован", requestId = id); _status.value = "Название проекта изменено." }
+                .onFailure { logFailure("ChatProjectDao", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось переименовать проект." }
+        }
+    }
+
+    fun deleteProject(id: String) {
+        viewModelScope.launch {
+            runCatching {
+                projectDao.detachConversations(id)
+                projectDao.delete(id)
+            }
+                .onSuccess { logEvent("project_deleted", "Проект удалён; чаты сохранены без привязки", requestId = id); _status.value = "Проект удалён. Чаты сохранены в общем списке." }
+                .onFailure { logFailure("ChatProjectDao", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось удалить проект." }
         }
     }
 
@@ -304,9 +345,14 @@ class ChatWorkspaceViewModel @Inject constructor(
                 )
                 _status.value = "Потоковая генерация: ${chosenTarget.providerId} / ${chosenTarget.modelId}"
                 logEvent("route_resolved", "Сформирован маршрут: mode=${mode.name}, targets=${chosenModels.size}", chosenTarget.providerId, chosenTarget.modelId)
-                val documentContext = runCatching { attachmentDao.getForConversation(id) }
-                    .getOrDefault(emptyList())
-                    .mapNotNull { item -> item.extractedText?.takeIf(String::isNotBlank)?.let { "Файл: ${item.displayName}\n$it" } }
+                val conversationAttachments: List<ChatAttachmentEntity> =
+                    runCatching { attachmentDao.getForConversation(id) }.getOrDefault(emptyList())
+                val documentContext = conversationAttachments
+                    .mapNotNull { item: ChatAttachmentEntity ->
+                        item.extractedText?.takeIf(String::isNotBlank)?.let { extracted ->
+                            "Файл: ${item.displayName}\n$extracted"
+                        }
+                    }
                     .joinToString("\n\n").take(80_000)
                 val effectiveQuery = if (documentContext.isBlank()) clean else
                     "Контекст прикреплённых документов (используй при ответе на запрос пользователя):\n$documentContext\n\nЗапрос пользователя:\n$clean"
@@ -405,11 +451,20 @@ class ChatWorkspaceViewModel @Inject constructor(
     private fun createLogEntry(stage: String, message: String, providerId: String?, modelId: String?, requestId: String?) =
         LogEntry(
             id = UUID.randomUUID().toString(), timestamp = System.currentTimeMillis(),
-            level = LogLevel.INFO, errorCode = ErrorCode.UNKNOWN_ERROR, component = "ChatWorkspace",
+            level = LogLevel.INFO, errorCode = ErrorCode.NO_ERROR, component = "ChatWorkspace",
             providerId = providerId, modelId = modelId, requestId = requestId,
             message = message, appVersion = appVersion, relatedToUserOperation = true,
             operationStage = stage
         )
+
+    private fun logWarning(stage: String, message: String) {
+        errorLogs.log(LogEntry(
+            id = UUID.randomUUID().toString(), timestamp = System.currentTimeMillis(),
+            level = LogLevel.WARNING, errorCode = ErrorCode.PROVIDER_UNAVAILABLE,
+            component = "ChatWorkspace", message = message, appVersion = appVersion,
+            relatedToUserOperation = false, operationStage = stage
+        ))
+    }
 
     private fun logFailure(component: String, code: ErrorCode, error: Throwable) {
         errorLogs.log(LogEntry(

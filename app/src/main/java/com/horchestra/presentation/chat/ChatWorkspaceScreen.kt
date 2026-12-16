@@ -62,6 +62,9 @@ fun ChatWorkspaceScreen(
     var deleteTarget by remember { mutableStateOf<ConversationEntity?>(null) }
     var createProjectOpen by remember { mutableStateOf(false) }
     var projectDraft by remember { mutableStateOf("") }
+    var renameProjectTarget by remember { mutableStateOf<ChatProjectEntity?>(null) }
+    var renameProjectDraft by remember { mutableStateOf("") }
+    var deleteProjectTarget by remember { mutableStateOf<ChatProjectEntity?>(null) }
     var previewFile by remember { mutableStateOf<ChatAttachmentEntity?>(null) }
     var exportMenuOpen by remember { mutableStateOf(false) }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
@@ -159,6 +162,22 @@ fun ChatWorkspaceScreen(
         confirmButton = { TextButton(onClick = { viewModel.createProject(projectDraft); projectDraft = ""; createProjectOpen = false }) { Text("Создать") } },
         dismissButton = { TextButton(onClick = { createProjectOpen = false }) { Text("Отмена") } }
     )
+    renameProjectTarget?.let { project -> AlertDialog(
+        onDismissRequest = { renameProjectTarget = null }, title = { Text("Переименовать проект") },
+        text = { OutlinedTextField(renameProjectDraft, { renameProjectDraft = it }, label = { Text("Название проекта") }, singleLine = true) },
+        confirmButton = { TextButton(onClick = { viewModel.renameProject(project.id, renameProjectDraft); renameProjectTarget = null }) { Text("Сохранить") } },
+        dismissButton = { TextButton(onClick = { renameProjectTarget = null }) { Text("Отмена") } }
+    ) }
+    deleteProjectTarget?.let { project -> AlertDialog(
+        onDismissRequest = { deleteProjectTarget = null }, title = { Text("Удалить проект?") },
+        text = { Text("Проект «${project.name}» будет удалён. Чаты и их история сохранятся и останутся в общем списке.") },
+        confirmButton = { TextButton(onClick = {
+            viewModel.deleteProject(project.id)
+            if (projectFilter == project.id) projectFilter = null
+            deleteProjectTarget = null
+        }) { Text("Удалить") } },
+        dismissButton = { TextButton(onClick = { deleteProjectTarget = null }) { Text("Отмена") } }
+    ) }
     previewFile?.let { file -> AlertDialog(
         onDismissRequest = { previewFile = null }, title = { Text(file.displayName) },
         text = { Column {
@@ -212,8 +231,29 @@ fun ChatWorkspaceScreen(
                         Button(onClick = { createProjectOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("+ Новая группа проектов") }
                         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                             items(projects, key = { it.id }) { project ->
-                                OutlinedButton(onClick = { projectFilter = project.id; sidebarSection = "Чаты" }, modifier = Modifier.fillMaxWidth()) {
-                                    Column { Text(project.name); Text("${conversations.count { it.projectId == project.id }} чатов", style = MaterialTheme.typography.labelSmall) }
+                                var projectMenuOpen by remember(project.id) { mutableStateOf(false) }
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedButton(
+                                        onClick = { projectFilter = project.id; sidebarSection = "Чаты" },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column {
+                                            Text(project.name)
+                                            Text("${conversations.count { it.projectId == project.id }} чатов", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    TextButton(onClick = { projectMenuOpen = true }) { Text("⋮") }
+                                    DropdownMenu(projectMenuOpen, { projectMenuOpen = false }) {
+                                        DropdownMenuItem(text = { Text("Переименовать") }, onClick = {
+                                            projectMenuOpen = false
+                                            renameProjectTarget = project
+                                            renameProjectDraft = project.name
+                                        })
+                                        DropdownMenuItem(text = { Text("Удалить") }, onClick = {
+                                            projectMenuOpen = false
+                                            deleteProjectTarget = project
+                                        })
+                                    }
                                 }
                             }
                         }
@@ -293,12 +333,7 @@ fun ChatWorkspaceScreen(
             }
             status?.let { Text(it, color = MaterialTheme.colorScheme.secondary, style = MaterialTheme.typography.bodySmall) }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                IconButton(onClick = { filePicker.launch(arrayOf(
-                    "application/pdf",
-                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    "text/*", "image/bmp", "image/jpeg", "image/png"
-                )) }, enabled = selectedId != null && !sending) { Text("📎") }
+                IconButton(onClick = { filePicker.launch(arrayOf("*/*")) }, enabled = selectedId != null && !sending) { Text("📎") }
                 OutlinedTextField(draft, { draft = it }, Modifier.weight(1f), label = { Text("Сообщение") },
                     enabled = selectedId != null && !sending, minLines = 2, maxLines = 4)
                 if (sending) TextButton(onClick = { viewModel.cancelGeneration() }) { Text("Отмена") }
