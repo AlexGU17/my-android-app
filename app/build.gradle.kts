@@ -20,7 +20,7 @@ android {
         targetSdk = 35
         versionCode = 2
         versionName = "2.8"
-
+        buildConfigField("String", "BUILD_COMMIT", "\"${System.getenv("GITHUB_SHA") ?: "local"}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -49,10 +49,6 @@ android {
         buildConfig = true
     }
 
-    // Build fingerprint is embedded in every APK and diagnostic export.
-    defaultConfig {
-        buildConfigField("String", "BUILD_COMMIT", "\\\"${System.getenv("GITHUB_SHA") ?: "local"}\\\"")
-    }
 
     // Run Room/SQLite persistence tests on the JVM through Robolectric.
     testOptions {
