@@ -18,7 +18,9 @@ enum class ErrorCode {
     CANCELLED,
     STORAGE_ERROR,
     NETWORK_ERROR,
-    UNKNOWN_ERROR
+    UNKNOWN_ERROR,
+    /** Informational lifecycle/UI event; not an error. */
+    INFO_EVENT
 }
 
 /** Уровни записи журнала (§39.2). */
