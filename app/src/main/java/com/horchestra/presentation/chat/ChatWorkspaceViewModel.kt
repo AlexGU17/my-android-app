@@ -115,8 +115,15 @@ class ChatWorkspaceViewModel @Inject constructor(
                         "provider_restore",
                         "Восстановление завершено: roomProviders=${result.storedProviders}, roomModels=${result.storedModels}, restored=${result.restored}, missingCredentials=${result.missingCredentials}, credentialsPresent=${result.credentialsPresent}, credentialsUnreadable=${result.credentialsUnreadable}, providersWithoutModels=${result.providersWithoutModels}, invalidEntries=${result.invalidEntries}"
                     )
-                    if (result.storedProviders == 0) {
-                        logEvent("provider_registry_empty", "Таблица providers пуста: восстановление не нашло сохранённых подключений; данные Room не изменялись.")
+                    when {
+                        result.storedProviders == 0 -> logWarning(
+                            "provider_restore_empty",
+                            "В Room не найдено сохранённых конфигураций провайдеров. Если подключения были настроены ранее, проверьте сохранность h-orchestra.db и факт переустановки или очистки данных приложения."
+                        )
+                        result.restored < result.storedProviders -> logWarning(
+                            "provider_restore_partial",
+                            "Восстановлено ${result.restored} из ${result.storedProviders} сохранённых провайдеров; missingCredentials=${result.missingCredentials}, credentialsUnreadable=${result.credentialsUnreadable}, invalidEntries=${result.invalidEntries}."
+                        )
                     }
                 }
                 .onFailure { logFailure("ProviderRegistry", ErrorCode.STORAGE_ERROR, it) }
@@ -580,11 +587,20 @@ class ChatWorkspaceViewModel @Inject constructor(
     private fun createLogEntry(stage: String, message: String, providerId: String?, modelId: String?, requestId: String?) =
         LogEntry(
             id = UUID.randomUUID().toString(), timestamp = System.currentTimeMillis(),
-            level = LogLevel.INFO, errorCode = ErrorCode.UNKNOWN_ERROR, component = "ChatWorkspace",
+            level = LogLevel.INFO, errorCode = ErrorCode.NO_ERROR, component = "ChatWorkspace",
             providerId = providerId, modelId = modelId, requestId = requestId,
             message = message, appVersion = appVersion, relatedToUserOperation = true,
             operationStage = stage
         )
+
+    private fun logWarning(stage: String, message: String) {
+        errorLogs.log(LogEntry(
+            id = UUID.randomUUID().toString(), timestamp = System.currentTimeMillis(),
+            level = LogLevel.WARNING, errorCode = ErrorCode.PROVIDER_UNAVAILABLE,
+            component = "ChatWorkspace", message = message, appVersion = appVersion,
+            relatedToUserOperation = false, operationStage = stage
+        ))
+    }
 
     private fun logFailure(component: String, code: ErrorCode, error: Throwable) {
         errorLogs.log(LogEntry(
