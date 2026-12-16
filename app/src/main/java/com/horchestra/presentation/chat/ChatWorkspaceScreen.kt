@@ -67,6 +67,10 @@ fun ChatWorkspaceScreen(
     var deleteTarget by remember { mutableStateOf<ConversationEntity?>(null) }
     var createProjectOpen by remember { mutableStateOf(false) }
     var projectDraft by remember { mutableStateOf("") }
+    var projectRenameTarget by remember { mutableStateOf<ChatProjectEntity?>(null) }
+    var projectRenameDraft by remember { mutableStateOf("") }
+    var projectDeleteTarget by remember { mutableStateOf<ChatProjectEntity?>(null) }
+    var projectMenuTarget by remember { mutableStateOf<String?>(null) }
     var previewFile by remember { mutableStateOf<ChatAttachmentEntity?>(null) }
     var exportMenuOpen by remember { mutableStateOf(false) }
     var handoffDialogOpen by remember { mutableStateOf(false) }
@@ -252,6 +256,49 @@ fun ChatWorkspaceScreen(
         confirmButton = { TextButton(onClick = { viewModel.createProject(projectDraft); projectDraft = ""; createProjectOpen = false }) { Text("Создать") } },
         dismissButton = { TextButton(onClick = { createProjectOpen = false }) { Text("Отмена") } }
     )
+
+    projectRenameTarget?.let { project ->
+        AlertDialog(
+            onDismissRequest = { projectRenameTarget = null },
+            title = { Text("Переименовать проект") },
+            text = {
+                OutlinedTextField(
+                    value = projectRenameDraft,
+                    onValueChange = { projectRenameDraft = it },
+                    label = { Text("Название проекта") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = projectRenameDraft.isNotBlank() && projectRenameDraft.trim() != project.name,
+                    onClick = {
+                        viewModel.renameProject(project.id, projectRenameDraft)
+                        projectRenameTarget = null
+                    }
+                ) { Text("Сохранить") }
+            },
+            dismissButton = { TextButton(onClick = { projectRenameTarget = null }) { Text("Отмена") } }
+        )
+    }
+
+    projectDeleteTarget?.let { project ->
+        AlertDialog(
+            onDismissRequest = { projectDeleteTarget = null },
+            title = { Text("Удалить проект?") },
+            text = {
+                Text("Проект «${project.name}» будет удалён. Чаты останутся в общем списке и не будут удалены.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteProject(project.id)
+                    if (projectFilter == project.id) projectFilter = null
+                    projectDeleteTarget = null
+                }) { Text("Удалить проект") }
+            },
+            dismissButton = { TextButton(onClick = { projectDeleteTarget = null }) { Text("Отмена") } }
+        )
+    }
     previewFile?.let { file -> AlertDialog(
         onDismissRequest = { previewFile = null }, title = { Text(file.displayName) },
         text = { Column {
@@ -305,8 +352,43 @@ fun ChatWorkspaceScreen(
                         Button(onClick = { createProjectOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("+ Новая группа проектов") }
                         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                             items(projects, key = { it.id }) { project ->
-                                OutlinedButton(onClick = { projectFilter = project.id; sidebarSection = "Чаты" }, modifier = Modifier.fillMaxWidth()) {
-                                    Column { Text(project.name); Text("${conversations.count { it.projectId == project.id }} чатов", style = MaterialTheme.typography.labelSmall) }
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { projectFilter = project.id; sidebarSection = "Чаты" },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column(Modifier.fillMaxWidth()) {
+                                            Text(project.name)
+                                            Text("${conversations.count { it.projectId == project.id }} чатов", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    Box {
+                                        TextButton(onClick = { projectMenuTarget = project.id }) { Text("⋮") }
+                                        DropdownMenu(
+                                            expanded = projectMenuTarget == project.id,
+                                            onDismissRequest = { projectMenuTarget = null }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("Переименовать") },
+                                                onClick = {
+                                                    projectRenameDraft = project.name
+                                                    projectRenameTarget = project
+                                                    projectMenuTarget = null
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Удалить проект") },
+                                                onClick = {
+                                                    projectDeleteTarget = project
+                                                    projectMenuTarget = null
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
