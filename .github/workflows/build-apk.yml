@@ -9,6 +9,7 @@ on:
       - feature/h-orchestra-logging-system-2.0
       - fix/apk-artifact-verification-2026-12-15
       - release/h-orchestra-complete-2026-12-15
+      - fix/provider-restore-diagnostics-2026-12-16
   pull_request:
     branches:
       - build/h-orchestra-apk-2026-12-10
