@@ -33,6 +33,7 @@ interface ConversationRepository {
     fun observeMessages(conversationId: String): Flow<List<ConversationMessageEntity>>
     suspend fun getMessages(conversationId: String): List<ConversationMessageEntity>
     suspend fun searchAllConversations(query: String): List<ConversationMessageEntity>
+    suspend fun editUserMessage(messageId: String, content: String)
 
     /** Вызывается Orchestrator'ом по ходу обработки запроса (§11) — см. OrchestrationRepository. */
     suspend fun appendMessage(conversationId: String, requestId: String?, role: String, content: String, createdAt: Long)
@@ -79,6 +80,12 @@ class RoomConversationRepository(
 
     override suspend fun searchAllConversations(query: String): List<ConversationMessageEntity> =
         messageDao.searchAllConversations(query)
+
+    override suspend fun editUserMessage(messageId: String, content: String) {
+        require(content.isNotBlank()) { "Сообщение не может быть пустым." }
+        val changed = messageDao.updateUserMessage(messageId, content.trim())
+        check(changed == 1) { "Сообщение не найдено или его нельзя редактировать." }
+    }
 
     override suspend fun appendMessage(conversationId: String, requestId: String?, role: String, content: String, createdAt: Long) {
         messageDao.insert(
