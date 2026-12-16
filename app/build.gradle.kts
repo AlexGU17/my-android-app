@@ -18,8 +18,9 @@ android {
         applicationId = "app.horchestra"
         minSdk = 35
         targetSdk = 35
-        versionCode = 1
-        versionName = "2.7"
+        versionCode = 2
+        versionName = "2.8"
+
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -46,6 +47,11 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    // Build fingerprint is embedded in every APK and diagnostic export.
+    defaultConfig {
+        buildConfigField("String", "BUILD_COMMIT", "\\\"${System.getenv("GITHUB_SHA") ?: "local"}\\\"")
     }
 
     // Run Room/SQLite persistence tests on the JVM through Robolectric.
