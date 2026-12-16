@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.horchestra.data.ChatAttachmentEntity
 import com.horchestra.data.ChatProjectEntity
 import com.horchestra.data.ConversationEntity
+import com.horchestra.data.ConversationMessageEntity
 import com.horchestra.domain.RouteMode
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -65,6 +66,8 @@ fun ChatWorkspaceScreen(
     var renameTarget by remember { mutableStateOf<ConversationEntity?>(null) }
     var renameDraft by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<ConversationEntity?>(null) }
+    var editMessageTarget by remember { mutableStateOf<ConversationMessageEntity?>(null) }
+    var editMessageDraft by remember { mutableStateOf("") }
     var createProjectOpen by remember { mutableStateOf(false) }
     var projectDraft by remember { mutableStateOf("") }
     var projectRenameTarget by remember { mutableStateOf<ChatProjectEntity?>(null) }
@@ -244,6 +247,32 @@ fun ChatWorkspaceScreen(
         confirmButton = { TextButton(onClick = { viewModel.renameConversation(target.id, renameDraft); renameTarget = null }) { Text("Сохранить") } },
         dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Отмена") } }
     ) }
+    editMessageTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { editMessageTarget = null },
+            title = { Text("Редактировать сообщение") },
+            text = {
+                OutlinedTextField(
+                    value = editMessageDraft,
+                    onValueChange = { editMessageDraft = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    maxLines = 8,
+                    label = { Text("Текст сообщения") }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = editMessageDraft.isNotBlank() && editMessageDraft.trim() != target.content,
+                    onClick = {
+                        viewModel.editUserMessage(target.id, editMessageDraft)
+                        editMessageTarget = null
+                    }
+                ) { Text("Сохранить") }
+            },
+            dismissButton = { TextButton(onClick = { editMessageTarget = null }) { Text("Отмена") } }
+        )
+    }
     deleteTarget?.let { target -> AlertDialog(
         onDismissRequest = { deleteTarget = null }, title = { Text("Удалить чат?") },
         text = { Text("Диалог и его сообщения будут удалены. Файлы в библиотеке сохранятся.") },
@@ -455,6 +484,12 @@ fun ChatWorkspaceScreen(
                             Spacer(Modifier.height(4.dp))
                             SelectionContainer { Text(message.content) }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                if (user) {
+                                    TextButton(onClick = {
+                                        editMessageTarget = message
+                                        editMessageDraft = message.content
+                                    }) { Text("Редактировать") }
+                                }
                                 TextButton(onClick = { clipboard.setText(AnnotatedString(message.content)) }) {
                                     Text("Копировать")
                                 }
