@@ -4,8 +4,12 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.horchestra.data.AppDatabase
+import com.horchestra.data.LogEventEntity
 import com.horchestra.domain.LogLevel
 import com.horchestra.logging.ErrorLogManager
+import com.horchestra.logging.CentralLoggingManager
+import com.horchestra.logging.OperationId
+import com.horchestra.data.LogOperationEntity
 import com.horchestra.logging.ExportFormat
 import com.horchestra.logging.LogEntry
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -21,10 +25,15 @@ data class DiagnosticsExport(val fileName: String, val mimeType: String, val byt
 class DiagnosticsViewModel @Inject constructor(
     application: Application,
     private val logs: ErrorLogManager,
+    private val centralLogs: CentralLoggingManager,
     private val database: AppDatabase
 ) : AndroidViewModel(application) {
     private val _entries = MutableStateFlow<List<LogEntry>>(emptyList())
     val entries = _entries.asStateFlow()
+    private val _events = MutableStateFlow<List<LogEventEntity>>(emptyList())
+    val events = _events.asStateFlow()
+    private val _operations = MutableStateFlow<List<LogOperationEntity>>(emptyList())
+    val operations = _operations.asStateFlow()
     private val _components = MutableStateFlow<List<String>>(emptyList())
     val components = _components.asStateFlow()
     private val _providers = MutableStateFlow<List<String>>(emptyList())
@@ -41,6 +50,7 @@ class DiagnosticsViewModel @Inject constructor(
     private var selectedLevels: Set<LogLevel> = LogLevel.values().toSet()
     private var component: String? = null
     private var provider: String? = null
+    private var operationIdFilter: OperationId? = null
 
     init {
         val prefs = application.getSharedPreferences("diagnostics", 0)
@@ -49,18 +59,39 @@ class DiagnosticsViewModel @Inject constructor(
         refresh()
     }
 
-    fun setPeriod(days: Int) { from = System.currentTimeMillis() - days.coerceIn(1, 365).toLong() * 86_400_000L; to = System.currentTimeMillis(); refresh() }
+    fun setPeriod(days: Int) {
+        from = System.currentTimeMillis() - days.coerceIn(1, 365).toLong() * 86_400_000L
+        refresh()
+    }
     fun setLevels(levels: Set<LogLevel>) { selectedLevels = levels.ifEmpty { setOf(LogLevel.ERROR, LogLevel.CRITICAL) }; refresh() }
     fun setComponent(value: String?) { component = value?.takeIf { it.isNotBlank() && it != "Все компоненты" }; refresh() }
     fun setProvider(value: String?) { provider = value?.takeIf { it.isNotBlank() && it != "Все провайдеры" }; refresh() }
+    fun setOperationId(value: String?) {
+        val raw = value?.trim().orEmpty()
+        operationIdFilter = if (raw.isBlank()) null else runCatching { OperationId.parse(raw) }.getOrNull()
+        if (raw.isNotBlank() && operationIdFilter == null) {
+            _status.value = "Некорректный operation_id: ожидается UUID"
+            _events.value = emptyList()
+            return
+        }
+        refresh()
+    }
 
-    fun refresh() { viewModelScope.launch {
-        runCatching {
-            _components.value = logs.components(); _providers.value = logs.providers()
-            _entries.value = logs.query(from, to, selectedLevels, component, provider)
-            _status.value = "Записей: ${_entries.value.size}"
-        }.onFailure { _status.value = "Не удалось прочитать журнал: ${it.javaClass.simpleName}" }
-    } }
+    fun refresh() {
+        // Advance the upper bound on every refresh. A screen kept open while new
+        // events are logged must not permanently exclude those later timestamps.
+        to = System.currentTimeMillis()
+        viewModelScope.launch {
+            runCatching {
+                _components.value = (logs.components() + centralLogs.distinctComponents()).distinct().sorted()
+                _providers.value = (logs.providers() + centralLogs.distinctProviders()).distinct().sorted()
+                _entries.value = logs.query(from, to, selectedLevels, component, provider)
+                _events.value = centralLogs.search(from, to, operationId = operationIdFilter, component = component, providerId = provider, limit = 1000).filter { it.level in selectedLevels.map { it.name }.toSet() }
+                _operations.value = centralLogs.recentOperations(200)
+                _status.value = "Ошибок: ${_entries.value.size}; событий Core/HODS: ${_events.value.size}"
+            }.onFailure { _status.value = "Не удалось прочитать журнал: ${it.javaClass.simpleName}" }
+        }
+    }
 
     fun clearLogs() { viewModelScope.launch {
         runCatching { val count = logs.clear(); _status.value = "Удалено записей: $count"; refresh() }
@@ -81,7 +112,13 @@ class DiagnosticsViewModel @Inject constructor(
 
     suspend fun export(format: ExportFormat): DiagnosticsExport {
         val result = logs.export(from, to, selectedLevels, format, true, component, provider)
-        return DiagnosticsExport(result.fileName, if (format == ExportFormat.JSON) "application/json" else "text/plain", result.content)
+        val unifiedEvents = centralLogs.search(from, to, operationId = operationIdFilter, component = component, providerId = provider, limit = 5000).filter { it.level in selectedLevels.map { it.name }.toSet() }
+        val bytes = UnifiedDiagnosticsExportFormatter.format(result.content, unifiedEvents, format)
+        return DiagnosticsExport(
+            result.fileName.replace("errorlog", "unified-diagnostics"),
+            if (format == ExportFormat.JSON) "application/json" else "text/plain",
+            bytes
+        )
     }
 
     suspend fun diagnosticZip(): DiagnosticsExport {
@@ -105,7 +142,38 @@ class DiagnosticsViewModel @Inject constructor(
             put("subsystems", subsystemState)
             put("diagnosticScope", "No chat content, API keys, OAuth secrets, request prompts or response bodies")
         }.toString(2)
-        val bytes = DiagnosticArchiveBuilder.build(log.content, metadata.toByteArray(Charsets.UTF_8))
+        val unifiedEvents = centralLogs.search(from, to, operationId = operationIdFilter, component = component, providerId = provider, limit = 5000).filter { it.level in selectedLevels.map { level -> level.name }.toSet() }
+        val eventOperationIds = unifiedEvents.map { it.operationId }.toSet()
+        val operations = centralLogs.recentOperations(1000).filter { it.operationId in eventOperationIds }
+        val eventsJson = UnifiedDiagnosticsExportFormatter.eventsJson(unifiedEvents)
+        val operationsJson = org.json.JSONArray().apply {
+            operations.forEach { operation -> put(JSONObject().apply {
+                put("operationId", operation.operationId); put("traceId", operation.traceId)
+                put("parentOperationId", operation.parentOperationId); put("conversationId", operation.conversationId)
+                put("projectId", operation.projectId); put("taskId", operation.taskId)
+                put("startedAt", operation.startedAt); put("updatedAt", operation.updatedAt)
+                put("finishedAt", operation.finishedAt); put("status", operation.status)
+                put("eventCount", operation.eventCount)
+            }) }
+        }.toString()
+        val manifest = JSONObject().apply {
+            put("schemaVersion", 1)
+            put("generatedAt", System.currentTimeMillis())
+            put("from", from)
+            put("to", to)
+            put("operationId", operationIdFilter?.value)
+            put("component", component)
+            put("providerId", provider)
+            put("levels", org.json.JSONArray(selectedLevels.map { it.name }))
+            put("eventCount", unifiedEvents.size)
+            put("operationCount", operations.size)
+        }.toString(2)
+        val bytes = DiagnosticArchiveBuilder.build(
+            log.content, metadata.toByteArray(Charsets.UTF_8),
+            eventsJson.toByteArray(Charsets.UTF_8),
+            operationsJson.toByteArray(Charsets.UTF_8),
+            manifest.toByteArray(Charsets.UTF_8)
+        )
         return DiagnosticsExport("h-orchestra_diagnostics_${System.currentTimeMillis()}.zip", "application/zip", bytes)
     }
 }

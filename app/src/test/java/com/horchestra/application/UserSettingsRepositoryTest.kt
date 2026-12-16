@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.horchestra.domain.RouteProfile
+import com.horchestra.domain.RouteMode
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
@@ -38,6 +39,21 @@ class UserSettingsRepositoryTest {
         assertEquals(RouteProfile.HIGH_QUALITY, settings.routeProfile())
         assertEquals(75_000L, settings.modelTimeoutMs())
     }
+    @Test fun providerModelAndRouteModeSurviveRepositoryRecreation() {
+        val firstProcess = UserSettingsRepository(context)
+        firstProcess.saveChatSelection(
+            providerId = "gigachat",
+            modelId = "GigaChat-Pro",
+            mode = RouteMode.MULTI_MODEL_JUDGE
+        )
+
+        // A new repository instance models a fresh application process reading persisted preferences.
+        val afterRestart = UserSettingsRepository(context)
+        assertEquals("gigachat", afterRestart.selectedProviderId())
+        assertEquals("GigaChat-Pro", afterRestart.selectedModelId())
+        assertEquals(RouteMode.MULTI_MODEL_JUDGE, afterRestart.routeMode())
+    }
+
 }
 
 class SettingsTestApplication : Application()

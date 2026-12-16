@@ -8,6 +8,11 @@ import com.horchestra.embedding.api.EmbeddingProvider
 import com.horchestra.logging.ErrorLogManager
 import com.horchestra.logging.ExceptionSanitizer
 import com.horchestra.logging.LogEntry
+import com.horchestra.logging.CentralLoggingManager
+import com.horchestra.logging.LogEvent
+import com.horchestra.logging.LogEventCategory
+import com.horchestra.logging.LogEventStatus
+import com.horchestra.logging.OperationContext
 import com.horchestra.providers.LLMRequest
 import com.horchestra.providers.LLMResponse
 import com.horchestra.providers.ModelInfo
@@ -21,7 +26,8 @@ data class OrchestrationContext(
     val requestId: String,
     val conversationId: String,
     val query: String,
-    val createdAt: Long
+    val createdAt: Long,
+    val operationContext: OperationContext = OperationContext.newSystemOperation()
 )
 
 data class OrchestrationResult(
@@ -32,7 +38,9 @@ data class OrchestrationResult(
     val hybrid: HybridClassificationResult,
     val route: RouteSelection,
     val responses: List<LLMResponse>,
-    val report: QualityReportDraft
+    val report: QualityReportDraft,
+    /** Exact Core context that a downstream HODS handoff must reuse. */
+    val operationContext: OperationContext? = null
 )
 
 /**
@@ -64,6 +72,7 @@ class Orchestrator(
     private val errorLogManager: ErrorLogManager,
     private val exceptionSanitizer: ExceptionSanitizer,
     private val appVersion: String,
+    private val centralLoggingManager: CentralLoggingManager? = null,
     /** Индивидуальный тайм-аут одной модели по умолчанию (§12) — настраивается выше по стеку. */
     private val defaultModelTimeoutMs: Long = 30_000
 ) {
@@ -80,11 +89,12 @@ class Orchestrator(
         onStreamDelta: suspend (ModelInfo, String) -> Unit = { _, _ -> }
     ): OrchestrationResult {
         val requestId = UUID.randomUUID().toString()
-        val context = OrchestrationContext(requestId, conversationId, query, System.currentTimeMillis())
-        val effectivePrompt = conversationContext
-            ?.takeIf(String::isNotBlank)
-            ?.let { "Контекст предыдущего общения в этом чате:\n$it\n\nТекущий запрос пользователя:\n$query" }
-            ?: query
+        val operationContext = OperationContext.newUserOperation(conversationId).forRequest(requestId)
+        val context = OrchestrationContext(requestId, conversationId, query, System.currentTimeMillis(), operationContext)
+        val effectivePrompt = conversationContext?.takeIf(String::isNotBlank)?.let {
+            "Контекст предыдущего общения в этом чате:\n$it\n\nТекущий запрос пользователя:\n$query"
+        } ?: query
+        emitCentralEvent(context, "orchestration.started", "Обработка пользовательского запроса начата", LogEventStatus.STARTED)
 
         repository.saveRequest(requestId, conversationId, query, context.createdAt)
         // Отображаемая история чата (экспорт/архивация — см. export.ChatExportService,
@@ -126,7 +136,7 @@ class Orchestrator(
                 modelId = model.modelId,
                 prompt = effectivePrompt,
                 timeoutMs = modelTimeoutMs.coerceIn(5_000L, 300_000L),
-                operationId = requestId
+                operationId = operationContext.operationId.value
             )
         }
 
@@ -146,6 +156,7 @@ class Orchestrator(
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
             log(requestId, ErrorCode.CANCELLED, LogLevel.WARNING, "Операция отменена пользователем")
+            emitCentralEvent(context, "orchestration.cancelled", "Операция отменена", LogEventStatus.CANCELLED)
             throw e // внешняя отмена передаётся дальше (§12)
         }
 
@@ -166,6 +177,13 @@ class Orchestrator(
             repository.appendMessage(conversationId, requestId, "assistant", it, now)
         }
 
+        emitCentralEvent(
+            context,
+            if (report.finalResponse.isNullOrBlank()) "orchestration.failed" else "orchestration.completed",
+            if (report.finalResponse.isNullOrBlank()) "Обработка завершена без итогового ответа" else "Обработка завершена успешно",
+            if (report.finalResponse.isNullOrBlank()) LogEventStatus.FAILED else LogEventStatus.SUCCESS
+        )
+
         return OrchestrationResult(
             requestId = requestId,
             lexical = lexical,
@@ -174,7 +192,8 @@ class Orchestrator(
             hybrid = hybrid,
             route = route,
             responses = responses,
-            report = report
+            report = report,
+            operationContext = operationContext
         )
     }
 
@@ -226,6 +245,34 @@ class Orchestrator(
         } catch (e: Exception) {
             log(requestId, ErrorCode.UNKNOWN_ERROR, LogLevel.WARNING, e.message)
             null // fallback на лексику — обрабатывается HybridRouter (§9.6)
+        }
+    }
+
+    private suspend fun emitCentralEvent(
+        context: OrchestrationContext,
+        eventName: String,
+        message: String,
+        status: LogEventStatus
+    ) {
+        try {
+            centralLoggingManager?.emit(
+                LogEvent(
+                    operationId = context.operationContext.operationId,
+                    parentOperationId = context.operationContext.parentOperationId,
+                    requestId = context.requestId,
+                    conversationId = context.conversationId,
+                    level = if (status == LogEventStatus.FAILED) LogLevel.ERROR else LogLevel.INFO,
+                    category = LogEventCategory.LIFECYCLE,
+                    component = "Orchestrator",
+                    eventName = eventName,
+                    message = message,
+                    status = status
+                )
+            )
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Legacy error logging remains the fallback if the central diagnostic sink is unavailable.
         }
     }
 

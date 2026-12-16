@@ -8,20 +8,27 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.horchestra.data.ChatAttachmentEntity
 import com.horchestra.data.ChatProjectEntity
 import com.horchestra.data.ConversationEntity
+import com.horchestra.data.ConversationMessageEntity
 import com.horchestra.domain.RouteMode
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatWorkspaceScreen(
     viewModel: ChatWorkspaceViewModel = hiltViewModel(),
@@ -39,6 +46,8 @@ fun ChatWorkspaceScreen(
     val modelId by viewModel.selectedModelId.collectAsStateWithLifecycle()
     val mode by viewModel.selectedMode.collectAsStateWithLifecycle()
     val projects by viewModel.projects.collectAsStateWithLifecycle()
+    val hodsProjects by viewModel.hodsProjects.collectAsStateWithLifecycle()
+    val hasCoreOperationContext by viewModel.hasCoreOperationContext.collectAsStateWithLifecycle()
     val library by viewModel.library.collectAsStateWithLifecycle()
     val attachments by viewModel.attachments.collectAsStateWithLifecycle()
     val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
@@ -57,10 +66,21 @@ fun ChatWorkspaceScreen(
     var renameTarget by remember { mutableStateOf<ConversationEntity?>(null) }
     var renameDraft by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<ConversationEntity?>(null) }
+    var editMessageTarget by remember { mutableStateOf<ConversationMessageEntity?>(null) }
+    var editMessageDraft by remember { mutableStateOf("") }
     var createProjectOpen by remember { mutableStateOf(false) }
     var projectDraft by remember { mutableStateOf("") }
+    var projectRenameTarget by remember { mutableStateOf<ChatProjectEntity?>(null) }
+    var projectRenameDraft by remember { mutableStateOf("") }
+    var projectDeleteTarget by remember { mutableStateOf<ChatProjectEntity?>(null) }
+    var projectMenuTarget by remember { mutableStateOf<String?>(null) }
     var previewFile by remember { mutableStateOf<ChatAttachmentEntity?>(null) }
     var exportMenuOpen by remember { mutableStateOf(false) }
+    var handoffDialogOpen by remember { mutableStateOf(false) }
+    var handoffProjectMenuOpen by remember { mutableStateOf(false) }
+    var handoffProjectId by remember { mutableStateOf<String?>(null) }
+    var handoffTitle by remember { mutableStateOf("") }
+    var handoffDescription by remember { mutableStateOf("") }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) {
         uris: List<Uri> -> if (uris.isNotEmpty()) viewModel.importAttachments(uris)
     }
@@ -72,29 +92,12 @@ fun ChatWorkspaceScreen(
         title = { Text("Поиск по всем чатам и файлам") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = globalSearchQuery,
-                    onValueChange = { globalSearchQuery = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Что найти") },
-                    singleLine = true
-                )
-                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                    TextButton(onClick = { viewModel.searchAllContent(globalSearchQuery) }) { Text("Найти") }
-                }
+                OutlinedTextField(globalSearchQuery, { globalSearchQuery = it }, modifier = Modifier.fillMaxWidth(), label = { Text("Что найти") }, singleLine = true)
+                TextButton(onClick = { viewModel.searchAllContent(globalSearchQuery) }) { Text("Найти") }
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(searchResults) { result ->
-                        TextButton(
-                            onClick = {
-                                if (result.conversationId.isNotBlank()) viewModel.selectConversation(result.conversationId)
-                                globalSearchOpen = false
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(Modifier.fillMaxWidth()) {
-                                Text((if (result.isAttachment) "📎 " else "Чат · ") + result.sourceTitle)
-                                Text(result.excerpt, maxLines = 3, style = MaterialTheme.typography.bodySmall)
-                            }
+                        TextButton(onClick = { if (result.conversationId.isNotBlank()) viewModel.selectConversation(result.conversationId); globalSearchOpen = false }) {
+                            Column { Text(result.sourceTitle); Text(result.excerpt, maxLines = 3, style = MaterialTheme.typography.bodySmall) }
                         }
                     }
                 }
@@ -103,28 +106,139 @@ fun ChatWorkspaceScreen(
         confirmButton = { TextButton(onClick = { globalSearchOpen = false }) { Text("Закрыть") } }
     )
 
+    if (handoffDialogOpen) AlertDialog(
+        onDismissRequest = { handoffDialogOpen = false },
+        title = { Text("Передать задачу в HODS") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Задача будет связана с исходной операцией Core. Введите отдельное безопасное описание для HODS.")
+                Box {
+                    OutlinedButton(
+                        onClick = { handoffProjectMenuOpen = true },
+                        enabled = hodsProjects.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(hodsProjects.firstOrNull { it.id == handoffProjectId }?.name
+                            ?: if (hodsProjects.isEmpty()) "Сначала создайте проект HODS" else "Выберите проект HODS")
+                    }
+                    DropdownMenu(
+                        expanded = handoffProjectMenuOpen,
+                        onDismissRequest = { handoffProjectMenuOpen = false }
+                    ) {
+                        hodsProjects.forEach { project ->
+                            DropdownMenuItem(
+                                text = { Text(project.name) },
+                                onClick = { handoffProjectId = project.id; handoffProjectMenuOpen = false }
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = handoffTitle,
+                    onValueChange = { handoffTitle = it },
+                    label = { Text("Название задачи") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = handoffDescription,
+                    onValueChange = { handoffDescription = it },
+                    label = { Text("Безопасное описание задачи") },
+                    minLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = handoffProjectId != null && handoffTitle.isNotBlank() && handoffDescription.isNotBlank(),
+                onClick = {
+                    val projectId = handoffProjectId ?: return@TextButton
+                    viewModel.createHodsTaskFromLastOperation(
+                        projectId = projectId,
+                        title = handoffTitle,
+                        safeDescription = handoffDescription
+                    ) {
+                        handoffDialogOpen = false
+                        handoffProjectId = null
+                        handoffTitle = ""
+                        handoffDescription = ""
+                    }
+                }
+            ) { Text("Создать задачу") }
+        },
+        dismissButton = { TextButton(onClick = { handoffDialogOpen = false }) { Text("Отмена") } }
+    )
+
     if (settingsOpen) AlertDialog(
         onDismissRequest = { settingsOpen = false }, title = { Text("Параметры запроса") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Провайдер")
-                OutlinedButton(onClick = { providerMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(providerId ?: "Не выбран") }
-                DropdownMenu(providerMenu, { providerMenu = false }) {
-                    providers.forEach { id -> DropdownMenuItem(text = { Text(id) }, onClick = { viewModel.selectProvider(id); providerMenu = false }) }
+                ExposedDropdownMenuBox(
+                    expanded = providerMenu,
+                    onExpandedChange = { expanded -> providerMenu = expanded; viewModel.recordSettingsEvent("provider_menu", if (expanded) "Открыт список провайдеров" else "Закрыт список провайдеров") }
+                ) {
+                    OutlinedTextField(
+                        value = providerId ?: if (providers.isEmpty()) "Нет подключённых провайдеров" else "Не выбран",
+                        onValueChange = {},
+                        readOnly = true,
+                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        enabled = providers.isNotEmpty(),
+                        singleLine = true,
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = providerMenu) }
+                    )
+                    ExposedDropdownMenu(expanded = providerMenu, onDismissRequest = { providerMenu = false }) {
+                        providers.forEach { id ->
+                            DropdownMenuItem(text = { Text(id) }, onClick = {
+                                viewModel.selectProvider(id); providerMenu = false
+                            })
+                        }
+                    }
                 }
                 Text("Модель")
-                OutlinedButton(onClick = { modelMenu = true }, modifier = Modifier.fillMaxWidth(), enabled = providerModels.isNotEmpty()) { Text(modelId ?: "Не выбрана") }
-                DropdownMenu(modelMenu, { modelMenu = false }) {
-                    providerModels.forEach { m -> DropdownMenuItem(text = { Text(m.displayName) }, onClick = { viewModel.selectModel(m.modelId); modelMenu = false }) }
+                ExposedDropdownMenuBox(
+                    expanded = modelMenu,
+                    onExpandedChange = { expanded -> modelMenu = expanded; viewModel.recordSettingsEvent("model_menu", if (expanded) "Открыт список моделей" else "Закрыт список моделей") }
+                ) {
+                    OutlinedTextField(
+                        value = modelId ?: if (providerModels.isEmpty()) "Нет доступных моделей" else "Не выбрана",
+                        onValueChange = {},
+                        readOnly = true,
+                        modifier = Modifier.menuAnchor().fillMaxWidth(),
+                        enabled = providerModels.isNotEmpty(),
+                        singleLine = true,
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modelMenu) }
+                    )
+                    ExposedDropdownMenu(expanded = modelMenu, onDismissRequest = { modelMenu = false }) {
+                        providerModels.forEach { model ->
+                            DropdownMenuItem(text = { Text(model.displayName) }, onClick = {
+                                viewModel.selectModel(model.modelId); modelMenu = false
+                            })
+                        }
+                    }
                 }
                 Text("Режим обработки")
-                OutlinedButton(onClick = { modeMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(modeLabel(mode)) }
-                DropdownMenu(modeMenu, { modeMenu = false }) {
-                    RouteMode.values().forEach { m -> DropdownMenuItem(text = { Text(modeLabel(m)) }, onClick = { viewModel.selectMode(m); modeMenu = false }) }
+                ExposedDropdownMenuBox(
+                    expanded = modeMenu,
+                    onExpandedChange = { expanded -> modeMenu = expanded; viewModel.recordSettingsEvent("route_mode_menu", if (expanded) "Открыт список режимов обработки" else "Закрыт список режимов обработки") }
+                ) {
+                    OutlinedTextField(
+                        value = modeLabel(mode), onValueChange = {}, readOnly = true,
+                        modifier = Modifier.menuAnchor().fillMaxWidth(), singleLine = true,
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modeMenu) }
+                    )
+                    ExposedDropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
+                        RouteMode.values().forEach { item ->
+                            DropdownMenuItem(text = { Text(modeLabel(item)) }, onClick = {
+                                viewModel.selectMode(item); modeMenu = false
+                            })
+                        }
+                    }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { settingsOpen = false }) { Text("Готово") } }
+        confirmButton = { TextButton(onClick = { viewModel.recordSettingsEvent("settings_closed", "Закрыто окно параметров запроса"); settingsOpen = false }) { Text("Готово") } }
     )
 
     renameTarget?.let { target -> AlertDialog(
@@ -133,6 +247,32 @@ fun ChatWorkspaceScreen(
         confirmButton = { TextButton(onClick = { viewModel.renameConversation(target.id, renameDraft); renameTarget = null }) { Text("Сохранить") } },
         dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Отмена") } }
     ) }
+    editMessageTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { editMessageTarget = null },
+            title = { Text("Редактировать сообщение") },
+            text = {
+                OutlinedTextField(
+                    value = editMessageDraft,
+                    onValueChange = { editMessageDraft = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                    maxLines = 8,
+                    label = { Text("Текст сообщения") }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = editMessageDraft.isNotBlank() && editMessageDraft.trim() != target.content,
+                    onClick = {
+                        viewModel.editUserMessage(target.id, editMessageDraft)
+                        editMessageTarget = null
+                    }
+                ) { Text("Сохранить") }
+            },
+            dismissButton = { TextButton(onClick = { editMessageTarget = null }) { Text("Отмена") } }
+        )
+    }
     deleteTarget?.let { target -> AlertDialog(
         onDismissRequest = { deleteTarget = null }, title = { Text("Удалить чат?") },
         text = { Text("Диалог и его сообщения будут удалены. Файлы в библиотеке сохранятся.") },
@@ -145,6 +285,49 @@ fun ChatWorkspaceScreen(
         confirmButton = { TextButton(onClick = { viewModel.createProject(projectDraft); projectDraft = ""; createProjectOpen = false }) { Text("Создать") } },
         dismissButton = { TextButton(onClick = { createProjectOpen = false }) { Text("Отмена") } }
     )
+
+    projectRenameTarget?.let { project ->
+        AlertDialog(
+            onDismissRequest = { projectRenameTarget = null },
+            title = { Text("Переименовать проект") },
+            text = {
+                OutlinedTextField(
+                    value = projectRenameDraft,
+                    onValueChange = { projectRenameDraft = it },
+                    label = { Text("Название проекта") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = projectRenameDraft.isNotBlank() && projectRenameDraft.trim() != project.name,
+                    onClick = {
+                        viewModel.renameProject(project.id, projectRenameDraft)
+                        projectRenameTarget = null
+                    }
+                ) { Text("Сохранить") }
+            },
+            dismissButton = { TextButton(onClick = { projectRenameTarget = null }) { Text("Отмена") } }
+        )
+    }
+
+    projectDeleteTarget?.let { project ->
+        AlertDialog(
+            onDismissRequest = { projectDeleteTarget = null },
+            title = { Text("Удалить проект?") },
+            text = {
+                Text("Проект «${project.name}» будет удалён. Чаты останутся в общем списке и не будут удалены.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteProject(project.id)
+                    if (projectFilter == project.id) projectFilter = null
+                    projectDeleteTarget = null
+                }) { Text("Удалить проект") }
+            },
+            dismissButton = { TextButton(onClick = { projectDeleteTarget = null }) { Text("Отмена") } }
+        )
+    }
     previewFile?.let { file -> AlertDialog(
         onDismissRequest = { previewFile = null }, title = { Text(file.displayName) },
         text = { Column {
@@ -198,8 +381,43 @@ fun ChatWorkspaceScreen(
                         Button(onClick = { createProjectOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("+ Новая группа проектов") }
                         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                             items(projects, key = { it.id }) { project ->
-                                OutlinedButton(onClick = { projectFilter = project.id; sidebarSection = "Чаты" }, modifier = Modifier.fillMaxWidth()) {
-                                    Column { Text(project.name); Text("${conversations.count { it.projectId == project.id }} чатов", style = MaterialTheme.typography.labelSmall) }
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { projectFilter = project.id; sidebarSection = "Чаты" },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Column(Modifier.fillMaxWidth()) {
+                                            Text(project.name)
+                                            Text("${conversations.count { it.projectId == project.id }} чатов", style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    Box {
+                                        TextButton(onClick = { projectMenuTarget = project.id }) { Text("⋮") }
+                                        DropdownMenu(
+                                            expanded = projectMenuTarget == project.id,
+                                            onDismissRequest = { projectMenuTarget = null }
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("Переименовать") },
+                                                onClick = {
+                                                    projectRenameDraft = project.name
+                                                    projectRenameTarget = project
+                                                    projectMenuTarget = null
+                                                }
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Удалить проект") },
+                                                onClick = {
+                                                    projectDeleteTarget = project
+                                                    projectMenuTarget = null
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -224,11 +442,15 @@ fun ChatWorkspaceScreen(
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onOpenMenu) { Text("☰") }
-                    Text(conversations.firstOrNull { it.id == selectedId }?.title?.takeIf(String::isNotBlank) ?: "Новый чат",
-                        style = MaterialTheme.typography.titleLarge)
+                    TextButton(onClick = onOpenMenu, modifier = Modifier.testTag("main-menu-button")) { Text("☰") }
+                    Text(
+                        conversations.firstOrNull { it.id == selectedId }?.title?.takeIf(String::isNotBlank) ?: "Новый чат",
+                        modifier = Modifier.testTag("selected-chat-title"),
+                        style = MaterialTheme.typography.titleLarge
+                    )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { handoffDialogOpen = true }, enabled = hasCoreOperationContext) { Text("В HODS") }
                     TextButton(onClick = { globalSearchOpen = true }) { Text("Поиск") }
                     TextButton(onClick = { exportMenuOpen = true }, enabled = selectedId != null) { Text("Экспорт") }
                     DropdownMenu(exportMenuOpen, { exportMenuOpen = false }) {
@@ -238,11 +460,11 @@ fun ChatWorkspaceScreen(
                             })
                         }
                     }
-                    TextButton(onClick = { settingsOpen = true }) { Text("⚙", style = MaterialTheme.typography.headlineSmall) }
+                    TextButton(onClick = { viewModel.recordSettingsEvent("settings_opened", "Открыто окно параметров запроса"); settingsOpen = true }) { Text("⚙", style = MaterialTheme.typography.headlineSmall) }
                 }
             }
             if (attachments.isNotEmpty()) {
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 160.dp)) {
+                LazyColumn(Modifier.fillMaxWidth().height(62.dp)) {
                     items(attachments, key = { it.id }) { file ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = { previewFile = file }, modifier = Modifier.weight(1f)) { Text("📎 ${file.displayName}", maxLines = 1) }
@@ -262,6 +484,12 @@ fun ChatWorkspaceScreen(
                             Spacer(Modifier.height(4.dp))
                             SelectionContainer { Text(message.content) }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                if (user) {
+                                    TextButton(onClick = {
+                                        editMessageTarget = message
+                                        editMessageDraft = message.content
+                                    }) { Text("Редактировать") }
+                                }
                                 TextButton(onClick = { clipboard.setText(AnnotatedString(message.content)) }) {
                                     Text("Копировать")
                                 }

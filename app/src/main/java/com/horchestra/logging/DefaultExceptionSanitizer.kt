@@ -4,7 +4,7 @@ package com.horchestra.logging
 class DefaultExceptionSanitizer : ExceptionSanitizer {
     private val urlQueryRegex = Regex("""([?&][\w.\-]+=)[^\s&"']+""")
     private val credentialRegex = Regex(
-        """(?i)(authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|cookie|rquid)\s*["']?\s*[:=]\s*["']?[^,\s}"']+"""
+        """(?i)(authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|token|secret|password|passwd|cookie|rquid)\s*["']?\s*[:=]\s*["']?[^,\s}"']+"""
     )
     private val bearerTokenRegex = Regex("""(?i)\bBearer\s+[A-Za-z0-9._~+/-]+=*""")
     private val opaqueTokenRegex = Regex("""(?<![A-Za-z0-9])[A-Za-z0-9_-]{28,}(?![A-Za-z0-9])""")

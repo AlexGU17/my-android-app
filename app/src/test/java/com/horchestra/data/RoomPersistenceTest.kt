@@ -6,6 +6,8 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.horchestra.data.repository.RoomConversationRepository
+import com.horchestra.data.ChatProjectEntity
+import com.horchestra.data.ChatAttachmentEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -96,6 +98,91 @@ class RoomPersistenceTest : BoundedTest() {
 
         assertNull(conversations.getConversation(chat.id))
         assertTrue(conversations.getMessages(chat.id).isEmpty())
+    }
+
+    @Test
+    fun chatRenameAndMoveBetweenProjectsPersist() = runBlocking {
+        val chat = conversations.createConversation("Original title", 100L)
+        val firstProject = ChatProjectEntity("project-a", "Project A", 90L)
+        val secondProject = ChatProjectEntity("project-b", "Project B", 91L)
+        db.chatProjectDao().insert(firstProject)
+        db.chatProjectDao().insert(secondProject)
+
+        conversations.renameConversation(chat.id, "Renamed title")
+        conversations.moveToProject(chat.id, firstProject.id)
+        assertEquals("Renamed title", conversations.getConversation(chat.id)?.title)
+        assertEquals(firstProject.id, conversations.getConversation(chat.id)?.projectId)
+
+        conversations.moveToProject(chat.id, secondProject.id)
+        assertEquals(secondProject.id, conversations.getConversation(chat.id)?.projectId)
+        conversations.moveToProject(chat.id, null)
+        assertNull(conversations.getConversation(chat.id)?.projectId)
+    }
+
+    @Test
+    fun editUserMessagePersistsAndDoesNotAllowEditingAssistantMessages() = runBlocking {
+        val chat = conversations.createConversation("Editable chat", 100L)
+        conversations.appendMessage(chat.id, null, "user", "Original question", 110L)
+        conversations.appendMessage(chat.id, null, "assistant", "Original answer", 120L)
+        val messages = conversations.getMessages(chat.id)
+
+        conversations.editUserMessage(messages.first { it.role == "user" }.id, "Updated question")
+
+        assertEquals("Updated question", conversations.getMessages(chat.id).first { it.role == "user" }.content)
+        val assistantId = messages.first { it.role == "assistant" }.id
+        assertTrue(runCatching { conversations.editUserMessage(assistantId, "Changed answer") }.isFailure)
+        assertEquals("Original answer", conversations.getMessages(chat.id).first { it.role == "assistant" }.content)
+        assertTrue(runCatching { conversations.editUserMessage(messages.first().id, "   ") }.isFailure)
+    }
+
+    @Test
+    fun projectRenameAndDeleteDetachChatsWithoutDeletingThem() = runBlocking {
+        val chat = conversations.createConversation("Keep this chat", 100L)
+        val project = ChatProjectEntity("project-1", "Old name", 90L)
+        db.chatProjectDao().insert(project)
+        conversations.moveToProject(chat.id, project.id)
+
+        db.chatProjectDao().rename(project.id, "New name")
+        assertEquals("New name", db.chatProjectDao().observeAll().first().single().name)
+
+        db.chatProjectDao().detachConversations(project.id)
+        db.chatProjectDao().delete(project.id)
+
+        assertTrue(db.chatProjectDao().observeAll().first().isEmpty())
+        assertNotNull(conversations.getConversation(chat.id))
+        assertNull(conversations.getConversation(chat.id)?.projectId)
+    }
+
+    @Test
+    fun deletingChatAttachmentsDoesNotDeleteAttachmentsFromOtherChats() = runBlocking {
+        val first = conversations.createConversation("First", 100L)
+        val second = conversations.createConversation("Second", 101L)
+        db.chatAttachmentDao().insert(ChatAttachmentEntity(
+            "attachment-1", first.id, "one.txt", "text/plain", "/tmp/one.txt", 3L, "one", 110L
+        ))
+        db.chatAttachmentDao().insert(ChatAttachmentEntity(
+            "attachment-2", second.id, "two.txt", "text/plain", "/tmp/two.txt", 3L, "two", 111L
+        ))
+
+        db.chatAttachmentDao().deleteForConversation(first.id)
+
+        assertTrue(db.chatAttachmentDao().getForConversation(first.id).isEmpty())
+        assertEquals("attachment-2", db.chatAttachmentDao().getForConversation(second.id).single().id)
+        assertNotNull(conversations.getConversation(second.id))
+    }
+
+    @Test
+    fun globalSearchFindsMessagesAndExtractedAttachmentTextAcrossChats() = runBlocking {
+        val chat = conversations.createConversation("Searchable chat", 100L)
+        conversations.appendMessage(chat.id, null, "user", "UniqueProjectTerm in history", 110L)
+        db.chatAttachmentDao().insert(ChatAttachmentEntity(
+            "search-attachment", chat.id, "notes.txt", "text/plain", "/tmp/notes.txt", 4L, "UniqueFileTerm", 120L
+        ))
+
+        assertEquals("UniqueProjectTerm in history", db.conversationMessageDao()
+            .searchAllConversations("UniqueProjectTerm").single().content)
+        assertEquals("UniqueFileTerm", db.chatAttachmentDao()
+            .searchAllAttachments("UniqueFileTerm").single().extractedText)
     }
 
     @Test

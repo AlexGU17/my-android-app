@@ -1,0 +1,544 @@
+openapi: 3.1.0
+info:
+  title: HODS Agent Service API
+  version: 1.0.0
+  description: |
+    Versioned HTTPS API for the HODS Agent Service running as a systemd service
+    on Astra Linux SE 1.8.6. Android H-Orchestra is the controlling client.
+    All execution requests carry the immutable Core/HODS operation_id.
+servers:
+  - url: https://{agentHost}:{port}/api/v1
+    variables:
+      agentHost:
+        default: 127.0.0.1
+      port:
+        default: "9443"
+security:
+  - AgentBearer: []
+tags:
+  - name: Pairing
+  - name: Health
+  - name: Agent
+  - name: Execution
+paths:
+  /pair:
+    post:
+      tags: [Pairing]
+      operationId: pairController
+      security: []
+      summary: Pair H-Orchestra controller with this Agent
+      description: |
+        The user obtains a short-lived, single-use pairing code from the Agent
+        console and enters it in H-Orchestra. The Agent validates the code,
+        binds the controller public key and returns a one-time credential.
+        TLS server certificate fingerprint must be explicitly confirmed/pinned
+        by the user before credentials are sent.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PairRequest'
+      responses:
+        '201':
+          description: Controller paired; credential is returned once only.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PairResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Pairing code is invalid, expired or already used.
+        '409':
+          description: Agent is already paired and requires explicit re-pairing.
+        '429':
+          description: Pairing rate limit exceeded.
+  /health:
+    get:
+      tags: [Health]
+      operationId: getHealth
+      security: []
+      summary: Read service health without exposing secrets
+      responses:
+        '200':
+          description: Service health.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+  /agents/register:
+    post:
+      tags: [Agent]
+      operationId: registerAgent
+      summary: Register Agent identity and capabilities
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AgentRegistration'
+      responses:
+        '200':
+          description: Agent registration accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentRegistrationResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /agents/heartbeat:
+    post:
+      tags: [Agent]
+      operationId: sendHeartbeat
+      summary: Update liveness and current Agent state
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HeartbeatRequest'
+      responses:
+        '200':
+          description: Heartbeat accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HeartbeatResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /executions:
+    post:
+      tags: [Execution]
+      operationId: submitExecution
+      summary: Submit an idempotent, policy-bound execution request
+      description: |
+        The Agent must persist execution_id before starting any side effect.
+        Repeating the same execution_id with the same request returns the
+        existing execution; reusing it with a different payload returns 409.
+        The service validates the signed/persisted policy snapshot and never
+        treats free-form model text as an executable shell command.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExecutionRequest'
+      responses:
+        '202':
+          description: Execution accepted or already queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionStatus'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Idempotency key reused with a different request.
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /executions/{executionId}:
+    get:
+      tags: [Execution]
+      operationId: getExecution
+      summary: Read current execution state
+      parameters:
+        - $ref: '#/components/parameters/ExecutionId'
+      responses:
+        '200':
+          description: Current execution state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Execution not found.
+  /executions/{executionId}/cancel:
+    post:
+      tags: [Execution]
+      operationId: cancelExecution
+      summary: Request cancellation and termination of the child process tree
+      parameters:
+        - $ref: '#/components/parameters/ExecutionId'
+      responses:
+        '202':
+          description: Cancellation accepted; final state is reported asynchronously.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Execution not found.
+        '409':
+          description: Execution is already terminal.
+  /executions/{executionId}/result:
+    get:
+      tags: [Execution]
+      operationId: getExecutionResult
+      summary: Read the validated execution result
+      parameters:
+        - $ref: '#/components/parameters/ExecutionId'
+      responses:
+        '200':
+          description: Final execution result.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionResult'
+        '202':
+          description: Execution has not reached a terminal state.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Execution or result not found.
+components:
+  securitySchemes:
+    AgentBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+  parameters:
+    ExecutionId:
+      name: executionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    BadRequest:
+      description: Invalid request.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Unauthorized:
+      description: Missing, expired or revoked controller credential.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    ValidationError:
+      description: Request schema or policy validation failed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+  schemas:
+    PairRequest:
+      type: object
+      additionalProperties: false
+      required: [pairing_code, controller_id, controller_public_key, key_algorithm]
+      properties:
+        pairing_code:
+          type: string
+          minLength: 8
+          maxLength: 64
+          writeOnly: true
+        controller_id:
+          type: string
+          format: uuid
+        controller_public_key:
+          type: string
+          description: Base64-encoded public key; private key is never transmitted.
+        key_algorithm:
+          type: string
+          enum: [Ed25519]
+    PairResponse:
+      type: object
+      additionalProperties: false
+      required: [agent_id, credential, credential_expires_at, server_fingerprint]
+      properties:
+        agent_id:
+          type: string
+          format: uuid
+        credential:
+          type: string
+          writeOnly: true
+          description: One-time returned controller credential; store in Android Keystore.
+        credential_expires_at:
+          type: string
+          format: date-time
+        server_fingerprint:
+          type: string
+          description: TLS certificate fingerprint to pin and display for confirmation.
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status, api_version, service_version, timestamp]
+      properties:
+        status:
+          type: string
+          enum: [READY, DEGRADED, NOT_READY]
+        api_version:
+          type: string
+          const: "v1"
+        service_version:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+    AgentRegistration:
+      type: object
+      additionalProperties: false
+      required: [agent_id, runtime_id, platform, os_release, capabilities, service_version]
+      properties:
+        agent_id:
+          type: string
+          format: uuid
+        runtime_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        platform:
+          type: string
+          const: LINUX
+        os_release:
+          type: string
+          const: "Astra Linux SE 1.8.6"
+        capabilities:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            enum: [WORKSPACE_INSPECT, CODE_CHANGE, BUILD, TEST, SNAPSHOT_CREATE, SNAPSHOT_RESTORE]
+        service_version:
+          type: string
+    AgentRegistrationResponse:
+      type: object
+      additionalProperties: false
+      required: [accepted, heartbeat_interval_seconds]
+      properties:
+        accepted:
+          type: boolean
+          const: true
+        heartbeat_interval_seconds:
+          type: integer
+          minimum: 5
+          maximum: 300
+    HeartbeatRequest:
+      type: object
+      additionalProperties: false
+      required: [agent_id, runtime_id, state, active_execution_ids, timestamp]
+      properties:
+        agent_id:
+          type: string
+          format: uuid
+        runtime_id:
+          type: string
+        state:
+          type: string
+          enum: [IDLE, BUSY, DEGRADED]
+        active_execution_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        timestamp:
+          type: string
+          format: date-time
+    HeartbeatResponse:
+      type: object
+      additionalProperties: false
+      required: [accepted, server_time, commands]
+      properties:
+        accepted:
+          type: boolean
+          const: true
+        server_time:
+          type: string
+          format: date-time
+        commands:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [type]
+            properties:
+              type:
+                type: string
+                enum: [NONE, RE_REGISTER, ROTATE_CREDENTIAL]
+    ExecutionRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - schema_version
+        - execution_id
+        - operation_id
+        - task_id
+        - project_id
+        - agent_id
+        - action
+        - workspace_ref
+        - parameters
+        - timeout_seconds
+        - policy_snapshot
+      properties:
+        schema_version:
+          type: integer
+          const: 1
+        execution_id:
+          type: string
+          format: uuid
+        operation_id:
+          type: string
+          format: uuid
+        task_id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        agent_id:
+          type: string
+          format: uuid
+        action:
+          type: string
+          enum: [WORKSPACE_INSPECT, CODE_CHANGE, BUILD, TEST, SNAPSHOT_CREATE, SNAPSHOT_RESTORE]
+        workspace_ref:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Opaque Agent-managed workspace reference; never an arbitrary filesystem path.
+        parameters:
+          type: object
+          description: Action-specific schema validated by the Agent; arbitrary shell commands are forbidden.
+          additionalProperties: true
+        timeout_seconds:
+          type: integer
+          minimum: 1
+          maximum: 86400
+        policy_snapshot:
+          type: object
+          additionalProperties: false
+          required: [policy_id, policy_version, allowed_actions, approval_id]
+          properties:
+            policy_id:
+              type: string
+            policy_version:
+              type: integer
+              minimum: 1
+            allowed_actions:
+              type: array
+              uniqueItems: true
+              items:
+                type: string
+                enum: [WORKSPACE_INSPECT, CODE_CHANGE, BUILD, TEST, SNAPSHOT_CREATE, SNAPSHOT_RESTORE]
+            approval_id:
+              type: string
+              description: Approval reference issued by HODS; empty only for actions not requiring approval.
+    ExecutionStatus:
+      type: object
+      additionalProperties: false
+      required: [execution_id, operation_id, task_id, agent_id, state, updated_at]
+      properties:
+        execution_id:
+          type: string
+          format: uuid
+        operation_id:
+          type: string
+          format: uuid
+        task_id:
+          type: string
+          format: uuid
+        agent_id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum: [QUEUED, ACCEPTED, PREPARING, RUNNING, COLLECTING_RESULT, SUCCEEDED, FAILED, CANCELLED, TIMED_OUT, REJECTED, WAITING_APPROVAL, RECOVERY_REQUIRED]
+        progress_percent:
+          type: integer
+          minimum: 0
+          maximum: 100
+        updated_at:
+          type: string
+          format: date-time
+        safe_message:
+          type: string
+          maxLength: 512
+    ExecutionResult:
+      type: object
+      additionalProperties: false
+      required: [execution_id, operation_id, task_id, action, final_state, started_at, finished_at, result_summary]
+      properties:
+        execution_id:
+          type: string
+          format: uuid
+        operation_id:
+          type: string
+          format: uuid
+        task_id:
+          type: string
+          format: uuid
+        action:
+          type: string
+          enum: [WORKSPACE_INSPECT, CODE_CHANGE, BUILD, TEST, SNAPSHOT_CREATE, SNAPSHOT_RESTORE]
+        final_state:
+          type: string
+          enum: [SUCCEEDED, FAILED, CANCELLED, TIMED_OUT, REJECTED]
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        exit_code:
+          type: integer
+        result_summary:
+          type: string
+          maxLength: 2048
+        artifacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArtifactReference'
+    ArtifactReference:
+      type: object
+      additionalProperties: false
+      required: [artifact_id, artifact_type, size_bytes, sha256]
+      properties:
+        artifact_id:
+          type: string
+          format: uuid
+        artifact_type:
+          type: string
+          enum: [PATCH, BUILD_LOG, TEST_REPORT, SNAPSHOT, OTHER]
+        size_bytes:
+          type: integer
+          minimum: 0
+        sha256:
+          type: string
+          pattern: '^[a-fA-F0-9]{64}$'
+        download_path:
+          type: string
+          description: Relative authenticated API path; never an arbitrary URL.
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, message, correlation_id]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+          maxLength: 512
+        correlation_id:
+          type: string
+          format: uuid

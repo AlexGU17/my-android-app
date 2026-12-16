@@ -6,11 +6,15 @@ on:
       - build/h-orchestra-apk-2026-12-10
       - integration/h-orchestra-unified-2026-12-10
       - feature/stage-1-core-stabilization
-      - feature/chat-context-multimodel-attachments
+      - feature/h-orchestra-logging-system-2.0
+      - fix/apk-artifact-verification-2026-12-15
+      - release/h-orchestra-complete-2026-12-15
   pull_request:
     branches:
       - build/h-orchestra-apk-2026-12-10
       - integration/h-orchestra-unified-2026-12-10
+      - feature/h-orchestra-logging-system-2.0
+      - release/h-orchestra-complete-2026-12-15
   workflow_dispatch:
 
 permissions:
@@ -24,10 +28,10 @@ concurrency:
 jobs:
   build:
     name: Verify and build APK
-    # PR emulator-only fixes must not repeat the already successful APK build.
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/build/') || startsWith(github.ref, 'refs/heads/integration/') || github.ref == 'refs/heads/feature/stage-1-core-stabilization' || github.ref == 'refs/heads/feature/chat-context-multimodel-attachments'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      apk_sha256: ${{ steps.apk_integrity.outputs.sha256 }}
 
     steps:
       - name: Checkout source
@@ -131,24 +135,41 @@ jobs:
           done
 
       - name: Verify debug APK integrity
+        id: apk_integrity
+        shell: bash
         run: |
           set -euo pipefail
           APK="app/build/outputs/apk/debug/app-debug.apk"
-          test -s "$APK"
-          unzip -t "$APK"
+          test -f "$APK" || { echo "APK is missing: $APK" >&2; exit 1; }
+          test -s "$APK" || { echo "APK is empty" >&2; exit 1; }
           APK_SIZE="$(stat -c '%s' "$APK")"
-          test "$APK_SIZE" -gt 0
+          if [ "$APK_SIZE" -lt 50000000 ]; then
+            echo "APK is suspiciously small: ${APK_SIZE} bytes (minimum 50 MB)" >&2
+            exit 1
+          fi
+          unzip -t "$APK"
+          unzip -Z1 "$APK" | grep -qx 'AndroidManifest.xml'
+          unzip -Z1 "$APK" | grep -Eq '^classes([0-9]+)?\.dex$'
+          APK_ANALYZER="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          test -x "$APK_ANALYZER"
+          test -x "$APKSIGNER"
+          APPLICATION_ID="$("$APK_ANALYZER" manifest application-id "$APK")"
+          test "$APPLICATION_ID" = "app.horchestra" || { echo "Unexpected applicationId: $APPLICATION_ID" >&2; exit 1; }
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          APK_SHA256="$(sha256sum "$APK" | awk '{print $1}')"
+          echo "sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
           echo "APK size: ${APK_SIZE} bytes"
-          sha256sum "$APK"
+          echo "APK SHA-256: ${APK_SHA256}"
 
-      - name: Upload APK
-        if: success()
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: H-Orchestra-debug-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+          compression-level: 0
 
       - name: Upload test and lint reports
         if: always()
@@ -160,6 +181,53 @@ jobs:
             app/build/test-results/**
           if-no-files-found: ignore
           retention-days: 14
+
+  
+  verify-published-apk:
+    name: Download and verify published APK artifact
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Set up Android SDK for published APK verification
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+      - name: Install Android 35 build tools for signature verification
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Download APK artifact from GitHub Actions
+        uses: actions/download-artifact@v4
+        with:
+          name: H-Orchestra-debug-APK
+          path: downloaded-apk
+
+      - name: Verify downloaded APK and archive extraction
+        shell: bash
+        env:
+          EXPECTED_SHA256: ${{ needs.build.outputs.apk_sha256 }}
+        run: |
+          set -euo pipefail
+          APK="downloaded-apk/app-debug.apk"
+          test -f "$APK" || { echo "Downloaded artifact does not contain app-debug.apk" >&2; find downloaded-apk -maxdepth 2 -type f -print; exit 1; }
+          test -s "$APK"
+          APK_SIZE="$(stat -c '%s' "$APK")"
+          if [ "$APK_SIZE" -lt 50000000 ]; then
+            echo "Downloaded APK is suspiciously small: ${APK_SIZE} bytes" >&2
+            exit 1
+          fi
+          unzip -t "$APK"
+          ACTUAL_SHA256="$(sha256sum "$APK" | awk '{print $1}')"
+          test -n "$EXPECTED_SHA256"
+          if [ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]; then
+            echo "Downloaded APK SHA-256 mismatch" >&2
+            echo "Expected: $EXPECTED_SHA256"
+            echo "Actual:   $ACTUAL_SHA256"
+            exit 1
+          fi
+          echo "Published artifact download and extraction verified."
+          echo "APK size: ${APK_SIZE} bytes"
+          echo "APK SHA-256: ${ACTUAL_SHA256}"
 
   android-onnx-instrumented:
     name: Real ONNX Runtime inference on Android API 35
@@ -531,6 +599,19 @@ jobs:
             exit 1
           fi
 
+          echo "Running chat drawer UI, concrete chat selection, and persisted user-event tests."
+          set +e
+          adb -s emulator-5554 shell am instrument -w -r \
+            -e class com.horchestra.presentation.ChatDrawerUiTest \
+            app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/chat-drawer-ui-instrumentation.log"
+          ui_rc=${PIPESTATUS[0]}
+          set -e
+          echo "Chat drawer UI instrumentation exit code: $ui_rc"
+          if [[ "$ui_rc" -ne 0 ]] || ! grep -Fq "OK (2 tests)" "$RUNNER_TEMP/horchestra-emulator/chat-drawer-ui-instrumentation.log"; then
+            echo "Chat drawer UI tests did not report two clean passes." >&2
+            exit 1
+          fi
+
       - name: Collect emulator diagnostics
         if: always()
         timeout-minutes: 3
@@ -589,3 +670,4 @@ jobs:
             ${{ runner.temp }}/horchestra-emulator/**
           if-no-files-found: ignore
           retention-days: 14
+

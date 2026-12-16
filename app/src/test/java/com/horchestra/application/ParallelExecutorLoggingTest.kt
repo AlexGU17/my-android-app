@@ -4,6 +4,11 @@ import com.horchestra.BoundedTest
 import com.horchestra.domain.ErrorCode
 import com.horchestra.domain.LogLevel
 import com.horchestra.logging.DefaultExceptionSanitizer
+import com.horchestra.logging.CentralLoggingManager
+import com.horchestra.logging.LogEvent
+import com.horchestra.data.LogEventEntity
+import com.horchestra.data.LogOperationEntity
+import com.horchestra.logging.OperationId
 import com.horchestra.logging.ErrorLogManager
 import com.horchestra.logging.ExportFormat
 import com.horchestra.logging.ExportResult
@@ -25,32 +30,48 @@ import org.junit.Test
 class ParallelExecutorLoggingTest : BoundedTest() {
     @Test fun streamingExecutionPreservesOperationCorrelation() = runBlocking {
         val provider = CorrelatedProvider()
-        val executor = DefaultParallelExecutor(SingleProviderManager(provider), RecordingErrorLogManager(), DefaultExceptionSanitizer(), "test")
-        val request = request(provider.providerId).copy(requestId = "attempt-1", operationId = "operation-1")
+        val central = RecordingCentralLoggingManager()
+        val operationId = OperationId.create()
+        val executor = DefaultParallelExecutor(
+            SingleProviderManager(provider), RecordingErrorLogManager(), DefaultExceptionSanitizer(),
+            "test", centralLoggingManager = central
+        )
+        val request = request(provider.providerId).copy(requestId = "attempt-1", operationId = operationId.value)
         val ready = mutableListOf<LLMResponse>()
 
         val result = executor.executeStreaming(listOf(request), onDelta = { _, _ -> }) { ready += it }
 
         assertEquals("attempt-1", result.single().requestId)
-        assertEquals("operation-1", result.single().operationId)
-        assertEquals("operation-1", ready.single().operationId)
+        assertEquals(operationId.value, result.single().operationId)
+        assertEquals(operationId.value, ready.single().operationId)
+        assertEquals(operationId, central.events.single().operationId)
+        assertEquals("provider.request.success", central.events.single().eventName)
     }
 
     @Test fun missingProviderIsReturnedAsErrorAndLogged() = runBlocking {
         val logs = RecordingErrorLogManager()
-        val executor = DefaultParallelExecutor(EmptyProviderManager, logs, DefaultExceptionSanitizer(), "test")
+        val central = RecordingCentralLoggingManager()
+        val executor = DefaultParallelExecutor(
+            EmptyProviderManager, logs, DefaultExceptionSanitizer(), "test",
+            centralLoggingManager = central
+        )
 
         val result = executor.execute(listOf(request("missing")))
 
         assertEquals(ResponseStatus.ERROR, result.single().status)
         assertEquals(ErrorCode.PROVIDER_UNAVAILABLE, logs.entries.single().errorCode)
         assertEquals("ParallelExecutor", logs.entries.single().component)
+        assertEquals("provider.request.error", central.events.single().eventName)
     }
 
     @Test fun providerExceptionIsLoggedWithoutExposingRawSecret() = runBlocking {
         val logs = RecordingErrorLogManager()
+        val central = RecordingCentralLoggingManager()
         val provider = ThrowingProvider()
-        val executor = DefaultParallelExecutor(SingleProviderManager(provider), logs, DefaultExceptionSanitizer(), "test")
+        val executor = DefaultParallelExecutor(
+            SingleProviderManager(provider), logs, DefaultExceptionSanitizer(), "test",
+            centralLoggingManager = central
+        )
 
         val result = executor.execute(listOf(request(provider.providerId)))
 
@@ -58,6 +79,7 @@ class ParallelExecutorLoggingTest : BoundedTest() {
         assertEquals(ErrorCode.UNKNOWN_ERROR, logs.entries.single().errorCode)
         assertTrue(logs.entries.single().sanitizedExceptionMessage.orEmpty().contains("***"))
         assertTrue(!logs.entries.single().sanitizedExceptionMessage.orEmpty().contains("sampleCredentialValue01234567890123456789"))
+        assertEquals("provider.request.error", central.events.single().eventName)
     }
 
     private fun request(providerId: String) = LLMRequest(
@@ -99,6 +121,34 @@ private class ThrowingProvider : LLMProvider {
         throw IllegalStateException("api_key=sampleCredentialValue01234567890123456789")
     }
     override suspend fun testConnection() = ConnectionResult(providerId, false)
+}
+
+
+private class RecordingCentralLoggingManager : CentralLoggingManager {
+    val events = mutableListOf<LogEvent>()
+    override suspend fun emit(event: LogEvent) { events += event }
+    override suspend fun emitCritical(event: LogEvent) { events += event }
+    override suspend fun eventsForOperation(operationId: OperationId) = events.filter { it.operationId == operationId }.map {
+        LogEventEntity(
+            eventId = it.eventId, operationId = it.operationId.value, timestamp = it.timestamp,
+            level = it.level.name, category = it.category.name, component = it.component,
+            eventName = it.eventName, message = it.message, status = it.status.name,
+            parentEventId = it.parentEventId, parentOperationId = it.parentOperationId?.value, traceId = it.traceId, spanId = it.spanId,
+            requestId = it.requestId, conversationId = it.conversationId, projectId = it.projectId,
+            taskId = it.taskId, agentId = it.agentId, providerId = it.providerId, modelId = it.modelId,
+            buildId = it.buildId, testExecutionId = it.testExecutionId, gitOperationId = it.gitOperationId,
+            durationMs = it.durationMs, errorCode = it.errorCode, exceptionClass = it.exceptionClass,
+            operationStage = it.operationStage, attributesJson = "{}", schemaVersion = it.schemaVersion
+        )
+    }
+    override suspend fun recentOperations(limit: Int) = emptyList<LogOperationEntity>()
+    override suspend fun distinctComponents() = emptyList<String>()
+    override suspend fun distinctProviders() = emptyList<String>()
+    override suspend fun search(
+        from: Long, to: Long, operationId: OperationId?, component: String?,
+        category: com.horchestra.logging.LogEventCategory?, level: LogLevel?,
+        providerId: String?, limit: Int
+    ) = emptyList<LogEventEntity>()
 }
 
 private class RecordingErrorLogManager : ErrorLogManager {

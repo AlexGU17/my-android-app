@@ -1,5 +1,11 @@
 package com.horchestra.hods.di
 
+import com.horchestra.logging.CentralLoggingManager
+import com.horchestra.logging.ExceptionSanitizer
+import com.horchestra.data.AppDatabase
+import com.horchestra.hods.data.repository.HodsAuditLogger
+import com.horchestra.hods.security.HodsAuthorizationGate
+import com.horchestra.hods.security.HodsWriteAuthorizer
 import com.horchestra.hods.data.dao.DevelopmentProjectDao
 import com.horchestra.hods.data.dao.DevelopmentTaskDao
 import com.horchestra.hods.data.repository.DefaultDevelopmentProjectRepository
@@ -18,11 +24,28 @@ object HodsDataModule {
 
     @Provides
     @Singleton
+    fun provideHodsAuditLogger(
+        database: AppDatabase,
+        centralLoggingManager: CentralLoggingManager,
+        sanitizer: ExceptionSanitizer
+    ): HodsAuditLogger = HodsAuditLogger(database, centralLoggingManager, sanitizer)
+
+    @Provides
+    @Singleton
+    fun provideHodsAuthorizationGate(auditLogger: HodsAuditLogger): HodsAuthorizationGate =
+        HodsAuthorizationGate(auditLogger)
+
+    @Provides
+    @Singleton
+    fun provideHodsWriteAuthorizer(gate: HodsAuthorizationGate): HodsWriteAuthorizer = gate
+
+    @Provides
+    @Singleton
     fun provideDevelopmentProjectRepository(dao: DevelopmentProjectDao): DevelopmentProjectRepository =
         DefaultDevelopmentProjectRepository(dao)
 
     @Provides
     @Singleton
-    fun provideDevelopmentTaskRepository(dao: DevelopmentTaskDao): DevelopmentTaskRepository =
-        DefaultDevelopmentTaskRepository(dao)
+    fun provideDevelopmentTaskRepository(dao: DevelopmentTaskDao, centralLoggingManager: CentralLoggingManager): DevelopmentTaskRepository =
+        DefaultDevelopmentTaskRepository(dao, centralLoggingManager)
 }

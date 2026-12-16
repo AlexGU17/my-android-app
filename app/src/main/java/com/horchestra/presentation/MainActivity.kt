@@ -15,12 +15,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.platform.testTag
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.horchestra.BuildConfig
 import com.horchestra.data.ChatAttachmentEntity
 import com.horchestra.data.ChatProjectEntity
 import com.horchestra.data.ConversationEntity
-import com.horchestra.hods.presentation.GitConnectionScreen
+import com.horchestra.hods.presentation.DevelopmentWorkspace
 import com.horchestra.presentation.chat.ChatWorkspaceScreen
 import com.horchestra.presentation.chat.ChatWorkspaceViewModel
 import com.horchestra.presentation.diagnostics.DiagnosticsScreen
@@ -46,14 +52,32 @@ class MainActivity : ComponentActivity() {
 private fun HOrchestraApp() {
     val chatViewModel: ChatWorkspaceViewModel = hiltViewModel()
     val conversations by chatViewModel.conversationList.collectAsStateWithLifecycle()
+    val selectedConversationId by chatViewModel.selectedId.collectAsStateWithLifecycle()
     val projects by chatViewModel.projects.collectAsStateWithLifecycle()
     val library by chatViewModel.library.collectAsStateWithLifecycle()
     var destination by rememberSaveable { mutableStateOf(MainDestination.CHATS) }
     var selectedLibraryFile by remember { mutableStateOf<ChatAttachmentEntity?>(null) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
+    val drawerScope = rememberCoroutineScope()
+
+    // Execute each transition directly against the single source of truth.
+    // ModalNavigationDrawer handles back/scrim gestures on the same DrawerState.
+    // Avoid mirroring targetValue into a second mutable flag: competing effects
+    // could cancel or reverse a close requested by a navigation/chat callback.
+    val openDrawer: () -> Unit = {
+        drawerScope.launch { drawerState.open() }
+    }
+    val closeDrawer: () -> Unit = {
+        drawerScope.launch { drawerState.close() }
+    }
+    var aboutOpen by rememberSaveable { mutableStateOf(false) }
 
     ModalNavigationDrawer(
+        modifier = Modifier.fillMaxSize().testTag(
+            if (drawerState.currentValue == DrawerValue.Closed &&
+                drawerState.targetValue == DrawerValue.Closed
+            ) "main-drawer-closed" else "main-drawer-open"
+        ),
         drawerState = drawerState,
         gesturesEnabled = true,
         scrimColor = MaterialTheme.colorScheme.scrim.copy(alpha = 0.48f),
@@ -65,46 +89,78 @@ private fun HOrchestraApp() {
                 HOrchestraDrawer(
                     destination = destination,
                     conversations = conversations,
+                    selectedConversationId = selectedConversationId,
                     onNavigate = { target ->
+                        chatViewModel.recordUiEvent("navigation", "Переход в раздел: " + target.label)
                         destination = target
-                        scope.launch { drawerState.close() }
+                        closeDrawer()
                     },
                     onSelectChat = { chat ->
-                        chatViewModel.selectConversation(chat.id)
-                        destination = MainDestination.CHATS
-                        scope.launch { drawerState.close() }
+                        // Record the selection before waiting for the drawer animation.
+                        // The event must not depend on UI transition timing; the chat
+                        // workspace can safely update behind the modal drawer.
+                        drawerScope.launch {
+                            try {
+                                // Do not expose Diagnostics navigation until the selection
+                                // event has been committed to Room.
+                                chatViewModel.selectConversationAndAwait(chat.id)
+                            } finally {
+                                drawerState.close()
+                                destination = MainDestination.CHATS
+                            }
+                        }
                     },
                     onNewChat = {
                         chatViewModel.createConversation()
                         destination = MainDestination.CHATS
-                        scope.launch { drawerState.close() }
-                    }
+                        closeDrawer()
+                    },
+                    onAbout = { aboutOpen = true }
                 )
             }
         }
     ) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            if (destination == MainDestination.CHATS) {
-                ChatWorkspaceScreen(
-                    viewModel = chatViewModel,
-                    showSidebarControls = false,
-                    onOpenMenu = { scope.launch { drawerState.open() } }
-                )
-            } else {
-                DrawerPage(destination.label, onOpenMenu = { scope.launch { drawerState.open() } }) {
-                    when (destination) {
-                        MainDestination.LIBRARY -> LibraryWorkspace(library) { selectedLibraryFile = it }
-                        MainDestination.PROJECTS -> ProjectsWorkspace(projects, conversations)
-                        MainDestination.MODELS -> ProviderSetupScreen()
-                        MainDestination.EMBEDDINGS -> EmbeddingModelSetupScreen()
-                        MainDestination.DEVELOPMENT -> GitConnectionScreen()
-                        MainDestination.DIAGNOSTICS -> DiagnosticsScreen()
-                        MainDestination.SETTINGS -> SettingsWorkspace()
-                        MainDestination.CHATS -> Unit
+            Box(Modifier.fillMaxSize()) {
+                if (destination == MainDestination.CHATS) {
+                    ChatWorkspaceScreen(
+                        viewModel = chatViewModel,
+                        showSidebarControls = false,
+                        onOpenMenu = { openDrawer(); chatViewModel.recordUiEvent("menu_opened", "Открыто главное меню") }
+                    )
+                } else {
+                    DrawerPage(destination.label, onOpenMenu = openDrawer) {
+                        when (destination) {
+                            MainDestination.LIBRARY -> LibraryWorkspace(library) { selectedLibraryFile = it }
+                            MainDestination.PROJECTS -> ProjectsWorkspace(projects, conversations)
+                            MainDestination.MODELS -> ProviderSetupScreen()
+                            MainDestination.EMBEDDINGS -> EmbeddingModelSetupScreen()
+                            MainDestination.DEVELOPMENT -> DevelopmentWorkspace()
+                            MainDestination.DIAGNOSTICS -> DiagnosticsScreen()
+                            MainDestination.SETTINGS -> SettingsWorkspace()
+                            MainDestination.CHATS -> Unit
+                        }
                     }
                 }
             }
         }
+    }
+
+    if (aboutOpen) {
+        AlertDialog(
+            onDismissRequest = { aboutOpen = false },
+            title = { Text("О программе") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("H-Orchestra")
+                    Text(
+                        "Версия ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        modifier = Modifier.testTag("about-version")
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { aboutOpen = false }) { Text("Закрыть") } }
+        )
     }
 
     selectedLibraryFile?.let { file ->
@@ -129,7 +185,7 @@ private fun DrawerPage(title: String, onOpenMenu: () -> Unit, content: @Composab
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onOpenMenu) { Text("☰", style = MaterialTheme.typography.titleLarge) }
-            Text(title, style = MaterialTheme.typography.titleLarge)
+            Text(title, modifier = Modifier.testTag("drawer-page-title"), style = MaterialTheme.typography.titleLarge)
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Box(Modifier.weight(1f).fillMaxWidth()) { content() }
@@ -140,9 +196,11 @@ private fun DrawerPage(title: String, onOpenMenu: () -> Unit, content: @Composab
 private fun HOrchestraDrawer(
     destination: MainDestination,
     conversations: List<ConversationEntity>,
+    selectedConversationId: String?,
     onNavigate: (MainDestination) -> Unit,
     onSelectChat: (ConversationEntity) -> Unit,
-    onNewChat: () -> Unit
+    onNewChat: () -> Unit,
+    onAbout: () -> Unit
 ) {
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -159,8 +217,13 @@ private fun HOrchestraDrawer(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text("H-Orchestra", style = MaterialTheme.typography.headlineSmall)
-            IconButton(onClick = { searchOpen = !searchOpen; query = "" }) {
-                Text(if (searchOpen) "×" else "⌕", style = MaterialTheme.typography.headlineMedium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onAbout, modifier = Modifier.size(40.dp).testTag("drawer-help-button")) {
+                    Text("?", style = MaterialTheme.typography.titleLarge)
+                }
+                IconButton(onClick = { searchOpen = !searchOpen; query = "" }) {
+                    Text(if (searchOpen) "×" else "⌕", style = MaterialTheme.typography.headlineMedium)
+                }
             }
         }
         if (searchOpen) {
@@ -170,36 +233,38 @@ private fun HOrchestraDrawer(
             )
         }
 
-        DrawerDestinationItem("▤", "Библиотека", destination == MainDestination.LIBRARY) { onNavigate(MainDestination.LIBRARY) }
-        DrawerDestinationItem("⚙", "Настройки", destination == MainDestination.SETTINGS) { onNavigate(MainDestination.SETTINGS) }
-        DrawerDestinationItem("▱", "Проекты", destination == MainDestination.PROJECTS) { onNavigate(MainDestination.PROJECTS) }
-        DrawerDestinationItem("⌘", "Модели и провайдеры", destination == MainDestination.MODELS) { onNavigate(MainDestination.MODELS) }
-        DrawerDestinationItem("◉", "Локальные эмбеддинги", destination == MainDestination.EMBEDDINGS) { onNavigate(MainDestination.EMBEDDINGS) }
-        DrawerDestinationItem("▣", "Разработка", destination == MainDestination.DEVELOPMENT) { onNavigate(MainDestination.DEVELOPMENT) }
-        DrawerDestinationItem("◷", "Диагностика", destination == MainDestination.DIAGNOSTICS) { onNavigate(MainDestination.DIAGNOSTICS) }
-
-        Spacer(Modifier.height(10.dp))
-        Text("Закреплённые", style = MaterialTheme.typography.titleMedium)
-        val pinned = filtered.filter { it.isPinned }
-        if (pinned.isEmpty()) {
-            Text("Закреплённых чатов пока нет", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else {
-            pinned.forEach { chat -> DrawerChatRow(chat, onClick = { onSelectChat(chat) }, emphasized = true) }
-        }
-
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Чаты", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.weight(1f))
-            Text("${filtered.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        // Keep navigation and chat content in one bounded scroll region.
+        // The footer actions remain pinned and visible on short screens.
         Column(
             Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            filtered.forEach { chat -> DrawerChatRow(chat, onClick = { onSelectChat(chat) }) }
+            DrawerDestinationItem("▤", "Библиотека", destination == MainDestination.LIBRARY) { onNavigate(MainDestination.LIBRARY) }
+            DrawerDestinationItem("⚙", "Настройки", destination == MainDestination.SETTINGS) { onNavigate(MainDestination.SETTINGS) }
+            DrawerDestinationItem("▱", "Проекты", destination == MainDestination.PROJECTS) { onNavigate(MainDestination.PROJECTS) }
+            DrawerDestinationItem("⌘", "Модели и провайдеры", destination == MainDestination.MODELS) { onNavigate(MainDestination.MODELS) }
+            DrawerDestinationItem("◉", "Локальные эмбеддинги", destination == MainDestination.EMBEDDINGS) { onNavigate(MainDestination.EMBEDDINGS) }
+            DrawerDestinationItem("▣", "Разработка", destination == MainDestination.DEVELOPMENT) { onNavigate(MainDestination.DEVELOPMENT) }
+            DrawerDestinationItem("◷", "Диагностика", destination == MainDestination.DIAGNOSTICS) { onNavigate(MainDestination.DIAGNOSTICS) }
+
+            Spacer(Modifier.height(6.dp))
+            Text("Закреплённые", style = MaterialTheme.typography.titleMedium)
+            val pinned = filtered.filter { it.isPinned }
+            if (pinned.isEmpty()) {
+                Text("Закреплённых чатов пока нет", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                pinned.forEach { chat -> DrawerChatRow(chat, onClick = { onSelectChat(chat) }, emphasized = true, selected = chat.id == selectedConversationId) }
+            }
+
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Чаты", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.weight(1f))
+                Text("${filtered.size}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            filtered.forEach { chat -> DrawerChatRow(chat, onClick = { onSelectChat(chat) }, selected = chat.id == selectedConversationId) }
             if (filtered.isEmpty()) {
-                Text("Чаты не найдены", modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (conversations.isEmpty()) "Пока нет чатов. Создайте новый чат." else "Чаты по запросу не найдены.", modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -208,7 +273,7 @@ private fun HOrchestraDrawer(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Button(
-                onClick = onNewChat, modifier = Modifier.weight(1f).height(54.dp),
+                onClick = onNewChat, modifier = Modifier.weight(1f).height(54.dp).testTag("drawer-new-chat-button"),
                 shape = CircleShape, contentPadding = PaddingValues(horizontal = 18.dp)
             ) {
                 Text("✎", style = MaterialTheme.typography.titleLarge)
@@ -216,11 +281,11 @@ private fun HOrchestraDrawer(
                 Text("Новый чат", style = MaterialTheme.typography.titleMedium)
             }
             Surface(
-                modifier = Modifier.size(48.dp).clickable { onNavigate(MainDestination.SETTINGS) },
+                modifier = Modifier.size(48.dp).clickable(onClick = onAbout),
                 shape = CircleShape, color = MaterialTheme.colorScheme.tertiaryContainer
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text("H", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                    Text("?", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
                 }
             }
         }
@@ -232,16 +297,16 @@ private fun DrawerDestinationItem(icon: String, label: String, selected: Boolean
     NavigationDrawerItem(
         icon = { Text(icon, style = MaterialTheme.typography.titleLarge) },
         label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        selected = selected, onClick = onClick, modifier = Modifier.fillMaxWidth(),
+        selected = selected, onClick = onClick, modifier = Modifier.fillMaxWidth().testTag("drawer-destination-$label"),
         shape = MaterialTheme.shapes.large
     )
 }
 
 @Composable
-private fun DrawerChatRow(chat: ConversationEntity, onClick: () -> Unit, emphasized: Boolean = false) {
+private fun DrawerChatRow(chat: ConversationEntity, onClick: () -> Unit, emphasized: Boolean = false, selected: Boolean = false) {
     val title = chat.title?.takeIf(String::isNotBlank) ?: "Новый диалог"
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().selectable(selected = selected, onClick = onClick, role = Role.Tab).testTag("chat-row-${chat.id}").semantics(mergeDescendants = true) { contentDescription = title }.padding(horizontal = 8.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text("○", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

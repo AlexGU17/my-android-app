@@ -24,6 +24,9 @@ interface ConversationMessageDao {
     @Query("SELECT COUNT(*) FROM conversation_messages WHERE conversation_id = :conversationId")
     suspend fun countForConversation(conversationId: String): Int
 
+    @Query("UPDATE conversation_messages SET content = :content WHERE id = :messageId AND role = 'user'")
+    suspend fun updateUserMessage(messageId: String, content: String): Int
+
     @Query("DELETE FROM conversation_messages WHERE conversation_id = :conversationId")
     suspend fun deleteForConversation(conversationId: String)
 }

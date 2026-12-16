@@ -1,0 +1,545 @@
+openapi: 3.1.0
+info:
+  title: HODS Agent API
+  version: 1.0.0
+  description: |
+    Protocol between H-Orchestra HODS on Android and the external HODS Agent
+    service on Astra Linux SE 1.8.6. The API is transport-only: HODS remains
+    the authority for task state, execution policy, authorization and operation_id.
+servers:
+  - url: https://{agentHost}:{agentPort}/api/v1
+    variables:
+      agentHost:
+        default: 127.0.0.1
+      agentPort:
+        default: "9443"
+security:
+  - agentBearer: []
+tags:
+  - name: Pairing
+  - name: Agent
+  - name: Executions
+paths:
+  /health:
+    get:
+      tags: [Agent]
+      operationId: getHealth
+      security: []
+      responses:
+        "200":
+          description: Agent service health; contains no secrets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /pair:
+    post:
+      tags: [Pairing]
+      operationId: pairAgent
+      security: []
+      description: |
+        One-time pairing exchange. Pairing code is short-lived, single-use,
+        rate-limited and must be entered locally at the Agent console or
+        transferred by a QR code. The response returns a credential once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PairRequest"
+      responses:
+        "201":
+          description: Pairing completed. Store credential securely; it is not returned again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PairResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Pairing code already used or expired.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          description: Pairing rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /agent:
+    get:
+      tags: [Agent]
+      operationId: getAgentIdentity
+      description: Returns the Agent identity and capabilities. H-Orchestra persists this registration in its local HODS database.
+      responses:
+        "200":
+          description: Agent identity and advertised capabilities.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentIdentity"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /agent/status:
+    get:
+      tags: [Agent]
+      operationId: getAgentStatus
+      description: |
+        Returns the current Agent service state and server-side heartbeat time.
+        The Android client polls this endpoint to detect an unavailable Agent;
+        the client polls this endpoint to detect an unavailable Agent.
+      responses:
+        "200":
+          description: Current Agent service status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /executions:
+    post:
+      tags: [Executions]
+      operationId: submitExecution
+      description: |
+        Submit an idempotent execution request. A duplicate execution_id with
+        the same payload returns the existing execution; reusing it with a
+        different payload returns 409. HODS must authorize the action before
+        calling this endpoint.
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExecutionRequest"
+      responses:
+        "202":
+          description: Execution accepted or already queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExecutionStatus"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Idempotency conflict or Agent is not capable/available.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "422":
+          description: Request rejected by Agent-side validation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /executions/{executionId}:
+    parameters:
+      - $ref: "#/components/parameters/ExecutionId"
+    get:
+      tags: [Executions]
+      operationId: getExecution
+      responses:
+        "200":
+          description: Current execution state and last accepted sequence number.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExecutionStatus"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /executions/{executionId}/cancel:
+    parameters:
+      - $ref: "#/components/parameters/ExecutionId"
+    post:
+      tags: [Executions]
+      operationId: cancelExecution
+      responses:
+        "202":
+          description: Cancellation requested; final state is reported asynchronously.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExecutionStatus"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Execution is already terminal or cannot be cancelled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /executions/{executionId}/result:
+    parameters:
+      - $ref: "#/components/parameters/ExecutionId"
+    get:
+      tags: [Executions]
+      operationId: getExecutionResult
+      responses:
+        "200":
+          description: Validated execution result. Available only after a terminal state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExecutionResult"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Execution has not reached a terminal state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+components:
+  securitySchemes:
+    agentBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+  parameters:
+    ExecutionId:
+      in: path
+      name: executionId
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    BadRequest:
+      description: Invalid request.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+    Unauthorized:
+      description: Authentication failed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+    NotFound:
+      description: Resource not found.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+    Unavailable:
+      description: Agent service is not ready.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+  schemas:
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required: [status, api_version, agent_version]
+      properties:
+        status:
+          type: string
+          enum: [READY, DEGRADED]
+        api_version:
+          type: string
+          const: "1"
+        agent_version:
+          type: string
+          minLength: 1
+        uptime_seconds:
+          type: integer
+          minimum: 0
+    PairRequest:
+      type: object
+      additionalProperties: false
+      required: [pairing_code, client_instance_id]
+      properties:
+        pairing_code:
+          type: string
+          minLength: 8
+          maxLength: 128
+        client_instance_id:
+          type: string
+          format: uuid
+    PairResponse:
+      type: object
+      additionalProperties: false
+      required: [agent_id, credential, credential_expires_at, tls_fingerprint]
+      properties:
+        agent_id:
+          type: string
+          format: uuid
+        credential:
+          type: string
+          minLength: 32
+          writeOnly: true
+        credential_expires_at:
+          type: string
+          format: date-time
+        tls_fingerprint:
+          type: string
+          minLength: 32
+    AgentIdentity:
+      type: object
+      additionalProperties: false
+      required: [agent_id, runtime_id, platform, os_release, architecture, capabilities, agent_version, tls_fingerprint]
+      properties:
+        agent_id:
+          type: string
+          format: uuid
+        runtime_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        platform:
+          type: string
+          const: ASTRA_LINUX
+        os_release:
+          type: string
+          const: "1.8.6"
+        architecture:
+          type: string
+          enum: [x86_64, aarch64]
+        capabilities:
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            enum: [WORKSPACE_INSPECT, CODE_CHANGE, BUILD, TEST]
+        agent_version:
+          type: string
+          minLength: 1
+          maxLength: 64
+        tls_fingerprint:
+          type: string
+          minLength: 32
+    AgentStatus:
+      type: object
+      additionalProperties: false
+      required: [agent_id, status, active_execution_ids, last_heartbeat, heartbeat_interval_seconds]
+      properties:
+        agent_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [IDLE, BUSY, DEGRADED, STOPPING]
+        active_execution_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+        last_heartbeat:
+          type: string
+          format: date-time
+        heartbeat_interval_seconds:
+          type: integer
+          minimum: 5
+          maximum: 300
+    ExecutionRequest:
+      type: object
+      additionalProperties: false
+      required: [schema_version, execution_id, task_id, project_id, operation_id, trace_id, agent_id, action, workspace_ref, parameters, timeout_seconds, policy_snapshot]
+      properties:
+        schema_version:
+          type: integer
+          const: 1
+        execution_id:
+          type: string
+          format: uuid
+        task_id:
+          type: string
+          format: uuid
+        project_id:
+          type: string
+          format: uuid
+        operation_id:
+          type: string
+          format: uuid
+        trace_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        parent_operation_id:
+          type: [string, "null"]
+          format: uuid
+        conversation_id:
+          type: [string, "null"]
+          maxLength: 128
+        request_id:
+          type: [string, "null"]
+          maxLength: 128
+        agent_id:
+          type: string
+          format: uuid
+        action:
+          type: string
+          enum: [WORKSPACE_INSPECT, CODE_CHANGE, BUILD, TEST]
+        workspace_ref:
+          type: string
+          minLength: 1
+          maxLength: 256
+        parameters:
+          type: object
+          description: Action-specific schema; arbitrary shell commands and credentials are forbidden.
+          additionalProperties: true
+        timeout_seconds:
+          type: integer
+          minimum: 1
+          maximum: 86400
+        policy_snapshot:
+          type: object
+          additionalProperties: false
+          required: [policy_id, policy_version, allowed_actions, approval_id]
+          properties:
+            policy_id:
+              type: string
+              minLength: 1
+            policy_version:
+              type: string
+              minLength: 1
+            allowed_actions:
+              type: array
+              uniqueItems: true
+              items:
+                type: string
+                enum: [WORKSPACE_INSPECT, CODE_CHANGE, BUILD, TEST]
+            approval_id:
+              type: [string, "null"]
+              format: uuid
+    ExecutionStatus:
+      type: object
+      additionalProperties: false
+      required: [execution_id, task_id, operation_id, agent_id, state, last_sequence_number, updated_at]
+      properties:
+        execution_id:
+          type: string
+          format: uuid
+        task_id:
+          type: string
+          format: uuid
+        operation_id:
+          type: string
+          format: uuid
+        trace_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        agent_id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum: [QUEUED, ACCEPTED, PREPARING, RUNNING, COLLECTING_RESULT, SUCCEEDED, FAILED, CANCELLED, TIMED_OUT, REJECTED, WAITING_APPROVAL, RECOVERY_REQUIRED]
+        last_sequence_number:
+          type: integer
+          minimum: 0
+        updated_at:
+          type: string
+          format: date-time
+        safe_message:
+          type: string
+          maxLength: 512
+    CancelRequest:
+      type: object
+      additionalProperties: false
+      required: [reason_code]
+      properties:
+        reason_code:
+          type: string
+          enum: [USER_REQUEST, TASK_CANCELLED, POLICY_REVOKED, TIMEOUT]
+    ExecutionResult:
+      type: object
+      additionalProperties: false
+      required: [execution_id, operation_id, trace_id, final_state, started_at, finished_at, result_summary, artifacts]
+      properties:
+        execution_id:
+          type: string
+          format: uuid
+        operation_id:
+          type: string
+          format: uuid
+        trace_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        parent_operation_id:
+          type: [string, "null"]
+          format: uuid
+        conversation_id:
+          type: [string, "null"]
+          maxLength: 128
+        request_id:
+          type: [string, "null"]
+          maxLength: 128
+        final_state:
+          type: string
+          enum: [SUCCEEDED, FAILED, CANCELLED, TIMED_OUT, REJECTED, RECOVERY_REQUIRED]
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+        exit_code:
+          type: [integer, "null"]
+        result_summary:
+          type: string
+          maxLength: 2048
+        metrics:
+          type: object
+          description: Action-specific metrics, including changed-file lists and test counts.
+          additionalProperties: true
+        artifacts:
+          type: array
+          items:
+            $ref: "#/components/schemas/ArtifactReference"
+    ArtifactReference:
+      type: object
+      additionalProperties: false
+      required: [artifact_id, kind, size_bytes, sha256]
+      properties:
+        artifact_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [PATCH, BUILD_LOG, TEST_REPORT, TEST_LOG, SNAPSHOT, OTHER]
+        size_bytes:
+          type: integer
+          minimum: 0
+        sha256:
+          type: string
+          pattern: "^[a-fA-F0-9]{64}$"
+        media_type:
+          type: string
+        download_path:
+          type: string
+          description: Relative API path; must never be an arbitrary filesystem path.
+    ApiError:
+      type: object
+      additionalProperties: false
+      required: [code, message, correlation_id]
+      properties:
+        code:
+          type: string
+          minLength: 1
+        message:
+          type: string
+          maxLength: 512
+        correlation_id:
+          type: string
+          format: uuid
