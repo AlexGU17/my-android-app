@@ -221,7 +221,7 @@ class ConfiguredProviderRegistry @Inject constructor(
                         message = "Не удалось восстановить сохранённую запись провайдера",
                         exceptionClass = error::class.qualifiedName,
                         sanitizedExceptionMessage = exceptionSanitizer.sanitizeMessage(
-                            error::class.simpleName ?: "restore_failure", emptySet()
+                            error.message ?: error::class.simpleName ?: "restore_failure", emptySet()
                         ),
                         appVersion = appVersion,
                         relatedToUserOperation = false,
