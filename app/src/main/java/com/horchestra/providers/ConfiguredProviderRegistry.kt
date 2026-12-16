@@ -206,8 +206,28 @@ class ConfiguredProviderRegistry @Inject constructor(
                 val config = config(entity.providerId, entity.displayName, entity.endpoint, models, type)
                 register(config, secretId, type, entity.metadataJson, folder)
                 restored++
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 invalidEntries++
+                // Keep restore failures actionable without ever logging secret values,
+                // authorization headers, request bodies, or raw provider configuration.
+                errorLogManager.log(
+                    LogEntry(
+                        id = java.util.UUID.randomUUID().toString(),
+                        timestamp = System.currentTimeMillis(),
+                        level = LogLevel.ERROR,
+                        errorCode = com.horchestra.domain.ErrorCode.UNKNOWN_ERROR,
+                        component = "ProviderRegistry",
+                        providerId = entity.providerId,
+                        message = "Не удалось восстановить сохранённую запись провайдера",
+                        exceptionClass = error::class.qualifiedName,
+                        sanitizedExceptionMessage = exceptionSanitizer.sanitizeMessage(
+                            error::class.simpleName ?: "restore_failure", emptySet()
+                        ),
+                        appVersion = appVersion,
+                        relatedToUserOperation = false,
+                        operationStage = "provider_restore_entry"
+                    )
+                )
             }
         }
 
