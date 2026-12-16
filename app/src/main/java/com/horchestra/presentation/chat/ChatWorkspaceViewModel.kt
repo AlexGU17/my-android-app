@@ -210,9 +210,16 @@ class ChatWorkspaceViewModel @Inject constructor(
 
     fun deleteConversation(id: String) {
         viewModelScope.launch {
-            runCatching { conversations.deleteConversation(id) }
+            runCatching {
+                // Remove only this conversation's attachment records and private copies.
+                attachmentDao.getForConversation(id).forEach { attachment ->
+                    runCatching { File(attachment.storedPath).delete() }
+                }
+                attachmentDao.deleteForConversation(id)
+                conversations.deleteConversation(id)
+            }
                 .onSuccess {
-                    logEvent("chat_deleted", "Чат удалён", requestId = id)
+                    logEvent("chat_deleted", "Чат и его сообщения удалены", requestId = id)
                     if (_selectedId.value == id) {
                         _selectedId.value = null
                         _messages.value = emptyList()
@@ -220,7 +227,10 @@ class ChatWorkspaceViewModel @Inject constructor(
                     }
                     _status.value = "Чат удалён."
                 }
-                .onFailure { logFailure("ConversationRepository", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось удалить чат." }
+                .onFailure {
+                    logFailure("ConversationRepository", ErrorCode.STORAGE_ERROR, it)
+                    _status.value = "Не удалось удалить чат: ${it.message ?: "ошибка хранилища"}"
+                }
         }
     }
 
