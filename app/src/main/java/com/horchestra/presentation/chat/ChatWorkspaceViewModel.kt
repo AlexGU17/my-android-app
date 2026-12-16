@@ -338,6 +338,7 @@ class ChatWorkspaceViewModel @Inject constructor(
         val conversationId = _selectedId.value
         viewModelScope.launch {
             var imported = 0
+            var extractionFailures = 0
             uris.forEach { uri ->
                 runCatching {
                     val resolver = appContext.contentResolver
@@ -350,7 +351,17 @@ class ChatWorkspaceViewModel @Inject constructor(
                     val stored = File(dir, "${UUID.randomUUID()}-$safeName")
                     resolver.openInputStream(uri)?.use { input -> stored.outputStream().use { output -> input.copyTo(output) } }
                         ?: error("Не удалось открыть выбранный файл")
-                    val extracted = runCatching { withContext(Dispatchers.IO) { DocumentTextExtractor.extract(appContext, stored, mime) } }.getOrNull()
+                    val extraction = withContext(Dispatchers.IO) {
+                        runCatching { DocumentTextExtractor.extract(appContext, stored, mime) }
+                    }
+                    val extracted = extraction.getOrNull()
+                    if (extracted.isNullOrBlank() && (mime?.startsWith("image/") == true ||
+                            stored.extension.lowercase() in setOf("jpg", "jpeg", "png", "bmp"))) {
+                        extractionFailures++
+                    }
+                    extraction.exceptionOrNull()?.let {
+                        logFailure("DocumentTextExtractor", ErrorCode.UNKNOWN_ERROR, it)
+                    }
                     attachmentDao.insert(
                         ChatAttachmentEntity(
                             id = UUID.randomUUID().toString(), conversationId = conversationId,
@@ -362,7 +373,9 @@ class ChatWorkspaceViewModel @Inject constructor(
                     imported++
                 }.onFailure { _status.value = "Ошибка импорта файла: ${it.message ?: "неизвестная ошибка"}" }
             }
-            if (imported > 0) _status.value = "Добавлено файлов: $imported. Извлечённый текст доступен H-Orchestra как контекст запроса."
+            if (imported > 0) _status.value = "Добавлено файлов: $imported." +
+                if (extractionFailures > 0) " Для $extractionFailures изображений текст не распознан; проверь качество изображения и доступность OCR."
+                else " Извлечённый текст доступен H-Orchestra как контекст запроса."
         }
     }
 
@@ -417,10 +430,28 @@ class ChatWorkspaceViewModel @Inject constructor(
                 val mode = _selectedMode.value
                 val chosenModels = when (mode) {
                     RouteMode.SINGLE_MODEL -> listOf(chosenTarget)
-                    RouteMode.DUAL_MODEL -> (listOf(chosenTarget) + models.filter { it != chosenTarget }).take(2)
-                    RouteMode.MULTI_MODEL -> (listOf(chosenTarget) + models.filter { it != chosenTarget }).take(3)
+                    RouteMode.DUAL_MODEL -> {
+                        val second = models.firstOrNull { it != chosenTarget && it.providerId != chosenTarget.providerId }
+                            ?: models.firstOrNull { it != chosenTarget }
+                        listOfNotNull(chosenTarget, second)
+                    }
+                    RouteMode.MULTI_MODEL -> {
+                        val crossProviderFirst = models.filter { it != chosenTarget }
+                            .sortedBy { if (it.providerId == chosenTarget.providerId) 1 else 0 }
+                        (listOf(chosenTarget) + crossProviderFirst).take(3)
+                    }
                     RouteMode.MULTI_MODEL_JUDGE, RouteMode.EXPERT_MODE ->
                         (listOf(chosenTarget) + models.filter { it != chosenTarget }).take(5)
+                }
+                if (mode == RouteMode.DUAL_MODEL && chosenModels.size != 2) {
+                    _status.value = "Режим «Две модели» требует два доступных подключения. Проверь подключения провайдеров в разделе «Модели»."
+                    logEvent("route_blocked_insufficient_models", "Двухмодельный режим остановлен: недостаточно независимых подключений", chosenTarget.providerId, chosenTarget.modelId)
+                    return@launch
+                }
+                if (mode == RouteMode.MULTI_MODEL && chosenModels.size < 2) {
+                    _status.value = "Многомодельный режим требует не менее двух доступных моделей."
+                    logEvent("route_blocked_insufficient_models", "Многомодельный режим остановлен: доступна только одна модель", chosenTarget.providerId, chosenTarget.modelId)
+                    return@launch
                 }
                 val manualRoute = RouteSelection(
                     mode = mode,
@@ -435,17 +466,38 @@ class ChatWorkspaceViewModel @Inject constructor(
                 val documentContext = runCatching { attachmentDao.getForConversation(id) }
                     .getOrDefault(emptyList())
                     .mapNotNull { item -> item.extractedText?.takeIf(String::isNotBlank)?.let { "Файл: ${item.displayName}\n$it" } }
-                    .joinToString("\n\n").take(80_000)
-                val previousContext = runCatching { conversations.getMessages(id) }
-                    .getOrDefault(emptyList())
-                    .takeLast(12)
-                    .joinToString("\n\n") { message ->
-                        (if (message.role == "assistant") "Ассистент" else "Пользователь") + ": " + message.content.take(8_000)
+                    .joinToString("\n\n").take(48_000)
+                val priorMessages = runCatching { conversations.getMessages(id) }.getOrDefault(emptyList())
+                val previousContext = priorMessages.takeLast(24).joinToString("\n\n") { message ->
+                    val role = if (message.role == "assistant") "H-Orchestra" else "Пользователь"
+                    "$role:\n${message.content.take(8_000)}"
+                }.take(32_000)
+                val searchTerms = ChatSearchTerms.tokenize(clean, minLength = 4, limit = 6)
+                val crossChatMessages = searchTerms.flatMap { term ->
+                    runCatching { conversations.searchAllConversations(term) }.getOrDefault(emptyList())
+                }.distinctBy { it.id }.take(12)
+                val crossChatFiles = searchTerms.flatMap { term ->
+                    runCatching { attachmentDao.searchAllAttachments(term) }.getOrDefault(emptyList())
+                }.distinctBy { it.id }.take(8)
+                val globalKnowledge = buildString {
+                    crossChatMessages.forEach { item ->
+                        append("Найдено в другом чате [").append(item.conversationId).append("], ")
+                            .append(if (item.role == "assistant") "ответ H-Orchestra" else "сообщение пользователя")
+                            .append(":\n").append(item.content.take(2_000)).append("\n\n")
                     }
-                val conversationContext = listOf(previousContext, documentContext)
-                    .filter(String::isNotBlank)
-                    .joinToString("\n\n")
-                    .take(80_000)
+                    crossChatFiles.forEach { item ->
+                        append("Найдено во вложении [").append(item.displayName).append("] из чата ")
+                            .append(item.conversationId ?: "библиотеки").append(":\n")
+                            .append(item.extractedText.orEmpty().take(3_000)).append("\n\n")
+                    }
+                }.take(24_000)
+                val documentContextBlock = documentContext.takeIf(String::isNotBlank)
+                    ?.let { "Прикреплённые документы этого чата:\n$it" }
+                val globalKnowledgeBlock = globalKnowledge.takeIf(String::isNotBlank)
+                    ?.let { "Релевантные материалы из других чатов и файлов (используй только если относятся к запросу):\n$it" }
+                val conversationContext = listOfNotNull(
+                    previousContext.takeIf(String::isNotBlank), documentContextBlock, globalKnowledgeBlock
+                ).joinToString("\n\n").take(48_000)
                 val result = orchestrator.processQuery(
                     conversationId = id,
                     query = clean,
@@ -469,8 +521,13 @@ class ChatWorkspaceViewModel @Inject constructor(
                     if (result.report.finalResponse.isNullOrBlank()) {
                         conversations.appendMessage(id, result.requestId, "assistant", answer, System.currentTimeMillis())
                     }
-                    _status.value = "Ответ получен. Провайдер: ${chosenTarget.providerId}; модель: ${chosenTarget.modelId}; режим: ${result.route.mode.name}"
-                    logEvent("request_completed", "Генерация завершена успешно", chosenTarget.providerId, chosenTarget.modelId, result.requestId)
+                    val completed = result.responses.filter { it.status.name == "SUCCESS" }
+                    val failed = result.responses.filter { it.status.name != "SUCCESS" }
+                    _status.value = "Ответ получен. Успешно: " +
+                        completed.joinToString { "${it.providerId}/${it.modelId}" } +
+                        if (failed.isEmpty()) " (режим: ${result.route.mode.name})"
+                        else ". Ошибки: " + failed.joinToString { "${it.providerId}/${it.modelId}: ${it.status.name}" }
+                    logEvent("request_completed", "Генерация завершена успешно; successful=${completed.size}, failed=${failed.size}", chosenTarget.providerId, chosenTarget.modelId, result.requestId)
                 } else {
                     val failures = result.responses.joinToString { it.providerId + ": " + it.status.name +
                         (it.errorCode?.let { code -> " (" + code.name + ")" } ?: "") }
