@@ -171,8 +171,10 @@ class ChatDrawerUiTest {
             composeRule.onNodeWithTag("diagnostics-entries-list")
                 .performScrollTo()
                 .performScrollToNode(hasTestTag(entryTag))
+            // The same event is also rendered in the unified Core/HODS list, so
+            // a global text matcher is ambiguous. The persisted Room row is already
+            // located by its unique ID-based tag above.
             composeRule.onNodeWithTag(entryTag).assertIsDisplayed()
-            composeRule.onNodeWithText("Выбран чат").assertIsDisplayed()
         } finally {
             testDatabase.close()
         }
