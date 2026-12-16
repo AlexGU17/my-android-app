@@ -99,6 +99,22 @@ class RoomPersistenceTest : BoundedTest() {
     }
 
     @Test
+    fun editUserMessagePersistsAndDoesNotAllowEditingAssistantMessages() = runBlocking {
+        val chat = conversations.createConversation("Editable chat", 100L)
+        conversations.appendMessage(chat.id, null, "user", "Original question", 110L)
+        conversations.appendMessage(chat.id, null, "assistant", "Original answer", 120L)
+        val messages = conversations.getMessages(chat.id)
+
+        conversations.editUserMessage(messages.first { it.role == "user" }.id, "Updated question")
+
+        assertEquals("Updated question", conversations.getMessages(chat.id).first { it.role == "user" }.content)
+        val assistantId = messages.first { it.role == "assistant" }.id
+        assertTrue(runCatching { conversations.editUserMessage(assistantId, "Changed answer") }.isFailure)
+        assertEquals("Original answer", conversations.getMessages(chat.id).first { it.role == "assistant" }.content)
+        assertTrue(runCatching { conversations.editUserMessage(messages.first().id, "   ") }.isFailure)
+    }
+
+    @Test
     fun providerAndModelMetadataSurviveDatabaseReopen() = runBlocking {
         db.providerDao().upsert(
             ProviderEntity(
