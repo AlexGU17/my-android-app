@@ -5,6 +5,8 @@ import com.horchestra.data.ProviderEntity
 import com.horchestra.data.dao.ModelDao
 import com.horchestra.data.dao.ProviderDao
 import com.horchestra.logging.ErrorLogManager
+import com.horchestra.logging.LogEntry
+import com.horchestra.domain.LogLevel
 import com.horchestra.logging.ExceptionSanitizer
 import com.horchestra.providers.deepseek.DeepSeekProvider
 import com.horchestra.providers.gigachat.GigaChatCertificateStore
