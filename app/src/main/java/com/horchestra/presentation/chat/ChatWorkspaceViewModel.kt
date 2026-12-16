@@ -181,6 +181,25 @@ class ChatWorkspaceViewModel @Inject constructor(
         }
     }
 
+    fun editUserMessage(messageId: String, content: String) {
+        val clean = content.trim()
+        if (clean.isBlank()) {
+            _status.value = "Сообщение не может быть пустым."
+            return
+        }
+        viewModelScope.launch {
+            runCatching { conversations.editUserMessage(messageId, clean) }
+                .onSuccess {
+                    logEvent("chat_message_edited", "Сообщение пользователя изменено", requestId = messageId)
+                    _status.value = "Сообщение изменено."
+                }
+                .onFailure {
+                    logFailure("ConversationRepository", ErrorCode.STORAGE_ERROR, it)
+                    _status.value = it.message ?: "Не удалось изменить сообщение."
+                }
+        }
+    }
+
     fun renameConversation(id: String, title: String) {
         viewModelScope.launch {
             runCatching { conversations.renameConversation(id, title.trim()) }
