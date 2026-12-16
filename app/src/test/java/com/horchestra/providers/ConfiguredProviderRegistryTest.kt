@@ -51,9 +51,9 @@ class ConfiguredProviderRegistryTest : BoundedTest() {
         context, AppDatabase::class.java, "provider-registry-test.db"
     ).allowMainThreadQueries().build()
 
-    private fun registry() = ConfiguredProviderRegistry(
+    private fun registry(errorLogManager: ErrorLogManager = NoOpErrorLogManager) = ConfiguredProviderRegistry(
         db.providerDao(), db.modelDao(), manager, security, OkHttpClient(),
-        NoOpErrorLogManager, DefaultExceptionSanitizer(), "test", com.horchestra.providers.gigachat.GigaChatCertificateStore(context)
+        errorLogManager, DefaultExceptionSanitizer(), "test", com.horchestra.providers.gigachat.GigaChatCertificateStore(context)
     )
 
     @Test fun providerRestoresAfterDatabaseReopenAndRemovalDeletesCredential() = runBlocking {
@@ -222,6 +222,42 @@ class ConfiguredProviderRegistryTest : BoundedTest() {
         assertEquals(0, result.invalidEntries)
         assertTrue(db.providerDao().getAllForRegistry().isEmpty())
         assertTrue(manager.listConfigs().isEmpty())
+    }
+
+
+    @Test fun invalidProviderMetadataProducesSafeDiagnosticAndDoesNotDeleteStoredRows() = runBlocking {
+        db.providerDao().upsert(
+            com.horchestra.data.ProviderEntity(
+                providerId = "broken-provider",
+                displayName = "Broken provider",
+                endpoint = "https://api.example.test",
+                authType = "API_KEY",
+                connectionState = "UNKNOWN",
+                metadataJson = "{invalid-json"
+            )
+        )
+        db.modelDao().upsertAll(
+            listOf(com.horchestra.data.ModelEntity("broken-provider:model-a", "broken-provider", "model-a", "Model A"))
+        )
+        security.storeSecret("horchestra.openai_compatible.broken-provider", "must-never-appear-in-logs")
+
+        val entries = mutableListOf<LogEntry>()
+        val recordingLogs = object : ErrorLogManager by NoOpErrorLogManager {
+            override fun log(entry: LogEntry) { entries += entry }
+        }
+        val result = registry(recordingLogs).restoreSavedProviders()
+
+        assertEquals(1, result.storedProviders)
+        assertEquals(1, result.storedModels)
+        assertEquals(0, result.restored)
+        assertEquals(1, result.invalidEntries)
+        assertEquals(1, entries.size)
+        assertEquals("ProviderRegistry", entries.single().component)
+        assertEquals("provider_restore_entry", entries.single().operationStage)
+        assertNotNull(entries.single().exceptionClass)
+        assertTrue(!entries.single().sanitizedExceptionMessage.orEmpty().contains("must-never-appear-in-logs"))
+        assertNotNull(db.providerDao().getById("broken-provider"))
+        assertEquals(1, db.modelDao().getForProvider("broken-provider").size)
     }
 
     @Test fun invalidExternalHttpEndpointIsRejectedBeforePersisting() = runBlocking {
