@@ -149,7 +149,20 @@ jobs:
           fi
           unzip -t "$APK"
           unzip -Z1 "$APK" | grep -qx 'AndroidManifest.xml'
-          unzip -Z1 "$APK" | grep -Eq '^classes([0-9]+)?\.dex
+          unzip -Z1 "$APK" | grep -Eq '^classes([0-9]+)?\.dex$'
+          APK_ANALYZER="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          test -x "$APK_ANALYZER"
+          test -x "$APKSIGNER"
+          APPLICATION_ID="$("$APK_ANALYZER" manifest application-id "$APK")"
+          test "$APPLICATION_ID" = "app.horchestra" || { echo "Unexpected applicationId: $APPLICATION_ID" >&2; exit 1; }
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          APK_SIZE="$(stat -c '%s' "$APK")"
+          APK_SHA256="$(sha256sum "$APK" | awk '{print $1}')"
+          echo "sha256=$APK_SHA256" >> "$GITHUB_OUTPUT"
+          echo "applicationId: $APPLICATION_ID"
+          echo "APK size: $APK_SIZE bytes"
+          echo "APK SHA-256: $APK_SHA256"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
