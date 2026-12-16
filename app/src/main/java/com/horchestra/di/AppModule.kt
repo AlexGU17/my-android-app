@@ -1,6 +1,7 @@
 package com.horchestra.di
 
 import android.content.Context
+import com.horchestra.BuildConfig
 import com.horchestra.logging.DefaultExceptionSanitizer
 import com.horchestra.logging.ExceptionSanitizer
 import dagger.Module
@@ -25,7 +26,7 @@ object AppModule {
     @Provides
     @Singleton
     fun provideAppVersion(@ApplicationContext context: Context): String = try {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "unknown"
+        (context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "unknown") + " (" + BuildConfig.BUILD_COMMIT.take(12) + ")"
     } catch (e: Exception) {
         "unknown"
     }
