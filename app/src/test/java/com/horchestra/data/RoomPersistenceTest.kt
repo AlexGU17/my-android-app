@@ -99,6 +99,25 @@ class RoomPersistenceTest : BoundedTest() {
     }
 
     @Test
+    fun chatRenameAndMoveBetweenProjectsPersist() = runBlocking {
+        val chat = conversations.createConversation("Original title", 100L)
+        val firstProject = ChatProjectEntity("project-a", "Project A", 90L)
+        val secondProject = ChatProjectEntity("project-b", "Project B", 91L)
+        db.chatProjectDao().insert(firstProject)
+        db.chatProjectDao().insert(secondProject)
+
+        conversations.renameConversation(chat.id, "Renamed title")
+        conversations.moveToProject(chat.id, firstProject.id)
+        assertEquals("Renamed title", conversations.getConversation(chat.id)?.title)
+        assertEquals(firstProject.id, conversations.getConversation(chat.id)?.projectId)
+
+        conversations.moveToProject(chat.id, secondProject.id)
+        assertEquals(secondProject.id, conversations.getConversation(chat.id)?.projectId)
+        conversations.moveToProject(chat.id, null)
+        assertNull(conversations.getConversation(chat.id)?.projectId)
+    }
+
+    @Test
     fun editUserMessagePersistsAndDoesNotAllowEditingAssistantMessages() = runBlocking {
         val chat = conversations.createConversation("Editable chat", 100L)
         conversations.appendMessage(chat.id, null, "user", "Original question", 110L)
