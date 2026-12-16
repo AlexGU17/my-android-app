@@ -551,7 +551,7 @@ class ChatWorkspaceViewModel @Inject constructor(
     private fun createLogEntry(stage: String, message: String, providerId: String?, modelId: String?, requestId: String?) =
         LogEntry(
             id = UUID.randomUUID().toString(), timestamp = System.currentTimeMillis(),
-            level = LogLevel.INFO, errorCode = ErrorCode.UNKNOWN_ERROR, component = "ChatWorkspace",
+            level = LogLevel.INFO, errorCode = ErrorCode.INFO_EVENT, component = "ChatWorkspace",
             providerId = providerId, modelId = modelId, requestId = requestId,
             message = message, appVersion = appVersion, relatedToUserOperation = true,
             operationStage = stage
