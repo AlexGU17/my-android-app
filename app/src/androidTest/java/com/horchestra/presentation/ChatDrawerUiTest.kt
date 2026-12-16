@@ -163,7 +163,7 @@ class ChatDrawerUiTest {
                     // the Refresh button into view can leave the status Text below
                     // the viewport; assertIsDisplayed() alone then times out even
                     // after the ViewModel has refreshed successfully.
-                    composeRule.onNodeWithText("Записей:", substring = true)
+                    composeRule.onNodeWithText("Ошибок:", substring = true)
                         .performScrollTo()
                         .assertIsDisplayed()
                 }.isSuccess
@@ -171,9 +171,9 @@ class ChatDrawerUiTest {
             composeRule.onNodeWithTag("diagnostics-entries-list")
                 .performScrollTo()
                 .performScrollToNode(hasTestTag(entryTag))
-            composeRule.onNodeWithTag(entryTag).assertIsDisplayed()
-            // The tagged row is the exact persisted entry. A global text query is
-            // ambiguous because the workspace header shows the same message too.
+            // The same event is also rendered in the unified Core/HODS list, so
+            // a global text matcher is ambiguous. The persisted Room row is already
+            // located by its unique ID-based tag above.
             composeRule.onNodeWithTag(entryTag).assertIsDisplayed()
         } finally {
             testDatabase.close()

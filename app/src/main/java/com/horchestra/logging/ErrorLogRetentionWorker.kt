@@ -5,6 +5,7 @@ import androidx.room.Room
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.horchestra.data.AppDatabase
+import com.horchestra.di.DatabaseModule
 import com.horchestra.domain.LogLevel
 
 /** Daily maintenance; defaults are 30 days and 10 MiB. */
@@ -13,18 +14,35 @@ class ErrorLogRetentionWorker(context: Context, params: WorkerParameters) : Coro
         val prefs = applicationContext.getSharedPreferences("diagnostics", Context.MODE_PRIVATE)
         val days = prefs.getInt("retention_days", 30).coerceIn(1, 365)
         val maxBytes = prefs.getLong("retention_max_bytes", 10L * 1024L * 1024L).coerceIn(256L * 1024L, 100L * 1024L * 1024L)
-        val db = Room.databaseBuilder(applicationContext, AppDatabase::class.java, "h-orchestra.db").build()
+        val db = Room.databaseBuilder(applicationContext, AppDatabase::class.java, "h-orchestra.db")
+            .addMigrations(
+                DatabaseModule.MIGRATION_1_2, DatabaseModule.MIGRATION_2_3,
+                DatabaseModule.MIGRATION_3_4, DatabaseModule.MIGRATION_4_5
+            )
+            .build()
         try {
             val dao = db.errorLogDao()
             dao.deleteOlderThan(System.currentTimeMillis() - days * 86_400_000L)
-            var size = dao.estimatedTotalBytes()
-            val priority = listOf(LogLevel.DEBUG, LogLevel.INFO, LogLevel.WARNING, LogLevel.ERROR, LogLevel.CRITICAL).map { it.name }
-            var index = 0
-            while (size > maxBytes && index < priority.size) {
-                val ids = dao.getOldestIdsByLevels(listOf(priority[index]), 100)
-                if (ids.isEmpty()) index++ else dao.deleteByIds(ids)
-                size = dao.estimatedTotalBytes()
+            val eventDao = db.logEventDao()
+            val cutoff = System.currentTimeMillis() - days * 86_400_000L
+            eventDao.deleteEventsBefore(cutoff)
+            eventDao.deleteOrphanOperationsBefore(cutoff)
+            var eventSize = eventDao.estimatedBytes()
+            var errorSize = dao.estimatedTotalBytes()
+            val priority = listOf(LogLevel.DEBUG, LogLevel.INFO, LogLevel.WARNING, LogLevel.ERROR).map { it.name }
+            for (level in priority) {
+                while (eventSize + errorSize > maxBytes) {
+                    val errorIds = dao.getOldestIdsByLevels(listOf(level), 100)
+                    val eventIds = eventDao.oldestEventIdsByLevels(listOf(level), 100)
+                    if (errorIds.isEmpty() && eventIds.isEmpty()) break
+                    if (errorIds.isNotEmpty()) dao.deleteByIds(errorIds)
+                    if (eventIds.isNotEmpty()) eventDao.deleteEventsByIds(eventIds)
+                    errorSize = dao.estimatedTotalBytes()
+                    eventSize = eventDao.estimatedBytes()
+                }
+                if (eventSize + errorSize <= maxBytes) break
             }
+            eventDao.recalculateOperationEventCounts()
         } finally { db.close() }
         Result.success()
     } catch (_: Exception) { Result.retry() }

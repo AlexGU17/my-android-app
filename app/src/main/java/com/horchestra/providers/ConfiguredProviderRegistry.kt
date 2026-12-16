@@ -5,6 +5,8 @@ import com.horchestra.data.ProviderEntity
 import com.horchestra.data.dao.ModelDao
 import com.horchestra.data.dao.ProviderDao
 import com.horchestra.logging.ErrorLogManager
+import com.horchestra.logging.LogEntry
+import com.horchestra.domain.LogLevel
 import com.horchestra.logging.ExceptionSanitizer
 import com.horchestra.providers.deepseek.DeepSeekProvider
 import com.horchestra.providers.gigachat.GigaChatCertificateStore
@@ -26,8 +28,19 @@ import okhttp3.OkHttpClient
 import java.net.URI
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
-data class ProviderRestoreResult(val restored: Int, val missingCredentials: Int, val invalidEntries: Int, val savedEntries: Int = 0)
+data class ProviderRestoreResult(
+    val restored: Int,
+    val missingCredentials: Int,
+    val invalidEntries: Int,
+    val storedProviders: Int = 0,
+    val storedModels: Int = 0,
+    val providersWithoutModels: Int = 0,
+    val credentialsPresent: Int = 0,
+    val credentialsUnreadable: Int = 0
+)
 
 enum class ManagedProviderType { OPENAI, OPENAI_COMPATIBLE, DEEPSEEK, QWEN, GIGACHAT, YANDEXGPT }
 
@@ -44,6 +57,8 @@ class ConfiguredProviderRegistry @Inject constructor(
     private val appVersion: String,
     private val gigaChatCertificateStore: GigaChatCertificateStore
 ) {
+    private val restoreMutex = Mutex()
+
     suspend fun addOpenAiCompatible(providerId: String, displayName: String, endpoint: String, modelId: String, apiKey: String) {
         validateCommon(providerId, endpoint, modelId, apiKey)
         saveAndRegister(providerId, displayName, endpoint.trim().trimEnd('/'), listOf(modelId.trim()),
@@ -106,6 +121,16 @@ class ConfiguredProviderRegistry @Inject constructor(
         type: ManagedProviderType, metadata: String?, folderId: String? = null
     ) {
         require(models.isNotEmpty() && models.all { it.isNotBlank() }) { "Укажи корректные ID моделей." }
+        // Snapshot the previous state so a failed edit cannot destroy a working provider.
+        val previousProvider = providerDao.getById(id)
+        val previousModels = modelDao.getForProvider(id)
+        val previousHadSecret = securityManager.hasSecret(secretId)
+        // Never overwrite a credential that exists but cannot be decrypted.
+        // A null read can mean a lost/invalidated Keystore key, not an absent secret.
+        val previousSecret = if (previousHadSecret) {
+            securityManager.getSecret(secretId)
+                ?: throw IllegalStateException("Существующий секрет недоступен для чтения; сохранение отменено без изменения данных.")
+        } else null
         securityManager.storeSecret(secretId, secret)
         try {
             val config = config(id, name, endpoint, models, type)
@@ -115,35 +140,89 @@ class ConfiguredProviderRegistry @Inject constructor(
             register(config, secretId, type, metadata, folderId)
         } catch (error: Exception) {
             providerManager.unregister(id)
-            runCatching { modelDao.deleteForProvider(id) }
-            runCatching { providerDao.delete(id) }
-            runCatching { securityManager.deleteSecret(secretId) }
+            runCatching {
+                modelDao.deleteForProvider(id)
+                if (previousProvider != null) providerDao.upsert(previousProvider) else providerDao.delete(id)
+                if (previousModels.isNotEmpty()) modelDao.upsertAll(previousModels)
+                if (previousHadSecret && previousSecret != null) securityManager.storeSecret(secretId, previousSecret)
+                else if (!previousHadSecret) securityManager.deleteSecret(secretId)
+                if (previousProvider != null && previousSecret != null) {
+                    val oldMeta = previousProvider.metadataJson?.let { Json.parseToJsonElement(it).jsonObject }
+                    val oldTypeName = oldMeta?.get("type")?.jsonPrimitive?.content
+                    val oldType = oldTypeName?.let { ManagedProviderType.valueOf(it) } ?: ManagedProviderType.OPENAI_COMPATIBLE
+                    val oldFolder = oldMeta?.get("folderId")?.jsonPrimitive?.content
+                    val oldConfig = config(previousProvider.providerId, previousProvider.displayName,
+                        previousProvider.endpoint, previousModels.map { it.modelId }, oldType)
+                    register(oldConfig, secretId, oldType, previousProvider.metadataJson, oldFolder)
+                }
+            }
             throw error
         }
     }
 
-    suspend fun restoreSavedProviders(): ProviderRestoreResult {
+    /**
+     * Rebuilds the in-memory registry from Room. The mutex prevents the two
+     * startup consumers (ChatWorkspace and ProviderSetup) from restoring the
+     * same providers concurrently. Only aggregate counts are returned; no
+     * credentials or secret identifiers are exposed.
+     */
+    suspend fun restoreSavedProviders(): ProviderRestoreResult = restoreMutex.withLock {
         var restored = 0
         var missingCredentials = 0
         var invalidEntries = 0
-        val savedEntries = providerDao.getAllForRegistry()
-        savedEntries.forEach { entity ->
+        var storedModels = 0
+        var providersWithoutModels = 0
+        var credentialsPresent = 0
+        var credentialsUnreadable = 0
+
+        val entities = providerDao.getAllForRegistry()
+        entities.forEach { entity ->
             try {
                 val models = modelDao.getForProvider(entity.providerId).map { it.modelId }
-                if (models.isEmpty()) { invalidEntries++; return@forEach }
+                storedModels += models.size
+                if (models.isEmpty()) {
+                    providersWithoutModels++
+                    invalidEntries++
+                    return@forEach
+                }
+
                 val meta = entity.metadataJson?.let { Json.parseToJsonElement(it).jsonObject }
-                val type = meta?.get("type")?.jsonPrimitive?.content
-                    ?.let { runCatching { ManagedProviderType.valueOf(it) }.getOrNull() }
-                    ?: ManagedProviderType.OPENAI_COMPATIBLE
+                val storedType = meta?.get("type")?.jsonPrimitive?.content
+                // Default only legacy entries with no type; never guess an explicit unknown type.
+                val type = if (storedType == null) ManagedProviderType.OPENAI_COMPATIBLE
+                    else runCatching { ManagedProviderType.valueOf(storedType) }.getOrNull()
+                        ?: run { invalidEntries++; return@forEach }
                 val secretId = secretIdFor(type, entity.providerId)
-                if (securityManager.getSecret(secretId).isNullOrBlank()) { missingCredentials++; return@forEach }
+                if (!securityManager.hasSecret(secretId)) {
+                    missingCredentials++
+                    return@forEach
+                }
+                credentialsPresent++
+                if (securityManager.getSecret(secretId).isNullOrBlank()) {
+                    credentialsUnreadable++
+                    missingCredentials++
+                    return@forEach
+                }
+
                 val folder = meta?.get("folderId")?.jsonPrimitive?.content
                 val config = config(entity.providerId, entity.displayName, entity.endpoint, models, type)
                 register(config, secretId, type, entity.metadataJson, folder)
                 restored++
-            } catch (_: Exception) { invalidEntries++ }
+            } catch (_: Exception) {
+                invalidEntries++
+            }
         }
-        return ProviderRestoreResult(restored, missingCredentials, invalidEntries, savedEntries.size)
+
+        ProviderRestoreResult(
+            restored = restored,
+            missingCredentials = missingCredentials,
+            invalidEntries = invalidEntries,
+            storedProviders = entities.size,
+            storedModels = storedModels,
+            providersWithoutModels = providersWithoutModels,
+            credentialsPresent = credentialsPresent,
+            credentialsUnreadable = credentialsUnreadable
+        )
     }
 
     suspend fun testConnection(providerId: String): ConnectionResult? = providerManager.testConnection(providerId)

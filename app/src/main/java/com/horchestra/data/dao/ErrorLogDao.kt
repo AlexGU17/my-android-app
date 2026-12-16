@@ -44,13 +44,13 @@ interface ErrorLogDao {
     """)
     suspend fun estimatedTotalBytes(): Long
 
-    @Query("SELECT id FROM error_logs WHERE level IN (:levels) ORDER BY timestamp ASC LIMIT :limit")
+    @Query("SELECT id FROM error_logs WHERE level IN (:levels) AND level != 'CRITICAL' ORDER BY timestamp ASC LIMIT :limit")
     suspend fun getOldestIdsByLevels(levels: List<String>, limit: Int): List<String>
 
     @Query("DELETE FROM error_logs WHERE id IN (:ids)")
     suspend fun deleteByIds(ids: List<String>)
 
-    @Query("DELETE FROM error_logs WHERE timestamp < :olderThanEpochMs")
+    @Query("DELETE FROM error_logs WHERE timestamp < :olderThanEpochMs AND level != 'CRITICAL'")
     suspend fun deleteOlderThan(olderThanEpochMs: Long): Int
 
     @Query("DELETE FROM error_logs")

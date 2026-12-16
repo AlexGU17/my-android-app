@@ -2,6 +2,7 @@ package com.horchestra.application
 
 import android.content.Context
 import com.horchestra.domain.RouteProfile
+import com.horchestra.domain.RouteMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -23,10 +24,27 @@ class UserSettingsRepository @Inject constructor(
 
     fun semanticRoutingEnabled(): Boolean = preferences.getBoolean(KEY_SEMANTIC_ENABLED, false)
 
+    fun selectedProviderId(): String? = preferences.getString(KEY_SELECTED_PROVIDER, null)
+    fun selectedModelId(): String? = preferences.getString(KEY_SELECTED_MODEL, null)
+    fun routeMode(): RouteMode = runCatching {
+        RouteMode.valueOf(preferences.getString(KEY_ROUTE_MODE, RouteMode.SINGLE_MODEL.name) ?: RouteMode.SINGLE_MODEL.name)
+    }.getOrDefault(RouteMode.SINGLE_MODEL)
+
+    fun saveChatSelection(providerId: String?, modelId: String?, mode: RouteMode) {
+        preferences.edit()
+            .putString(KEY_SELECTED_PROVIDER, providerId)
+            .putString(KEY_SELECTED_MODEL, modelId)
+            .putString(KEY_ROUTE_MODE, mode.name)
+            .apply()
+    }
+
     companion object {
         const val KEY_PROFILE = "route_profile"
         const val KEY_TIMEOUT_SECONDS = "model_timeout_seconds"
         const val KEY_SEMANTIC_ENABLED = "semantic_enabled"
+        const val KEY_SELECTED_PROVIDER = "chat_selected_provider"
+        const val KEY_SELECTED_MODEL = "chat_selected_model"
+        const val KEY_ROUTE_MODE = "chat_route_mode"
         const val DEFAULT_TIMEOUT_SECONDS = 30
         const val MIN_TIMEOUT_SECONDS = 5
         const val MAX_TIMEOUT_SECONDS = 300

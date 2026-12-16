@@ -101,6 +101,41 @@ class RoomPersistenceTest : BoundedTest() {
     }
 
     @Test
+    fun chatRenameAndMoveBetweenProjectsPersist() = runBlocking {
+        val chat = conversations.createConversation("Original title", 100L)
+        val firstProject = ChatProjectEntity("project-a", "Project A", 90L)
+        val secondProject = ChatProjectEntity("project-b", "Project B", 91L)
+        db.chatProjectDao().insert(firstProject)
+        db.chatProjectDao().insert(secondProject)
+
+        conversations.renameConversation(chat.id, "Renamed title")
+        conversations.moveToProject(chat.id, firstProject.id)
+        assertEquals("Renamed title", conversations.getConversation(chat.id)?.title)
+        assertEquals(firstProject.id, conversations.getConversation(chat.id)?.projectId)
+
+        conversations.moveToProject(chat.id, secondProject.id)
+        assertEquals(secondProject.id, conversations.getConversation(chat.id)?.projectId)
+        conversations.moveToProject(chat.id, null)
+        assertNull(conversations.getConversation(chat.id)?.projectId)
+    }
+
+    @Test
+    fun editUserMessagePersistsAndDoesNotAllowEditingAssistantMessages() = runBlocking {
+        val chat = conversations.createConversation("Editable chat", 100L)
+        conversations.appendMessage(chat.id, null, "user", "Original question", 110L)
+        conversations.appendMessage(chat.id, null, "assistant", "Original answer", 120L)
+        val messages = conversations.getMessages(chat.id)
+
+        conversations.editUserMessage(messages.first { it.role == "user" }.id, "Updated question")
+
+        assertEquals("Updated question", conversations.getMessages(chat.id).first { it.role == "user" }.content)
+        val assistantId = messages.first { it.role == "assistant" }.id
+        assertTrue(runCatching { conversations.editUserMessage(assistantId, "Changed answer") }.isFailure)
+        assertEquals("Original answer", conversations.getMessages(chat.id).first { it.role == "assistant" }.content)
+        assertTrue(runCatching { conversations.editUserMessage(messages.first().id, "   ") }.isFailure)
+    }
+
+    @Test
     fun projectRenameAndDeleteDetachChatsWithoutDeletingThem() = runBlocking {
         val chat = conversations.createConversation("Keep this chat", 100L)
         val project = ChatProjectEntity("project-1", "Old name", 90L)
@@ -134,6 +169,20 @@ class RoomPersistenceTest : BoundedTest() {
         assertTrue(db.chatAttachmentDao().getForConversation(first.id).isEmpty())
         assertEquals("attachment-2", db.chatAttachmentDao().getForConversation(second.id).single().id)
         assertNotNull(conversations.getConversation(second.id))
+    }
+
+    @Test
+    fun globalSearchFindsMessagesAndExtractedAttachmentTextAcrossChats() = runBlocking {
+        val chat = conversations.createConversation("Searchable chat", 100L)
+        conversations.appendMessage(chat.id, null, "user", "UniqueProjectTerm in history", 110L)
+        db.chatAttachmentDao().insert(ChatAttachmentEntity(
+            "search-attachment", chat.id, "notes.txt", "text/plain", "/tmp/notes.txt", 4L, "UniqueFileTerm", 120L
+        ))
+
+        assertEquals("UniqueProjectTerm in history", db.conversationMessageDao()
+            .searchAllConversations("UniqueProjectTerm").single().content)
+        assertEquals("UniqueFileTerm", db.chatAttachmentDao()
+            .searchAllAttachments("UniqueFileTerm").single().extractedText)
     }
 
     @Test

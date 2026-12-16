@@ -102,6 +102,11 @@ class ConfiguredProviderRegistryTest : BoundedTest() {
         registry = registry()
         val restored = registry.restoreSavedProviders()
         assertEquals(4, restored.restored)
+        assertEquals(4, restored.storedProviders)
+        assertEquals(4, restored.storedModels)
+        assertEquals(4, restored.credentialsPresent)
+        assertEquals(0, restored.credentialsUnreadable)
+        assertEquals(0, restored.providersWithoutModels)
         assertEquals(0, restored.missingCredentials)
         assertEquals(0, restored.invalidEntries)
         assertNotNull(manager.get("deepseek"))
@@ -177,12 +182,46 @@ class ConfiguredProviderRegistryTest : BoundedTest() {
         assertTrue(!security.hasSecret(ProviderSecrets.OPENAI_API_KEY))
     }
 
-    @Test fun emptyRegistryReportsNoPersistedProviderEntries() = runBlocking {
-        val result = registry().restoreSavedProviders()
-        assertEquals(0, result.savedEntries)
+    @Test fun providerCanBeReSavedAndRestoredAfterDatabaseReopen() = runBlocking {
+        var registry = registry()
+        registry.addOpenAiCompatible(
+            "repeat-provider", "Repeat provider", "https://api.example.test/v1",
+            "model-v1", "firstTestKey"
+        )
+        registry.addOpenAiCompatible(
+            "repeat-provider", "Updated provider", "https://api.example.test/v2",
+            "model-v2", "secondTestKey"
+        )
+
+        assertEquals("Updated provider", db.providerDao().getById("repeat-provider")?.displayName)
+        assertEquals(listOf("model-v2"), db.modelDao().getForProvider("repeat-provider").map { it.modelId })
+        assertEquals("secondTestKey", security.getSecret(ProviderSecrets.openAiCompatibleSecretId("repeat-provider")))
+
+        db.close()
+        db = openDatabase()
+        manager = InMemoryProviderManager()
+        registry = registry()
+        val restored = registry.restoreSavedProviders()
+
+        assertEquals(1, restored.restored)
+        assertEquals(1, restored.storedProviders)
+        assertEquals(1, restored.storedModels)
+        assertEquals(listOf("model-v2"), manager.getConfig("repeat-provider")?.supportedModelIds)
+        assertNotNull(manager.get("repeat-provider"))
+    }
+
+    @Test fun emptyRoomRegistryIsReportedExplicitlyWithoutChangingStoredData() = runBlocking {
+        val registry = registry()
+
+        val result = registry.restoreSavedProviders()
+
+        assertEquals(0, result.storedProviders)
+        assertEquals(0, result.storedModels)
         assertEquals(0, result.restored)
         assertEquals(0, result.missingCredentials)
         assertEquals(0, result.invalidEntries)
+        assertTrue(db.providerDao().getAllForRegistry().isEmpty())
+        assertTrue(manager.listConfigs().isEmpty())
     }
 
     @Test fun invalidExternalHttpEndpointIsRejectedBeforePersisting() = runBlocking {

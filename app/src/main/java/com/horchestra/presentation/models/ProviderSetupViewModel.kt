@@ -44,9 +44,9 @@ class ProviderSetupViewModel @Inject constructor(
                 .onSuccess { result ->
                     refresh()
                     _status.value = when {
-                        result.missingCredentials > 0 -> "Восстановлено: ${result.restored}. Для ${result.missingCredentials} подключений требуется повторно ввести ключ."
-                        result.invalidEntries > 0 -> "Восстановлено: ${result.restored}. Пропущено некорректных записей: ${result.invalidEntries}."
-                        result.restored == 0 -> "Провайдеры ещё не добавлены."
+                        result.storedProviders == 0 -> "В Room не найдено сохранённых подключений. Проверьте прежнюю базу приложения; повторно устанавливать APK пока не нужно."
+                        result.missingCredentials > 0 -> "В Room: ${result.storedProviders}, восстановлено: ${result.restored}. Для ${result.missingCredentials} подключений требуется проверить сохранённые ключи."
+                        result.invalidEntries > 0 -> "В Room: ${result.storedProviders}, восстановлено: ${result.restored}. Некорректных записей: ${result.invalidEntries}; без моделей: ${result.providersWithoutModels}."
                         else -> "Восстановлено подключений: ${result.restored}."
                     }
                 }
@@ -72,6 +72,10 @@ class ProviderSetupViewModel @Inject constructor(
         }
     }
 
+
+    fun addOpenAi(apiKey: String, models: String, endpoint: String) = saveProvider("OpenAI") {
+        registry.addOpenAi(apiKey, parseModels(models), endpoint)
+    }
 
     fun addDeepSeek(apiKey: String, models: String, endpoint: String) = saveProvider("DeepSeek") {
         registry.addDeepSeek(apiKey, parseModels(models), endpoint)

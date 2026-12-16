@@ -45,7 +45,7 @@ data class GitConnectionEntity(
 
 @Entity(
     tableName = "development_tasks",
-    indices = [Index("project_id"), Index("parent_task_id")]
+    indices = [Index("project_id"), Index("parent_task_id"), Index("operation_id")]
 )
 data class DevelopmentTaskEntity(
     @PrimaryKey val id: String,
@@ -58,7 +58,8 @@ data class DevelopmentTaskEntity(
     @ColumnInfo(name = "assigned_agent_id") val assignedAgentId: String?,
     @ColumnInfo(name = "execution_mode") val executionMode: String, // SEQUENTIAL/PARALLEL (§6.3)
     @ColumnInfo(name = "created_at") val createdAt: Long,
-    @ColumnInfo(name = "updated_at") val updatedAt: Long
+    @ColumnInfo(name = "updated_at") val updatedAt: Long,
+    @ColumnInfo(name = "operation_id") val operationId: String? = null
 )
 
 @Entity(tableName = "development_agents")
@@ -154,7 +155,7 @@ data class PullRequestEntity(
  */
 @Entity(
     tableName = "agent_audit",
-    indices = [Index("task_id"), Index("timestamp")]
+    indices = [Index("task_id"), Index("timestamp"), Index("operation_id")]
 )
 data class AgentAuditEntity(
     @PrimaryKey val id: String,
@@ -164,5 +165,7 @@ data class AgentAuditEntity(
     @ColumnInfo(name = "parameters_summary") val parametersSummary: String?, // краткое описание, НЕ секреты (§12.5)
     @ColumnInfo(name = "authorization_decision") val authorizationDecision: String, // ALLOWED/DENIED/REQUIRES_CONFIRMATION/CONFIRMED_BY_USER
     @ColumnInfo(name = "execution_result") val executionResult: String?,
-    val timestamp: Long
+    val timestamp: Long,
+    @ColumnInfo(name = "operation_id") val operationId: String? = null,
+    @ColumnInfo(name = "event_id") val eventId: String? = null
 )

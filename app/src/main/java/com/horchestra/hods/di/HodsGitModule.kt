@@ -8,6 +8,10 @@ import com.horchestra.hods.git.gitea.GiteaProvider
 import com.horchestra.hods.git.github.GitHubProvider
 import com.horchestra.hods.git.gitlab.GitLabProvider
 import com.horchestra.logging.ErrorLogManager
+import com.horchestra.hods.data.repository.HodsActivityLogger
+import com.horchestra.hods.security.HodsWriteAuthorizer
+import com.horchestra.hods.security.HodsAuthorizationGate
+import com.horchestra.hods.git.LoggingGitProvider
 import com.horchestra.logging.ExceptionSanitizer
 import com.horchestra.security.SecurityManager
 import dagger.Module
@@ -48,8 +52,10 @@ object HodsGitModule {
         securityManager: SecurityManager,
         errorLogManager: ErrorLogManager,
         exceptionSanitizer: ExceptionSanitizer,
-        appVersion: String
-    ): GitProvider = GitHubProvider(httpClient, securityManager, errorLogManager, exceptionSanitizer, appVersion)
+        appVersion: String,
+        activityLogger: HodsActivityLogger,
+        writeAuthorizer: HodsWriteAuthorizer
+    ): GitProvider = LoggingGitProvider(GitHubProvider(httpClient, securityManager, errorLogManager, exceptionSanitizer, appVersion), activityLogger, writeAuthorizer)
 
     @Provides
     @Singleton
@@ -59,8 +65,10 @@ object HodsGitModule {
         securityManager: SecurityManager,
         errorLogManager: ErrorLogManager,
         exceptionSanitizer: ExceptionSanitizer,
-        appVersion: String
-    ): GitProvider = GitLabProvider(httpClient, securityManager, errorLogManager, exceptionSanitizer, appVersion)
+        appVersion: String,
+        activityLogger: HodsActivityLogger,
+        writeAuthorizer: HodsWriteAuthorizer
+    ): GitProvider = LoggingGitProvider(GitLabProvider(httpClient, securityManager, errorLogManager, exceptionSanitizer, appVersion), activityLogger, writeAuthorizer)
 
     @Provides
     @Singleton
@@ -70,8 +78,10 @@ object HodsGitModule {
         securityManager: SecurityManager,
         errorLogManager: ErrorLogManager,
         exceptionSanitizer: ExceptionSanitizer,
-        appVersion: String
-    ): GitProvider = GiteaProvider(httpClient, securityManager, errorLogManager, exceptionSanitizer, appVersion)
+        appVersion: String,
+        activityLogger: HodsActivityLogger,
+        writeAuthorizer: HodsWriteAuthorizer
+    ): GitProvider = LoggingGitProvider(GiteaProvider(httpClient, securityManager, errorLogManager, exceptionSanitizer, appVersion), activityLogger, writeAuthorizer)
 
     @Provides
     @Singleton
@@ -80,8 +90,10 @@ object HodsGitModule {
         securityManager: SecurityManager,
         @GitHub githubProvider: GitProvider,
         @GitLab gitlabProvider: GitProvider,
-        @Gitea giteaProvider: GitProvider
+        @Gitea giteaProvider: GitProvider,
+        authorizationGate: HodsAuthorizationGate
     ): GitConnectionRepository = DefaultGitConnectionRepository(
-        gitConnectionDao, securityManager, githubProvider, gitlabProvider, giteaProvider
+        gitConnectionDao, securityManager, githubProvider, gitlabProvider, giteaProvider,
+        authorizationGate
     )
 }

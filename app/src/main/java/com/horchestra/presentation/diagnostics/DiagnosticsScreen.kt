@@ -26,6 +26,7 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val entries by viewModel.entries.collectAsStateWithLifecycle()
+    val events by viewModel.events.collectAsStateWithLifecycle()
     val components by viewModel.components.collectAsStateWithLifecycle()
     val providers by viewModel.providers.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
@@ -34,6 +35,7 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
     var period by remember { mutableStateOf("30 дней") }
     var component by remember { mutableStateOf("Все компоненты") }
     var provider by remember { mutableStateOf("Все провайдеры") }
+    var operationIdQuery by remember { mutableStateOf("") }
     var levels by remember { mutableStateOf(LogLevel.values().toSet()) }
     var pending by remember { mutableStateOf<DiagnosticsExport?>(null) }
     var clearConfirm by remember { mutableStateOf(false) }
@@ -93,6 +95,17 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
                 }, label = { Text(level.name) })
             }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = operationIdQuery,
+                onValueChange = { operationIdQuery = it },
+                modifier = Modifier.weight(1f),
+                label = { Text("operation_id") },
+                placeholder = { Text("UUID операции") },
+                singleLine = true
+            )
+            Button(onClick = { viewModel.setOperationId(operationIdQuery) }) { Text("Найти") }
+        }
         var componentExpanded by remember { mutableStateOf(false) }
         ExposedDropdownMenuBox(expanded = componentExpanded, onExpandedChange = { componentExpanded = it }) {
             OutlinedTextField(component, { component = it; viewModel.setComponent(it) }, Modifier.menuAnchor().fillMaxWidth(), label = { Text("Компонент") }, singleLine = true)
@@ -135,6 +148,24 @@ fun DiagnosticsScreen(viewModel: DiagnosticsViewModel = hiltViewModel()) {
                     Text(entry.message)
                     Text("${entry.providerId ?: "—"} · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(entry.timestamp))}", style = MaterialTheme.typography.labelSmall)
                 } }
+            }
+        }
+        Text("Единый журнал Core / HODS", style = MaterialTheme.typography.titleMedium)
+        Text("Событий: ${events.size}", style = MaterialTheme.typography.bodySmall)
+        LazyColumn(
+            Modifier.fillMaxWidth().heightIn(max = 360.dp).testTag("diagnostics-unified-events-list"),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items(events, key = { it.eventId }) { event ->
+                Card(Modifier.fillMaxWidth().testTag("diagnostics-unified-event-${event.eventId}")) {
+                    Column(Modifier.padding(10.dp)) {
+                        Text("${event.level} · ${event.category} · ${event.component}", style = MaterialTheme.typography.labelLarge)
+                        Text(event.eventName, style = MaterialTheme.typography.bodyMedium)
+                        Text(event.message)
+                        Text("operation_id: ${event.operationId}", style = MaterialTheme.typography.labelSmall)
+                        Text("${event.status} · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(event.timestamp))}", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
             }
         }
     }
