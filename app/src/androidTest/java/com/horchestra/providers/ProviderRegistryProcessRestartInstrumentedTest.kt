@@ -28,6 +28,23 @@ class ProviderRegistryProcessRestartSeedInstrumentedTest {
         )
         val registry = entry.configuredProviderRegistry()
 
+        // Settings, selected chat, and active model pointer are deliberately backed up as
+        // separate non-secret preference files; seed representative values for backup tests.
+        context.getSharedPreferences("orchestration_settings", Context.MODE_PRIVATE).edit()
+            .putString("route_profile", "HIGH_QUALITY")
+            .putInt("model_timeout_seconds", 75)
+            .putBoolean("semantic_enabled", true)
+            .putString("chat_selected_provider", "gigachat")
+            .putString("chat_selected_model", "GigaChat-CI-Restart")
+            .putString("chat_route_mode", "SINGLE_MODEL")
+            .commit()
+        context.getSharedPreferences("chat_workspace_state", Context.MODE_PRIVATE).edit()
+            .putString("selected_conversation_id", "backup-transfer-chat-ci")
+            .commit()
+        context.getSharedPreferences("embedding_model_settings", Context.MODE_PRIVATE).edit()
+            .putString("active_package_path", context.filesDir.resolve("embedding-models/backup-ci-package").absolutePath)
+            .commit()
+
         registry.addOpenAi("ci-process-restart-openai-key", listOf("gpt-ci-restart"))
         registry.addDeepSeek("ci-process-restart-deepseek-key", listOf("deepseek-ci-restart"))
         registry.addQwen("ci-process-restart-qwen-key", listOf("qwen-ci-restart"))
@@ -73,6 +90,16 @@ class ProviderRegistryProcessRestartRestoreInstrumentedTest {
             context, ProviderRegistryProcessRestartEntryPoint::class.java
         )
         val result = entry.configuredProviderRegistry().restoreSavedProviders()
+        val settings = context.getSharedPreferences("orchestration_settings", Context.MODE_PRIVATE)
+        assertEquals("HIGH_QUALITY", settings.getString("route_profile", null))
+        assertEquals(75, settings.getInt("model_timeout_seconds", 0))
+        assertTrue(settings.getBoolean("semantic_enabled", false))
+        assertEquals("gigachat", settings.getString("chat_selected_provider", null))
+        assertEquals("GigaChat-CI-Restart", settings.getString("chat_selected_model", null))
+        assertEquals("backup-transfer-chat-ci", context.getSharedPreferences("chat_workspace_state", Context.MODE_PRIVATE)
+            .getString("selected_conversation_id", null))
+        assertNotNull(context.getSharedPreferences("embedding_model_settings", Context.MODE_PRIVATE)
+            .getString("active_package_path", null))
 
         assertEquals(5, result.storedProviders)
         assertEquals(5, result.restored)
