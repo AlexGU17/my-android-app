@@ -1,16 +1,20 @@
 package com.horchestra.security
 
 import android.content.Context
-import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 
+@RunWith(RobolectricTestRunner::class)
 class SharedPreferencesSecretStoreTest {
-    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val context: Context
+        get() = RuntimeEnvironment.getApplication()
 
     @Before fun clearStore() {
         context.getSharedPreferences("horchestra_secrets", Context.MODE_PRIVATE)
