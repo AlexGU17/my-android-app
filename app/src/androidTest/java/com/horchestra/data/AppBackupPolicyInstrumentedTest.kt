@@ -20,7 +20,7 @@ class AppBackupPolicyInstrumentedTest {
     fun appAllowsBackupAndIncludesPersistentUserDataDomains() {
         assertTrue(
             "App backup must be enabled so a reinstall/device transfer can retain Room metadata",
-            context.applicationInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP != 0
+            (context.applicationInfo.flags and ApplicationInfo.FLAG_ALLOW_BACKUP) != 0
         )
 
         val expected = setOf(
