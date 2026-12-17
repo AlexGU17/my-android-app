@@ -148,7 +148,10 @@ class DefaultParallelExecutor(
                 // Semaphore.withPermit НЕ входит в latencyMs: latencyMs измеряется
                 // внутри sendRequest от начала HTTP-отправки (§22) — ожидание слота
                 // параллелизма сюда не попадает, что соответствует требованию §22.
-                val response = semaphore.withPermit { executeOne(request) }
+                val response = semaphore.withPermit {
+                    emitRequestStarted(request)
+                    executeOne(request)
+                }
                 emitProviderResult(request, response)
                 val correlated = response.copy(operationId = request.operationId)
                 results[index] = correlated
@@ -228,6 +231,21 @@ class DefaultParallelExecutor(
         }
     }
 
+        private suspend fun emitRequestStarted(request: LLMRequest) {
+        val operationId = OperationId.parse(requireNotNull(request.operationId) {
+            "LLM request event requires the originating operation_id"
+        })
+        try {
+            centralLoggingManager?.emit(LogEvent(
+                operationId = operationId, requestId = request.requestId,
+                level = LogLevel.INFO, category = LogEventCategory.PROVIDER,
+                component = "LLMLogger", eventName = "provider.request.started",
+                message = "Provider request started", status = LogEventStatus.STARTED,
+                providerId = request.providerId, modelId = request.modelId
+            ))
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { /* Diagnostics must not block provider execution. */ }
+    }
     private suspend fun emitStreamEvent(
         request: LLMRequest, eventName: String, status: LogEventStatus, durationMs: Long,
         fragmentCount: Long? = null
@@ -277,7 +295,12 @@ class DefaultParallelExecutor(
                     providerId = request.providerId,
                     modelId = request.modelId,
                     durationMs = response.latencyMs,
-                    errorCode = response.errorCode?.name
+                    errorCode = response.errorCode?.name,
+                    attributes = buildMap {
+                        response.inputTokens?.let { put("input_tokens", it.toString()) }
+                        response.outputTokens?.let { put("output_tokens", it.toString()) }
+                        put("token_usage_known", (response.inputTokens != null || response.outputTokens != null).toString())
+                    }
                 )
             )
         } catch (cancelled: CancellationException) {
