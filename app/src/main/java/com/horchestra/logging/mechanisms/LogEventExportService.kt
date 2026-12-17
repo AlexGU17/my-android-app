@@ -4,6 +4,8 @@ import com.horchestra.logging.CentralLoggingManager
 import com.horchestra.logging.LogEventCategory
 import com.horchestra.domain.LogLevel
 import com.horchestra.logging.OperationId
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import javax.inject.Inject
 
 enum class LogExportFormat { JSON, TXT }
@@ -53,5 +55,9 @@ class LogEventExportService @Inject constructor(private val logging: CentralLogg
 
     /** DAO stores attributes as JSON; malformed content is exported as a quoted safe string. */
     private fun validJsonObject(value: String): String =
-        if (value.trim().startsWith("{") && value.trim().endsWith("}")) value else quote(value)
+        runCatching { Json.parseToJsonElement(value) }
+            .getOrNull()
+            ?.takeIf { it is JsonObject }
+            ?.toString()
+            ?: quote(value)
 }
