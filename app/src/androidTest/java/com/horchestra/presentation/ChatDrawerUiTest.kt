@@ -24,6 +24,8 @@ import com.horchestra.domain.LogLevel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
