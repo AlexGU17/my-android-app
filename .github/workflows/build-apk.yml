@@ -581,6 +581,19 @@ jobs:
           adb -s emulator-5554 shell pm path app.horchestra >/dev/null
           adb -s emulator-5554 shell pm path app.horchestra.test >/dev/null
 
+          echo "Persisting all five LLM provider configurations and Android Keystore credentials before force-stop."
+          set +e
+          adb -s emulator-5554 shell am instrument -w -r \
+            -e class com.horchestra.providers.ProviderRegistryProcessRestartSeedInstrumentedTest \
+            app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/provider-registry-seed-instrumentation.log"
+          seed_rc=${PIPESTATUS[0]}
+          set -e
+          echo "Provider registry seed instrumentation exit code: $seed_rc"
+          if [[ "$seed_rc" -ne 0 ]] || ! grep -Fq "OK (1 test)" "$RUNNER_TEMP/horchestra-emulator/provider-registry-seed-instrumentation.log"; then
+            echo "Provider registry seed test did not report a clean pass." >&2
+            exit 1
+          fi
+
           echo "Launching the target app so a live process exists before force-stop."
           adb -s emulator-5554 shell am start -W -n app.horchestra/com.horchestra.presentation.MainActivity
           pid_before=""
@@ -607,6 +620,20 @@ jobs:
           echo "Process-restart instrumentation exit code: $restart_rc"
           if [[ "$restart_rc" -ne 0 ]] || ! grep -Fq "OK (1 test)" "$RUNNER_TEMP/horchestra-emulator/process-restart-instrumentation.log"; then
             echo "Process-restart restoration test did not report a clean pass." >&2
+            exit 1
+          fi
+
+          echo "Verifying Room provider rows and Android Keystore credentials after the real process restart."
+          set +e
+          adb -s emulator-5554 shell am instrument -w -r \
+            -e class com.horchestra.providers.ProviderRegistryProcessRestartRestoreInstrumentedTest \
+            -e previousPid "$pid_before" \
+            app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/provider-registry-restart-instrumentation.log"
+          provider_restart_rc=${PIPESTATUS[0]}
+          set -e
+          echo "Provider registry process-restart instrumentation exit code: $provider_restart_rc"
+          if [[ "$provider_restart_rc" -ne 0 ]] || ! grep -Fq "OK (1 test)" "$RUNNER_TEMP/horchestra-emulator/provider-registry-restart-instrumentation.log"; then
+            echo "Provider registry did not restore all five providers after process restart." >&2
             exit 1
           fi
 
