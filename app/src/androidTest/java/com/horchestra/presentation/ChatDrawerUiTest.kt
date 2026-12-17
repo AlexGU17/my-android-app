@@ -226,9 +226,9 @@ class ChatDrawerUiTest {
             composeRule.onNodeWithTag("projects-project-menu-ui-project-lifecycle")
                 .performClick()
             composeRule.onNodeWithText("Переименовать").performClick()
-            composeRule.onNodeWithTag("projects-rename-field")
-                .performTextClearance()
-                .performTextInput("Renamed project")
+            val renameField = composeRule.onNodeWithTag("projects-rename-field")
+            renameField.performTextClearance()
+            renameField.performTextInput("Renamed project")
             composeRule.onNodeWithText("Сохранить").performClick()
             composeRule.waitUntil(10_000) {
                 runBlocking {
