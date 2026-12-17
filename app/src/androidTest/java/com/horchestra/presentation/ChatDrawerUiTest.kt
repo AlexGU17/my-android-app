@@ -206,9 +206,6 @@ class ChatDrawerUiTest {
             )
             context.getSharedPreferences("chat_workspace_state", Context.MODE_PRIVATE)
                 .edit().putString("selected_conversation_id", chatId).commit()
-            val runtime = Runtime.getRuntime()
-            val processName = context.packageName
-            assertEquals(processName, context.packageName)
             assertNotNull(database.conversationDao().getById(chatId))
             assertEquals(
                 "Message must remain after app process restart",
