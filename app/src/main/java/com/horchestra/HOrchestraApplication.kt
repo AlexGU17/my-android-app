@@ -56,7 +56,7 @@ class HOrchestraApplication : Application() {
                     applicationContext, LoggingEntryPoint::class.java
                 )
                 SystemEventLogger(loggingEntryPoint.centralLoggingManager())
-                    .restored(OperationContext.newSystemOperation(), "EmbeddingModelBootstrapper")
+                    .restored(startupOperation, "EmbeddingModelBootstrapper")
             }.onFailure { error ->
                 Log.e(TAG, "Startup embedding model restoration failed", error)
                 runCatching {
