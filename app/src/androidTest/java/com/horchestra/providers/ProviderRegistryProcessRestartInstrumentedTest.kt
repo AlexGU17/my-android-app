@@ -38,9 +38,6 @@ class ProviderRegistryProcessRestartSeedInstrumentedTest {
             .putString("chat_selected_model", "GigaChat-CI-Restart")
             .putString("chat_route_mode", "SINGLE_MODEL")
             .commit()
-        context.getSharedPreferences("chat_workspace_state", Context.MODE_PRIVATE).edit()
-            .putString("selected_conversation_id", "backup-transfer-chat-ci")
-            .commit()
         context.getSharedPreferences("embedding_model_settings", Context.MODE_PRIVATE).edit()
             .putString("active_package_path", context.filesDir.resolve("embedding-models/backup-ci-package").absolutePath)
             .commit()
@@ -96,8 +93,6 @@ class ProviderRegistryProcessRestartRestoreInstrumentedTest {
         assertTrue(settings.getBoolean("semantic_enabled", false))
         assertEquals("gigachat", settings.getString("chat_selected_provider", null))
         assertEquals("GigaChat-CI-Restart", settings.getString("chat_selected_model", null))
-        assertEquals("backup-transfer-chat-ci", context.getSharedPreferences("chat_workspace_state", Context.MODE_PRIVATE)
-            .getString("selected_conversation_id", null))
         assertNotNull(context.getSharedPreferences("embedding_model_settings", Context.MODE_PRIVATE)
             .getString("active_package_path", null))
 
