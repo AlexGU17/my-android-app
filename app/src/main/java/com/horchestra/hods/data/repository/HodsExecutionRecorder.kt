@@ -26,7 +26,8 @@ class HodsExecutionRecorder @Inject constructor(
     private val tasks: DevelopmentTaskDao,
     private val activityLogger: HodsActivityLogger,
     private val executionChangeLogger: ExecutionChangeLogger,
-    private val hodsLifecycleLogger: HodsLifecycleLogger
+    private val hodsLifecycleLogger: HodsLifecycleLogger,
+    private val databaseEventLogger: DatabaseEventLogger
 ) {
     suspend fun recordCodeChange(change: CodeChangeEntity, context: OperationContext? = null) = recordCodeChanges(listOf(change), context)
 
@@ -37,8 +38,9 @@ class HodsExecutionRecorder @Inject constructor(
         val task = requireTask(taskIds.single())
         val operationContext = resolveContext(task, context)
         val operationId = operationContext.operationId
-        database.withTransaction {
-            database.codeChangeDao().insertAll(changes)
+        withDatabaseEvent(operationContext, "code_changes", "insert_batch") {
+            database.withTransaction {
+                database.codeChangeDao().insertAll(changes)
             changes.forEach { change ->
                 val action = when (change.changeType.uppercase()) {
                     "ADD" -> ChangeAction.CREATED
@@ -55,6 +57,7 @@ class HodsExecutionRecorder @Inject constructor(
                     patchId = change.id,
                     patchSha256 = patchFingerprint
                 )
+                }
             }
         }
     }
@@ -63,14 +66,16 @@ class HodsExecutionRecorder @Inject constructor(
         val task = requireTask(execution.taskId)
         val operationContext = resolveContext(task, context)
         val operationId = operationContext.operationId
-        database.withTransaction {
-            database.buildExecutionDao().upsert(execution)
-            activityLogger.build(
+        withDatabaseEvent(operationContext, "build_executions", "upsert") {
+            database.withTransaction {
+                database.buildExecutionDao().upsert(execution)
+                activityLogger.build(
                 operationId, task.id, execution.id, execution.status,
                 execution.exitCode,
                 execution.finishedAt?.minus(execution.startedAt)?.coerceAtLeast(0L),
                 context = operationContext
-            )
+                )
+            }
         }
     }
 
@@ -80,14 +85,16 @@ class HodsExecutionRecorder @Inject constructor(
         val task = requireTask(build.taskId)
         val operationContext = resolveContext(task, context)
         val operationId = operationContext.operationId
-        database.withTransaction {
-            database.testExecutionDao().insert(execution)
-            activityLogger.test(
+        withDatabaseEvent(operationContext, "test_executions", "insert") {
+            database.withTransaction {
+                database.testExecutionDao().insert(execution)
+                activityLogger.test(
                 operationId, task.id, buildId, execution.id,
                 execution.totalTests, execution.passedTests,
                 execution.failedTests, execution.skippedTests,
                 context = operationContext
-            )
+                )
+            }
         }
     }
 
@@ -115,6 +122,40 @@ class HodsExecutionRecorder @Inject constructor(
             durationMs = durationMs,
             failureType = failureType
         )
+    }
+
+
+    /** Emits a canonical storage event only after the Room transaction has committed. */
+    private suspend fun <T> withDatabaseEvent(
+        context: OperationContext,
+        table: String,
+        action: String,
+        block: suspend () -> T
+    ): T {
+        val startedAt = System.currentTimeMillis()
+        return try {
+            val result = block()
+            runCatching {
+                databaseEventLogger.operation(
+                    context, table, action, succeeded = true,
+                    durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+                )
+            }
+            result
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            try {
+                databaseEventLogger.operation(
+                    context, table, action, succeeded = false,
+                    durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
+                    error = error
+                )
+            } catch (auditFailure: Exception) {
+                error.addSuppressed(auditFailure)
+            }
+            throw error
+        }
     }
 
     private suspend fun requireTask(taskId: String) =
