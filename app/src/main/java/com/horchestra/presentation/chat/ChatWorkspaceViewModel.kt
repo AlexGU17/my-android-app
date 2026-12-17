@@ -345,7 +345,8 @@ class ChatWorkspaceViewModel @Inject constructor(
                         "Вложение не относится к выбранному чату."
                     }
                 }
-                attachmentDao.delete(current.id)
+                val deletedRows = attachmentDao.delete(current.id)
+                check(deletedRows == 1) { "Вложение изменилось или уже было удалено." }
                 val file = File(current.storedPath)
                 if (file.exists() && !file.delete()) {
                     _status.value = "Запись вложения удалена, но физический файл не удалось удалить: ${current.displayName}"
