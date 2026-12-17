@@ -140,7 +140,7 @@ jobs:
       - name: Upload generated Room schema snapshot
         uses: actions/upload-artifact@v4
         with:
-          name: H-Orchestra-Room-Schema-v5
+          name: H-Orchestra-Room-Schema-v6
           path: app/schemas/**
           if-no-files-found: error
           retention-days: 90
@@ -634,6 +634,19 @@ jobs:
           echo "Provider registry process-restart instrumentation exit code: $provider_restart_rc"
           if [[ "$provider_restart_rc" -ne 0 ]] || ! grep -Fq "OK (1 test)" "$RUNNER_TEMP/horchestra-emulator/provider-registry-restart-instrumentation.log"; then
             echo "Provider registry did not restore all five providers after process restart." >&2
+            exit 1
+          fi
+
+          echo "Running Room v5-to-v6 migration and fresh-database instrumentation tests."
+          set +e
+          adb -s emulator-5554 shell am instrument -w -r \
+            -e class com.horchestra.data.RoomV5ToV6MigrationTest \
+            app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/room-v5-v6-migration-instrumentation.log"
+          migration_rc=${PIPESTATUS[0]}
+          set -e
+          echo "Room v5-to-v6 migration instrumentation exit code: $migration_rc"
+          if [[ "$migration_rc" -ne 0 ]] || ! grep -Fq "OK (2 tests)" "$RUNNER_TEMP/horchestra-emulator/room-v5-v6-migration-instrumentation.log"; then
+            echo "Room v5-to-v6 migration tests did not report two clean passes." >&2
             exit 1
           fi
 
