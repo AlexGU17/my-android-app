@@ -162,7 +162,11 @@ class ProviderSetupViewModel @Inject constructor(
             .onFailure { logFailure(it); _status.value = "Не удалось удалить подключение." }
     } }
 
-    private fun refresh() { _providers.value = providerManager.listConfigs().map { it.providerId + "|" + it.displayName + " — " + it.supportedModelIds.joinToString() } }
+    private suspend fun refresh() {
+        _providers.value = registry.getSavedProviderSummaries().map { summary ->
+            "${summary.providerId}|${summary.displayName} — ${summary.modelIds.joinToString()} • ${summary.status}"
+        }
+    }
 
     private fun logFailure(error: Throwable) {
         errorLogs.log(LogEntry(
