@@ -240,6 +240,7 @@ class ConfiguredProviderRegistry @Inject constructor(
             val modelIds = modelDao.getForProvider(entity.providerId).map { it.modelId }
             val secretId = secretIdForStoredProvider(entity)
             val state = when {
+                secretId == null -> "Повреждена конфигурация"
                 modelIds.isEmpty() -> "Нет моделей"
                 !securityManager.hasSecret(secretId) -> "Требуется API-ключ"
                 securityManager.getSecret(secretId).isNullOrBlank() -> "Ключ недоступен — повторно введите"
@@ -250,13 +251,16 @@ class ConfiguredProviderRegistry @Inject constructor(
         }
     }
 
-    private fun secretIdForStoredProvider(entity: ProviderEntity): String {
-        val type = entity.metadataJson?.let { raw ->
+    private fun secretIdForStoredProvider(entity: ProviderEntity): String? {
+        val rawMetadata = entity.metadataJson
+        val type = if (rawMetadata.isNullOrBlank()) {
+            ManagedProviderType.OPENAI_COMPATIBLE
+        } else {
             runCatching {
-                Json.parseToJsonElement(raw).jsonObject["type"]?.jsonPrimitive?.content
-                    ?.let { ManagedProviderType.valueOf(it) }
-            }.getOrNull()
-        } ?: ManagedProviderType.OPENAI_COMPATIBLE
+                val rawType = Json.parseToJsonElement(rawMetadata).jsonObject["type"]?.jsonPrimitive?.content
+                if (rawType == null) ManagedProviderType.OPENAI_COMPATIBLE else ManagedProviderType.valueOf(rawType)
+            }.getOrNull() ?: return null
+        }
         return secretIdFor(type, entity.providerId)
     }
 
