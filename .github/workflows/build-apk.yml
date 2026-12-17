@@ -663,7 +663,7 @@ jobs:
             exit 1
           fi
 
-          echo "Running chat drawer UI, concrete chat selection, and persisted user-event tests."
+          echo "Running chat drawer, project lifecycle, chat attachment deletion, and persisted user-event UI tests."
           set +e
           adb -s emulator-5554 shell am instrument -w -r \
             -e class com.horchestra.presentation.ChatDrawerUiTest \
@@ -672,7 +672,7 @@ jobs:
           set -e
           echo "Chat drawer UI instrumentation exit code: $ui_rc"
           if [[ "$ui_rc" -ne 0 ]] || ! grep -Fq "OK (3 tests)" "$RUNNER_TEMP/horchestra-emulator/chat-drawer-ui-instrumentation.log"; then
-            echo "Chat drawer UI tests did not report two clean passes." >&2
+            echo "Chat drawer UI tests did not report three clean passes." >&2
             exit 1
           fi
 
