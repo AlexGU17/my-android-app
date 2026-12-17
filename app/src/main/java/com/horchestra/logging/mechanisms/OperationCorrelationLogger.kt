@@ -16,11 +16,12 @@ class OperationCorrelationLogger @Inject constructor(private val logging: Centra
             context, "Core.HodsBridge", "CORE_HODS_HANDOFF",
             "Operation context handed to subsystem",
             LogEventCategory.HODS_TASK,
-            attributes = safeAttributes(mapOf("target_subsystem" to targetSubsystem, "handoff_id" to handoffId))
+            attributes = safeAttributes(mapOf("target_subsystem" to targetSubsystem, "handoff_id" to handoffId)),
+            critical = true
         )
     }
 
-    suspend fun returned(context: OperationContext, sourceSubsystem: String, succeeded: Boolean) {
+    suspend fun returned(context: OperationContext, sourceSubsystem: String, succeeded: Boolean, handoffId: String? = null) {
         require(sourceSubsystem.isNotBlank())
         logging.recordMechanismEvent(
             context, "Core.HodsBridge", "HODS_RETURNED",
@@ -28,8 +29,8 @@ class OperationCorrelationLogger @Inject constructor(private val logging: Centra
             LogEventCategory.HODS_TASK,
             if (succeeded) com.horchestra.logging.LogEventStatus.SUCCESS else com.horchestra.logging.LogEventStatus.FAILED,
             if (succeeded) com.horchestra.domain.LogLevel.INFO else com.horchestra.domain.LogLevel.ERROR,
-            mapOf("source_subsystem" to sourceSubsystem),
-            critical = !succeeded
+            safeAttributes(mapOf("source_subsystem" to sourceSubsystem, "handoff_id" to (handoffId ?: ""))),
+            critical = true
         )
     }
 }
