@@ -69,7 +69,8 @@ class HodsActivityLogger @Inject constructor(
 
     suspend fun git(
         operationId: OperationId, taskId: String?, gitOperationId: String,
-        operation: String, success: Boolean, safeSummary: String
+        operation: String, success: Boolean, safeSummary: String,
+        context: OperationContext? = null
     ) = emit(
         operationId, LogEventCategory.GIT, "HODS.Git",
         "hods.git.${operation.lowercase().take(32)}",
@@ -84,7 +85,7 @@ class HodsActivityLogger @Inject constructor(
             safeSummary.contains("заблокирована", ignoreCase = true) -> LogLevel.WARNING
             else -> LogLevel.ERROR
         },
-        taskId = taskId, gitOperationId = gitOperationId
+        taskId = taskId, gitOperationId = gitOperationId, context = context
     )
 
     suspend fun gitIntent(

@@ -189,9 +189,13 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
             agents.updateHeartbeat(agent.id, "OFFLINE", System.currentTimeMillis())
             throw error
         }
-        require(result.operationId == operationId.value && result.traceId == fullContext.traceId) {
-            "HODS Agent result has a mismatched operation_id"
-        }
+        require(
+            result.operationId == operationId.value &&
+                result.traceId == fullContext.traceId &&
+                result.parentOperationId == fullContext.parentOperationId?.value &&
+                result.conversationId == fullContext.conversationId &&
+                result.requestId == fullContext.requestId
+        ) { "HODS Agent result has a mismatched or incomplete OperationContext" }
         persistActualResult(result, task.id, agent.id, action, parameters, fullContext)
         return result
     }
@@ -209,16 +213,21 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
         when (action) {
             "CODE_CHANGE" -> {
                 val files = result.metrics.optJSONArray("files")
-                if (files == null && result.finalState == "SUCCEEDED") {
+                if (result.finalState == "SUCCEEDED" && (files == null || files.length() == 0)) {
                     throw IllegalStateException("Agent omitted actual changed-file results")
                 }
                 val changes = (0 until (files?.length() ?: 0)).map { index ->
                     val file = files!!.getJSONObject(index)
+                    val path = file.getString("path")
+                    val changeType = file.getString("change_type")
+                    require(path.isNotBlank() && changeType in setOf("ADD", "MODIFY", "DELETE")) {
+                        "Agent returned an invalid changed-file record"
+                    }
                     CodeChangeEntity(
                         id = UUID.randomUUID().toString(),
                         taskId = taskId,
-                        filePath = file.getString("path"),
-                        changeType = file.getString("change_type"),
+                        filePath = path,
+                        changeType = changeType,
                         diff = file.optString("diff").take(32768),
                         // Applying a patch is not the same as validating it with a build/test.
                         validationStatus = "PENDING",
@@ -244,17 +253,30 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
             "TEST" -> {
                 val buildId = parameters.optString("build_execution_id")
                 require(buildId.isNotBlank()) { "TEST requires build_execution_id of a recorded build" }
-                require(result.metrics.has("total_tests")) { "Agent omitted parsed test report counts" }
+                require(
+                    result.metrics.has("total_tests") &&
+                        result.metrics.has("passed_tests") &&
+                        result.metrics.has("failed_tests") &&
+                        result.metrics.has("skipped_tests")
+                ) { "Agent omitted parsed test report counts" }
+                val total = result.metrics.optInt("total_tests", -1)
+                val passed = result.metrics.optInt("passed_tests", -1)
+                val failed = result.metrics.optInt("failed_tests", -1)
+                val skipped = result.metrics.optInt("skipped_tests", -1)
+                require(total > 0 && passed >= 0 && failed >= 0 && skipped >= 0 &&
+                    total == passed + failed + skipped) {
+                    "Agent returned inconsistent test report counts"
+                }
                 recorder.recordTest(
                     buildId,
                     TestExecutionEntity(
                         id = result.executionId,
                         buildId = buildId,
                         testFramework = "Gradle/JUnit XML",
-                        totalTests = result.metrics.optInt("total_tests"),
-                        passedTests = result.metrics.optInt("passed_tests"),
-                        failedTests = result.metrics.optInt("failed_tests"),
-                        skippedTests = result.metrics.optInt("skipped_tests"),
+                        totalTests = total,
+                        passedTests = passed,
+                        failedTests = failed,
+                        skippedTests = skipped,
                         resultReference = result.metrics.optString("log_reference").takeIf { it.isNotBlank() }
                     ),
                     operationContext

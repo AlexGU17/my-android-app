@@ -40,7 +40,12 @@ It does not prove:
 4. Never use `fallbackToDestructiveMigration()` for user data.
 5. If an authentic pre-release or released v1 database is later found, add it as a separately identified fixture and test it independently. Do not silently relabel the synthetic test as a production migration test.
 
-## Evidence reviewed
+## Generated schema export in CI
+
+The Android module configures the Room KSP compiler with `room.schemaLocation` pointing to `app/schemas`. The release workflow now runs `verifyRoomSchemaExport` after compilation and uploads the compiler-generated v5 JSON as the `H-Orchestra-Room-Schema-v5` artifact. The verifier requires exactly one actual `5.json` for `com.horchestra.data.AppDatabase`; it does not fabricate a v1 file or infer a historical schema.
+
+Before the first public release, the generated v5 artifact must be reviewed and committed under `app/schemas/com.horchestra.data.AppDatabase/5.json`. This v5 export becomes the immutable baseline for the next migration. A future v6 change must include the v5 snapshot in source control and a migration test that opens a database created from that exact export.
+
 
 - `app/src/main/java/com/horchestra/data/AppDatabase.kt`: source comment states the schema had not been delivered to real users and describes the first-release migration boundary.
 - `app/src/test/java/com/horchestra/data/LoggingRoomMigrationTest.kt`: test implementation and its explicit synthetic-fixture description.

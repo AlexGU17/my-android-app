@@ -56,7 +56,7 @@ class LoggingGitProvider(
         )
         val gitOperationId = "${connection.connectionId}:$eventAction:${UUID.randomUUID()}"
         if (!allowed) {
-            activityLogger.gitResult(operationId, connection.taskId, gitOperationId, eventAction,
+            activityLogger.git(operationId, connection.taskId, gitOperationId, eventAction,
                 false, "Операция заблокирована до подтверждения пользователя", context)
             return GitOperationResult.Error("HODS authorization required")
         }

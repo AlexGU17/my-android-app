@@ -134,6 +134,17 @@ jobs:
             sleep "$delay"
           done
 
+      - name: Verify generated Room schema export
+        run: ./gradlew :app:verifyRoomSchemaExport --no-daemon --stacktrace --console=plain
+
+      - name: Upload generated Room schema snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: H-Orchestra-Room-Schema-v5
+          path: app/schemas/**
+          if-no-files-found: error
+          retention-days: 90
+
       - name: Verify debug APK integrity
         id: apk_integrity
         shell: bash

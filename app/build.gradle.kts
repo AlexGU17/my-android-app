@@ -124,3 +124,26 @@ tasks.withType<Test>().configureEach {
         showStackTraces = true
     }
 }
+
+
+// Room export is part of the release contract: the schema must be generated
+// from the actual Room compiler, never hand-authored or relabelled as history.
+tasks.register("verifyRoomSchemaExport") {
+    dependsOn("kspDebugKotlin")
+    doLast {
+        val snapshots = fileTree("$projectDir/schemas").matching {
+            include("**/5.json")
+        }.files
+        check(snapshots.size == 1) {
+            "Expected exactly one generated Room v5 schema under app/schemas; found ${snapshots.size}"
+        }
+        val snapshot = snapshots.single().readText()
+        check(snapshot.contains("\"version\": 5") || snapshot.contains("\"version\":5")) {
+            "Generated Room schema does not declare version 5"
+        }
+        check(snapshot.contains("com.horchestra.data.AppDatabase")) {
+            "Generated Room schema does not identify AppDatabase"
+        }
+        println("Verified generated Room schema: ${snapshots.single().relativeTo(projectDir)}")
+    }
+}

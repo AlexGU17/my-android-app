@@ -51,7 +51,10 @@ data class HodsAgentExecutionResult(
     val finishedAt: String,
     val exitCode: Int?,
     val summary: String,
-    val metrics: JSONObject
+    val metrics: JSONObject,
+    val parentOperationId: String? = null,
+    val conversationId: String? = null,
+    val requestId: String? = null
 )
 
 /**
@@ -60,12 +63,12 @@ data class HodsAgentExecutionResult(
  * A certificate pin is mandatory; the default trust chain is never bypassed.
  */
 @Singleton
-class HodsAgentClient @Inject constructor(
+open class HodsAgentClient @Inject constructor(
     private val baseClient: OkHttpClient
 ) {
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
-    suspend fun connectionFor(
+    open suspend fun connectionFor(
         baseUrl: String,
         agentId: String,
         certificatePin: String,
@@ -133,7 +136,7 @@ class HodsAgentClient @Inject constructor(
         }
     }
 
-    suspend fun execute(
+    open suspend fun execute(
         connection: HodsAgentConnection,
         request: HodsAgentExecutionRequest
     ): HodsAgentExecutionResult = withContext(Dispatchers.IO) {
@@ -193,7 +196,10 @@ class HodsAgentClient @Inject constructor(
                     finishedAt = result.getString("finished_at"),
                     exitCode = if (result.isNull("exit_code")) null else result.optInt("exit_code"),
                     summary = result.optString("result_summary").take(2048),
-                    metrics = result.optJSONObject("metrics") ?: JSONObject()
+                    metrics = result.optJSONObject("metrics") ?: JSONObject(),
+                    parentOperationId = if (result.isNull("parent_operation_id")) null else result.optString("parent_operation_id"),
+                    conversationId = if (result.isNull("conversation_id")) null else result.optString("conversation_id"),
+                    requestId = if (result.isNull("request_id")) null else result.optString("request_id")
                 )
             }
             delay(1500)
