@@ -345,6 +345,9 @@ class ChatWorkspaceViewModel @Inject constructor(
                         "Вложение не относится к выбранному чату."
                     }
                 }
+                if (current.conversationId == null) {
+                    error("Вложение относится к общей библиотеке, а не к выбранному чату.")
+                }
                 val deletedRows = attachmentDao.delete(current.id)
                 check(deletedRows == 1) { "Вложение изменилось или уже было удалено." }
                 val file = File(current.storedPath)
