@@ -59,7 +59,7 @@ class LoggingMechanismsTest {
         val context = OperationContext.newUserOperation("conversation-1").copy(traceId = "trace-1")
         OperationCorrelationLogger(manager).handoff(context, "HODS", "handoff-1")
 
-        val event = manager.ordinary.single()
+        val event = manager.critical.single()
         assertEquals(context.operationId, event.operationId)
         assertEquals(context.traceId, event.traceId)
         assertEquals(context.conversationId, event.conversationId)
