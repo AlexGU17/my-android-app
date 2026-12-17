@@ -37,6 +37,20 @@ class ProviderAdaptersSmokeTest : BoundedTest() {
     private val logs = TestErrorLogManager()
     private val sanitizer = DefaultExceptionSanitizer()
 
+    @Test fun nativeOpenAiSendsAuthenticatedChatCompletion() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(jsonResponse(OPENAI_RESPONSE))
+            val provider = com.horchestra.providers.openai.OpenAIProvider(
+                config("openai", server.url("/").toString().trimEnd('/'), "gpt-test"),
+                OkHttpClient(), logs, sanitizer, "test"
+            ) { "openai-test-key" }
+            assertTrue(provider.testConnection().success)
+            val request = server.takeRequest()
+            assertEquals("/chat/completions", request.path)
+            assertEquals("Bearer openai-test-key", request.getHeader("Authorization"))
+        }
+    }
+
     @Test fun deepSeekSendsAuthenticatedChatCompletion() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(jsonResponse(OPENAI_RESPONSE))
