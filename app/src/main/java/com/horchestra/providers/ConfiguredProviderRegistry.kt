@@ -31,6 +31,13 @@ import javax.inject.Singleton
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+data class ProviderSavedSummary(
+    val providerId: String,
+    val displayName: String,
+    val modelIds: List<String>,
+    val status: String
+)
+
 data class ProviderRestoreResult(
     val restored: Int,
     val missingCredentials: Int,
@@ -127,10 +134,8 @@ class ConfiguredProviderRegistry @Inject constructor(
         val previousHadSecret = securityManager.hasSecret(secretId)
         // Never overwrite a credential that exists but cannot be decrypted.
         // A null read can mean a lost/invalidated Keystore key, not an absent secret.
-        val previousSecret = if (previousHadSecret) {
-            securityManager.getSecret(secretId)
-                ?: throw IllegalStateException("Существующий секрет недоступен для чтения; сохранение отменено без изменения данных.")
-        } else null
+        // Explicit re-entry of a credential is the recovery path for an unreadable old ciphertext.
+        val previousSecret = if (previousHadSecret) securityManager.getSecret(secretId) else null
         securityManager.storeSecret(secretId, secret)
         try {
             val config = config(id, name, endpoint, models, type)
@@ -226,6 +231,33 @@ class ConfiguredProviderRegistry @Inject constructor(
             credentialsPresent = credentialsPresent,
             credentialsUnreadable = credentialsUnreadable
         )
+    }
+
+    /** Includes persisted providers even when their credential cannot be decrypted or registered. */
+    suspend fun getSavedProviderSummaries(): List<ProviderSavedSummary> {
+        val activeIds = providerManager.listConfigs().map { it.providerId }.toSet()
+        return providerDao.getAllForRegistry().map { entity ->
+            val modelIds = modelDao.getForProvider(entity.providerId).map { it.modelId }
+            val secretId = secretIdForStoredProvider(entity)
+            val state = when {
+                modelIds.isEmpty() -> "Нет моделей"
+                !securityManager.hasSecret(secretId) -> "Требуется API-ключ"
+                securityManager.getSecret(secretId).isNullOrBlank() -> "Ключ недоступен — повторно введите"
+                entity.providerId in activeIds -> "Восстановлен"
+                else -> "Не активирован — проверьте конфигурацию"
+            }
+            ProviderSavedSummary(entity.providerId, entity.displayName, modelIds, state)
+        }
+    }
+
+    private fun secretIdForStoredProvider(entity: ProviderEntity): String {
+        val type = entity.metadataJson?.let { raw ->
+            runCatching {
+                Json.parseToJsonElement(raw).jsonObject["type"]?.jsonPrimitive?.content
+                    ?.let(ManagedProviderType::valueOf)
+            }.getOrNull()
+        } ?: ManagedProviderType.OPENAI_COMPATIBLE
+        return secretIdFor(type, entity.providerId)
     }
 
     suspend fun testConnection(providerId: String): ConnectionResult? = providerManager.testConnection(providerId)
