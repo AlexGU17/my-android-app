@@ -123,8 +123,9 @@ class HodsAuthorizationGateTest {
 
         val audits = database.agentAuditDao().getForTask("task-git-audit")
         assertEquals(2, audits.size)
-        assertEquals("CONFIRMED_BY_USER", audits.last().authorizationDecision)
-        assertEquals("SUCCESS: Remote commit completed", audits.last().executionResult)
+        val resultAudit = audits.single { it.operation == "git.result.git.commit_changes" }
+        assertEquals("CONFIRMED_BY_USER", resultAudit.authorizationDecision)
+        assertEquals("SUCCESS: Remote commit completed", resultAudit.executionResult)
         val resultEvent = database.logEventDao().eventsForOperation(operationId.value)
             .single { it.category == "GIT" }
         assertEquals("hods.git.git.commit_changes.result", resultEvent.eventName)
