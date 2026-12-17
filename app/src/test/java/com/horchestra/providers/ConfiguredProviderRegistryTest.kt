@@ -250,6 +250,36 @@ class ConfiguredProviderRegistryTest : BoundedTest() {
         assertEquals(listOf("model-v1"), db.modelDao().getForProvider("recover-provider").map { it.modelId })
         assertEquals("Восстановлен", registry.getSavedProviderSummaries().single().status)
     }
+    @Test fun credentialReplacementWithoutModelsDoesNotDestroyStoredConfiguration() = runBlocking {
+        val registry = registry()
+        registry.addOpenAiCompatible(
+            "empty-model-provider", "Empty model provider",
+            "https://api.example.test/v1", "model-before-loss", "oldSyntheticKey"
+        )
+        db.modelDao().deleteForProvider("empty-model-provider")
+        security.markUnreadable(ProviderSecrets.openAiCompatibleSecretId("empty-model-provider"))
+
+        val error = runCatching {
+            registry.replaceCredential("empty-model-provider", "replacementSyntheticKey")
+        }.exceptionOrNull()
+
+        assertNotNull("Recovery must fail explicitly when model metadata is missing", error)
+        assertTrue(error!!.message.orEmpty().contains("отсутствует список моделей"))
+        assertNotNull("Provider metadata must remain in Room", db.providerDao().getById("empty-model-provider"))
+        assertEquals(
+            "Empty model provider",
+            db.providerDao().getById("empty-model-provider")?.displayName
+        )
+        assertEquals(
+            "https://api.example.test/v1",
+            db.providerDao().getById("empty-model-provider")?.endpoint
+        )
+        assertTrue(
+            "No replacement credential may be committed without valid provider configuration",
+            security.getSecret(ProviderSecrets.openAiCompatibleSecretId("empty-model-provider")) == null
+        )
+    }
+
     @Test fun invalidExternalHttpEndpointIsRejectedBeforePersisting() = runBlocking {
         val error = runCatching {
             registry().addOpenAiCompatible("bad-provider", "Bad", "http://example.test", "model", "key")
