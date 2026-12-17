@@ -21,6 +21,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.UUID
 import java.util.Base64
+import javax.net.ssl.SSLHandshakeException
 
 /**
  * OAuth2 client_credentials для GigaChat.
@@ -172,6 +173,13 @@ class GigaChatAuthenticationManager(
             throw e
         } catch (e: CancellationException) {
             throw e
+        } catch (e: SSLHandshakeException) {
+            throw AuthException(
+                ErrorCode.PROVIDER_UNAVAILABLE,
+                "GigaChat TLS handshake failed. Check device date/time and network interception; if Android does not trust the endpoint CA, import the official GigaChat root CA certificate in provider settings.",
+                e,
+                stage = "oauth_tls_trust"
+            )
         } catch (e: IOException) {
             throw AuthException(
                 ErrorCode.NETWORK_ERROR,
