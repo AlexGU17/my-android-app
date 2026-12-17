@@ -40,7 +40,8 @@ class LoggingGitProviderTest {
             operationId: OperationId,
             taskId: String?,
             action: String,
-            confirmedByUser: Boolean
+            confirmedByUser: Boolean,
+            context: com.horchestra.logging.OperationContext?
         ): Boolean {
             decisions += confirmedByUser
             if (failAudit) throw IllegalStateException("audit store unavailable")
@@ -147,8 +148,11 @@ class LoggingGitProviderTest {
         assertTrue(result is GitOperationResult.Success)
         assertEquals(1, delegate.commitCalls)
         assertEquals(listOf(true), authorizer.decisions)
-        assertEquals(LogEventCategory.GIT, central.events.single().category)
-        assertEquals(LogEventStatus.SUCCESS, central.events.single().status)
+        assertEquals(2, central.events.size)
+        assertEquals(LogEventStatus.STARTED, central.events.first().status)
+        assertEquals(LogEventCategory.GIT, central.events.last().category)
+        assertEquals(LogEventStatus.SUCCESS, central.events.last().status)
+        assertEquals(central.events.first().gitOperationId, central.events.last().gitOperationId)
     }
 
     @Test

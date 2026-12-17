@@ -87,6 +87,54 @@ class HodsActivityLogger @Inject constructor(
         taskId = taskId, gitOperationId = gitOperationId
     )
 
+    suspend fun gitIntent(
+        operationId: OperationId, taskId: String?, gitOperationId: String,
+        operation: String, context: OperationContext? = null
+    ) {
+        central.emitCritical(
+            LogEvent(
+                operationId = operationId, level = LogLevel.WARNING,
+                category = LogEventCategory.GIT, component = "HODS.Git",
+                eventName = "hods.git.${operation.lowercase().take(32)}.started",
+                message = "Начата Git-операция ${operation.take(32)}; результат ожидает подтверждения",
+                status = LogEventStatus.STARTED,
+                traceId = context?.traceId ?: operationId.value,
+                parentOperationId = context?.parentOperationId,
+                conversationId = context?.conversationId,
+                projectId = context?.projectId,
+                taskId = context?.taskId ?: taskId,
+                requestId = context?.requestId,
+                gitOperationId = gitOperationId,
+                attributes = mapOf("audit_phase" to "INTENT")
+            )
+        )
+    }
+
+    suspend fun gitResult(
+        operationId: OperationId, taskId: String?, gitOperationId: String,
+        operation: String, success: Boolean, safeSummary: String,
+        context: OperationContext? = null
+    ) {
+        central.emitCritical(
+            LogEvent(
+                operationId = operationId,
+                level = if (success) LogLevel.INFO else LogLevel.ERROR,
+                category = LogEventCategory.GIT, component = "HODS.Git",
+                eventName = "hods.git.${operation.lowercase().take(32)}",
+                message = "Git-операция ${operation.take(32)}: ${safeSummary.take(128)}",
+                status = if (success) LogEventStatus.SUCCESS else LogEventStatus.FAILED,
+                traceId = context?.traceId ?: operationId.value,
+                parentOperationId = context?.parentOperationId,
+                conversationId = context?.conversationId,
+                projectId = context?.projectId,
+                taskId = context?.taskId ?: taskId,
+                requestId = context?.requestId,
+                gitOperationId = gitOperationId,
+                attributes = mapOf("audit_phase" to "RESULT")
+            )
+        )
+    }
+
     private suspend fun emit(
         operationId: OperationId, category: LogEventCategory, component: String,
         eventName: String, message: String, status: LogEventStatus, level: LogLevel,

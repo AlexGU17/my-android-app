@@ -12,7 +12,8 @@ interface HodsWriteAuthorizer {
         operationId: OperationId,
         taskId: String?,
         action: String,
-        confirmedByUser: Boolean
+        confirmedByUser: Boolean,
+        context: OperationContext? = null
     ): Boolean
 }
 
@@ -65,7 +66,8 @@ class HodsAuthorizationGate(
         operationId: OperationId,
         taskId: String?,
         action: String,
-        confirmedByUser: Boolean
+        confirmedByUser: Boolean,
+        context: OperationContext?
     ): Boolean {
         recordDecision(
             operationId = operationId,
@@ -73,6 +75,7 @@ class HodsAuthorizationGate(
             agentId = null,
             action = action,
             safeParametersSummary = null,
+            context = context,
             decision = if (confirmedByUser) Decision.CONFIRMED_BY_USER else Decision.REQUIRES_CONFIRMATION,
             safeReason = if (confirmedByUser) {
                 "Пользователь подтвердил конкретную операцию записи Git"

@@ -1,6 +1,7 @@
 package com.horchestra.hods.git
 
 import java.util.UUID
+import com.horchestra.logging.OperationContext
 
 /**
  * Конфигурация одного подключения (§7.6). credentialSecretId указывает на
@@ -16,7 +17,8 @@ data class GitConnectionConfig(
     val operationId: String = UUID.randomUUID().toString(),
     val taskId: String? = null,
     /** Exact mutating action confirmed by the user; confirmation cannot authorize another write. */
-    val authorizedWriteAction: String? = null
+    val authorizedWriteAction: String? = null,
+    val operationContext: OperationContext? = null
 )
 
 /**
