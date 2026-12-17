@@ -49,6 +49,9 @@ interface ChatAttachmentDao {
     @Query("SELECT * FROM chat_attachments WHERE conversation_id = :conversationId ORDER BY added_at")
     suspend fun getForConversation(conversationId: String): List<ChatAttachmentEntity>
 
+    @Query("SELECT * FROM chat_attachments WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): ChatAttachmentEntity?
+
     @Query("SELECT * FROM chat_attachments WHERE extracted_text LIKE '%' || :query || '%' ORDER BY added_at DESC LIMIT 30")
     suspend fun searchAllAttachments(query: String): List<ChatAttachmentEntity>
 
