@@ -3,30 +3,14 @@ package com.horchestra.providers
 import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.horchestra.data.dao.ModelDao
-import com.horchestra.data.dao.ProviderDao
 import com.horchestra.security.ProviderSecrets
-import com.horchestra.security.SecurityManager
-import dagger.hilt.EntryPoint
-import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
-import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-
-@EntryPoint
-@InstallIn(SingletonComponent::class)
-interface ProviderRegistryProcessRestartEntryPoint {
-    fun configuredProviderRegistry(): ConfiguredProviderRegistry
-    fun providerManager(): ProviderManager
-    fun providerDao(): ProviderDao
-    fun modelDao(): ModelDao
-    fun securityManager(): SecurityManager
-}
 
 /**
  * Seeds all built-in provider configurations through the production registry.
