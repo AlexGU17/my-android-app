@@ -76,8 +76,8 @@ class AndroidKeystoreSecurityManager(
     }
 
     override suspend fun getSecret(secretId: String): String? = withContext(Dispatchers.IO) {
-        val stored = secretStore.read(secretId) ?: return@withContext null
         try {
+            val stored = secretStore.read(secretId) ?: return@withContext null
             val plainBytes = KeystoreCipher.decrypt(aliasFor(stored.keyVersion), stored.iv, stored.ciphertext)
             String(plainBytes, Charsets.UTF_8)
         } catch (e: SecretKeyLostException) {
@@ -87,6 +87,10 @@ class AndroidKeystoreSecurityManager(
         } catch (e: AEADBadTagException) {
             // AES-GCM authentication failed: ciphertext повреждён либо сохранён
             // с другим ключом. Считаем credential недоступным и просим повторный ввод.
+            null
+        } catch (e: IllegalArgumentException) {
+            // Malformed Base64/IV in SharedPreferences is an unreadable secret,
+            // not a malformed provider row.
             null
         }
     }
