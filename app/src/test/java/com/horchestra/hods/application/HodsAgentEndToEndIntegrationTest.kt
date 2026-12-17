@@ -19,6 +19,11 @@ import com.horchestra.logging.DefaultExceptionSanitizer
 import com.horchestra.logging.OperationContext
 import com.horchestra.logging.OperationId
 import com.horchestra.logging.RoomCentralLoggingManager
+import com.horchestra.logging.mechanisms.SecurityAuditLogger
+import com.horchestra.logging.mechanisms.ExecutionChangeLogger
+import com.horchestra.logging.mechanisms.HodsLifecycleLogger
+import com.horchestra.logging.mechanisms.DatabaseEventLogger
+import com.horchestra.logging.mechanisms.OperationCorrelationLogger
 import com.horchestra.security.KeyRotationResult
 import com.horchestra.security.SecurityManager
 import kotlinx.coroutines.test.runTest
@@ -102,8 +107,11 @@ class HodsAgentEndToEndIntegrationTest {
         val sanitizer = DefaultExceptionSanitizer()
         val central = RoomCentralLoggingManager(db.logEventDao(), sanitizer)
         val audit = HodsAuditLogger(db, central, sanitizer)
-        val gate = HodsAuthorizationGate(audit)
-        val recorder = HodsExecutionRecorder(db, db.developmentTaskDao(), HodsActivityLogger(central))
+        val gate = HodsAuthorizationGate(audit, SecurityAuditLogger(audit))
+        val recorder = HodsExecutionRecorder(
+            db, db.developmentTaskDao(), HodsActivityLogger(central),
+            ExecutionChangeLogger(central), HodsLifecycleLogger(central), DatabaseEventLogger(central)
+        )
         agentClient = RecordingAgentClient()
         securityManager = TestSecurityManager()
         useCase = RunHodsAgentExecutionUseCase(
@@ -153,7 +161,7 @@ class HodsAgentEndToEndIntegrationTest {
             )
         )
 
-        val handoff = CreateHodsTaskFromCoreUseCase(projectRepository, taskRepository)
+        val handoff = CreateHodsTaskFromCoreUseCase(projectRepository, taskRepository, OperationCorrelationLogger(central))
         val createdTask = handoff(
             operationContext = context,
             projectId = projectId,
@@ -205,7 +213,7 @@ class HodsAgentEndToEndIntegrationTest {
         assertEquals(1, tests.single().failedTests)
 
         val events = db.logEventDao().eventsForOperation(context.operationId.value)
-        val authEvents = events.filter { it.category == "AUTHORIZATION" }
+        val authEvents = events.filter { it.category == "SECURITY" }
         assertEquals(3, authEvents.size)
         val auditRows = db.agentAuditDao().getForTask(taskId)
         assertEquals(6, auditRows.size)
@@ -223,7 +231,7 @@ class HodsAgentEndToEndIntegrationTest {
         }
         assertEquals(3, agentResultEvents.size)
         val lifecycleEvents = events.filter {
-            it.category == "AGENT" && it.eventName.startsWith("hods.agent.execution.")
+            it.category == "LIFECYCLE" && it.eventName.startsWith("AGENT_EXECUTION_")
         }
         assertEquals(6, lifecycleEvents.size)
         assertEquals(3, lifecycleEvents.count { it.status == "STARTED" })
