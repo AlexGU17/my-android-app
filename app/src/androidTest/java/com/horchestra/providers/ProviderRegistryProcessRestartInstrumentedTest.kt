@@ -130,10 +130,11 @@ class ProviderCredentialRecoveryInstrumentedTest {
         assertNotNull("Provider metadata must remain in Room", entry.providerDao().getById(providerId))
         assertEquals("Ключ недоступен — повторно введите", registry.getSavedProviderSummaries().single { it.providerId == providerId }.status)
 
-        registry.addOpenAiCompatible(providerId, "Keystore recovery CI", "https://api.example.test/v1", "model-after-recovery", "replacementSyntheticKey")
+        registry.replaceCredential(providerId, "replacementSyntheticKey")
         assertEquals("replacementSyntheticKey", entry.securityManager().getSecret(secretId))
         assertNotNull(entry.providerManager().get(providerId))
-        assertEquals(listOf("model-after-recovery"), entry.providerManager().getConfig(providerId)?.supportedModelIds)
+        assertEquals(listOf("model-before-loss"), entry.providerManager().getConfig(providerId)?.supportedModelIds)
+        assertEquals("https://api.example.test/v1", entry.providerDao().getById(providerId)?.endpoint)
         registry.removeProvider(providerId)
         assertEquals(null, entry.providerDao().getById(providerId))
     }
