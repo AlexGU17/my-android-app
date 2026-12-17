@@ -338,8 +338,7 @@ class ChatWorkspaceViewModel @Inject constructor(
     private fun deleteAttachmentInternal(attachment: ChatAttachmentEntity, expectedConversationId: String?) {
         viewModelScope.launch {
             runCatching {
-                val current = attachmentDao.getForConversation(attachment.conversationId.orEmpty())
-                    .firstOrNull { it.id == attachment.id }
+                val current = attachmentDao.getById(attachment.id)
                 check(current != null) { "Вложение уже удалено." }
                 if (expectedConversationId != null) {
                     check(current.conversationId == expectedConversationId && _selectedId.value == expectedConversationId) {
