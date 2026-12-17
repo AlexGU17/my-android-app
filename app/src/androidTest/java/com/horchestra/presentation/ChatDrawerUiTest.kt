@@ -255,14 +255,8 @@ class ChatDrawerUiTest {
                 assertNotNull(database.chatAttachmentDao().getById("ui-project-attachment"))
             }
 
-            // Return to Chats, select the preserved conversation, and delete only
-            // its attachment through the real workspace control.
-            openDrawer()
-            composeRule.onNodeWithTag("drawer-destination-Чаты")
-                .performScrollTo()
-                .assertIsDisplayed()
-                .performClick()
-            waitForDrawerClosed()
+            // Projects workspace is nested within the Chat workspace. Select
+            // the chat row from the drawer after closing the project screen.
             openDrawer()
             composeRule.onNodeWithTag("chat-row-ui-project-chat")
                 .performScrollTo()
