@@ -44,6 +44,24 @@ class SharedPreferencesSecretStoreTest {
         assertEquals(listOf("provider_secret.deepseek.api_key"), restoredProcessStore.listIds())
     }
 
+    @Test fun concurrentSecretWritesKeepEveryKnownSecretId() {
+        val store = SharedPreferencesSecretStore(context)
+        val writers = (0 until 12).map { index ->
+            Thread {
+                val id = "provider_secret.test_$index"
+                store.write(id, EncryptedSecret(1, byteArrayOf(index.toByte()), byteArrayOf((index + 1).toByte())))
+            }
+        }
+        writers.forEach(Thread::start)
+        writers.forEach(Thread::join)
+
+        val restored = SharedPreferencesSecretStore(context)
+        assertEquals((0 until 12).map { "provider_secret.test_$it" }.toSet(), restored.listIds().toSet())
+        (0 until 12).forEach { index ->
+            assertNotNull(restored.read("provider_secret.test_$index"))
+        }
+    }
+
     @Test fun deleteIsDurableAcrossStoreRecreation() {
         val first = SharedPreferencesSecretStore(context)
         first.write("provider_secret.openai.api_key", EncryptedSecret(1, byteArrayOf(1), byteArrayOf(2)))
