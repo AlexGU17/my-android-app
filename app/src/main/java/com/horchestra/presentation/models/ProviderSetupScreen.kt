@@ -186,12 +186,14 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
                 val id = parts.first()
                 Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                     Text(parts.getOrElse(1) { id }, style = MaterialTheme.typography.bodyMedium)
+                    if (parts.getOrElse(1) { "" }.contains("ключ", ignoreCase = true)) {
+                        OutlinedButton(
+                            onClick = { recoveryId = id; recoveryKey = "" },
+                            enabled = !saving,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Повторно ввести ключ") }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (parts.getOrElse(1) { "" }.contains("ключ", ignoreCase = true)) {
-                            OutlinedButton(onClick = { recoveryId = id; recoveryKey = "" }, enabled = !saving) {
-                                Text("Повторно ввести ключ")
-                            }
-                        }
                         val checkResult = connectionChecks[id]
                         val checkContainer = when (checkResult) {
                             true -> Color(0xFF2E7D32)
