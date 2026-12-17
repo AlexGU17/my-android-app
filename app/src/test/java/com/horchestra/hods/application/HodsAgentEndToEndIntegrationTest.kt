@@ -195,6 +195,17 @@ class HodsAgentEndToEndIntegrationTest {
         val events = db.logEventDao().eventsForOperation(context.operationId.value)
         val authEvents = events.filter { it.category == "AUTHORIZATION" }
         assertEquals(3, authEvents.size)
+        assertEquals(6, db.agentAuditDao().getForTask(taskId).size)
+        val agentResultEvents = events.filter { it.category == "HODS_TASK" }
+        assertEquals(3, agentResultEvents.size)
+        agentResultEvents.forEach { event ->
+            assertEquals(context.traceId, event.traceId)
+            assertEquals(context.parentOperationId?.value, event.parentOperationId)
+            assertEquals(context.conversationId, event.conversationId)
+            assertEquals(projectId, event.projectId)
+            assertEquals(taskId, event.taskId)
+            assertEquals(context.requestId, event.requestId)
+        }
         val executionEvents = events.filter { it.category in setOf("CODE_CHANGE", "BUILD", "TEST") }
         assertEquals(setOf("CODE_CHANGE", "BUILD", "TEST"), executionEvents.map { it.category }.toSet())
         executionEvents.forEach { event ->

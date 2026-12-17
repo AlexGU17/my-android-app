@@ -75,11 +75,11 @@ class LoggingGitProvider(
         val result = try {
             call()
         } catch (cancelled: CancellationException) {
-            recordFailure(operationId, connection.taskId, gitOperationId, eventAction,
+            recordFailure(operationId, connection.taskId, gitOperationId, authAction, eventAction,
                 "Git-операция отменена; удалённый результат требует сверки", context, cancelled)
             throw cancelled
         } catch (error: Exception) {
-            recordFailure(operationId, connection.taskId, gitOperationId, eventAction,
+            recordFailure(operationId, connection.taskId, gitOperationId, authAction, eventAction,
                 "Git API завершился исключением; удалённый результат требует сверки", context, error)
             throw error
         }
@@ -89,18 +89,26 @@ class LoggingGitProvider(
             is GitOperationResult.Unsupported -> "Операция не поддерживается платформой"
             is GitOperationResult.Error -> "Git API вернул ошибку"
         }
+        // Persist the execution result through HodsAuditLogger before the canonical event.
+        writeAuthorizer.recordGitWriteResult(
+            operationId, connection.taskId, authAction, gitOperationId, success, summary, context
+        )
         // Critical failure is propagated; the STARTED intent remains for reconciliation.
         activityLogger.gitResult(operationId, connection.taskId, gitOperationId, eventAction, success, summary, context)
         return result
     }
 
     private suspend fun recordFailure(
-        operationId: OperationId, taskId: String?, gitOperationId: String, action: String,
-        summary: String, context: com.horchestra.logging.OperationContext?, original: Throwable
+        operationId: OperationId, taskId: String?, gitOperationId: String, authAction: String,
+        eventAction: String, summary: String, context: com.horchestra.logging.OperationContext?,
+        original: Throwable
     ) {
         try {
             withContext(NonCancellable) {
-                activityLogger.gitResult(operationId, taskId, gitOperationId, action, false, summary, context)
+                writeAuthorizer.recordGitWriteResult(
+                    operationId, taskId, authAction, gitOperationId, false, summary, context
+                )
+                activityLogger.gitResult(operationId, taskId, gitOperationId, eventAction, false, summary, context)
             }
         } catch (auditFailure: Exception) {
             original.addSuppressed(auditFailure)

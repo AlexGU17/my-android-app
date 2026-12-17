@@ -106,4 +106,28 @@ class HodsAuthorizationGateTest {
         assertEquals("request-7", event.requestId)
     }
 
+    @Test
+    fun gitWriteIntentAndResultArePersistedThroughHodsAuditLogger() = runTest {
+        val allowed = gate.authorizeGitWrite(
+            operationId, "task-git-audit", "git.commit_changes", true
+        )
+        assertEquals(true, allowed)
+        gate.recordGitWriteResult(
+            operationId = operationId,
+            taskId = "task-git-audit",
+            action = "git.commit_changes",
+            gitOperationId = "connection-1:commit_changes:execution-1",
+            success = true,
+            safeSummary = "Remote commit completed"
+        )
+
+        val audits = database.agentAuditDao().getForTask("task-git-audit")
+        assertEquals(2, audits.size)
+        assertEquals("CONFIRMED_BY_USER", audits.last().authorizationDecision)
+        assertEquals("SUCCESS: Remote commit completed", audits.last().executionResult)
+        val resultEvent = database.logEventDao().eventsForOperation(operationId.value)
+            .single { it.category == "GIT" }
+        assertEquals("hods.git.git.commit_changes.result", resultEvent.eventName)
+        assertEquals("SUCCESS", resultEvent.status)
+    }
 }

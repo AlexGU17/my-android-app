@@ -197,6 +197,16 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
                 result.requestId == fullContext.requestId
         ) { "HODS Agent result has a mismatched or incomplete OperationContext" }
         persistActualResult(result, task.id, agent.id, action, parameters, fullContext)
+        authorization.recordAgentExecutionResult(
+            operationId = operationId,
+            taskId = task.id,
+            agentId = agent.id,
+            action = action,
+            executionId = result.executionId,
+            finalState = result.finalState,
+            safeSummary = result.summary,
+            context = fullContext
+        )
         return result
     }
 

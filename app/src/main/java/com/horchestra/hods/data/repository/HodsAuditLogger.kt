@@ -29,7 +29,9 @@ class HodsAuditLogger(
         eventName: String,
         safeMessage: String,
         level: LogLevel = if (entry.authorizationDecision == "DENIED") LogLevel.WARNING else LogLevel.INFO,
-        context: OperationContext? = null
+        context: OperationContext? = null,
+        category: LogEventCategory = LogEventCategory.AUTHORIZATION,
+        statusOverride: LogEventStatus? = null
     ): String {
         require(eventName.isNotBlank())
         require(safeMessage.isNotBlank())
@@ -48,11 +50,11 @@ class HodsAuditLogger(
             eventId = eventId,
             operationId = operationId,
             level = level,
-            category = LogEventCategory.AUTHORIZATION,
+            category = category,
             component = "HODS.AgentAudit",
             eventName = eventName,
             message = sanitizer.sanitizeMessage(safeMessage, emptySet()).take(512),
-            status = when (entry.authorizationDecision) {
+            status = statusOverride ?: when (entry.authorizationDecision) {
                 "DENIED" -> LogEventStatus.REJECTED
                 "REQUIRES_CONFIRMATION" -> LogEventStatus.STARTED
                 else -> LogEventStatus.INFO
