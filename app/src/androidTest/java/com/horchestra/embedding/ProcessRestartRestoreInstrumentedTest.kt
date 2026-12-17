@@ -62,7 +62,8 @@ class ChatWorkspaceProcessRestartRestoreInstrumentedTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun selectedConversationAndMessageRestoreInNewAppProcess() = runBlocking {
+    fun selectedConversationAndMessageRestoreInNewAppProcess(): Unit {
+        runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val previousPid = InstrumentationRegistry.getArguments().getString("previousPid")?.toIntOrNull()
@@ -105,5 +106,6 @@ class ChatWorkspaceProcessRestartRestoreInstrumentedTest {
         composeRule.onNodeWithTag("selected-chat-title")
             .assertIsDisplayed()
             .assertTextEquals("CI process restart chat")
+        }
     }
 }
