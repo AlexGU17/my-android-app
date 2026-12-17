@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.horchestra.security.ProviderSecrets
+import com.horchestra.security.KeystoreCipher
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -99,5 +100,41 @@ class ProviderRegistryProcessRestartRestoreInstrumentedTest {
             entry.securityManager().getSecret(ProviderSecrets.GIGACHAT_AUTHORIZATION_KEY))
         assertEquals("ci-process-restart-yandex-key",
             entry.securityManager().getSecret(ProviderSecrets.YANDEXGPT_API_KEY))
+    }
+}
+
+
+/** Verifies that a missing Android Keystore alias does not hide or delete provider metadata. */
+@RunWith(AndroidJUnit4::class)
+class ProviderCredentialRecoveryInstrumentedTest {
+    @Test
+    fun missingKeystoreKeyKeepsProviderAndAllowsCredentialReplacement() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val entry = EntryPointAccessors.fromApplication(context, ProviderRegistryProcessRestartEntryPoint::class.java)
+        val registry = entry.configuredProviderRegistry()
+        val providerId = "keystore-recovery-ci"
+        val secretId = ProviderSecrets.openAiCompatibleSecretId(providerId)
+
+        registry.addOpenAiCompatible(providerId, "Keystore recovery CI", "https://api.example.test/v1", "model-before-loss", "oldSyntheticKey")
+        assertNotNull(entry.providerDao().getById(providerId))
+        assertTrue(entry.securityManager().hasSecret(secretId))
+
+        entry.providerManager().unregister(providerId)
+        KeystoreCipher.deleteKey("horchestra_secret_key_v1")
+
+        val restore = registry.restoreSavedProviders()
+        assertEquals(1, restore.storedProviders)
+        assertEquals(0, restore.restored)
+        assertEquals(1, restore.missingCredentials)
+        assertEquals(1, restore.credentialsUnreadable)
+        assertNotNull("Provider metadata must remain in Room", entry.providerDao().getById(providerId))
+        assertEquals("Ключ недоступен — повторно введите", registry.getSavedProviderSummaries().single { it.providerId == providerId }.status)
+
+        registry.addOpenAiCompatible(providerId, "Keystore recovery CI", "https://api.example.test/v1", "model-after-recovery", "replacementSyntheticKey")
+        assertEquals("replacementSyntheticKey", entry.securityManager().getSecret(secretId))
+        assertNotNull(entry.providerManager().get(providerId))
+        assertEquals(listOf("model-after-recovery"), entry.providerManager().getConfig(providerId)?.supportedModelIds)
+        registry.removeProvider(providerId)
+        assertEquals(null, entry.providerDao().getById(providerId))
     }
 }
