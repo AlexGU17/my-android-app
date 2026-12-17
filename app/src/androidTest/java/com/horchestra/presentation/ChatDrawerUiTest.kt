@@ -190,7 +190,7 @@ class ChatDrawerUiTest {
     @Test
     fun projectRenameDeletePreservesChatAndChatAttachmentCanBeDeletedIndependently() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val database = Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db").build()
+        val database = Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db").enableMultiInstanceInvalidation().build()
         val attachmentFile = File(context.filesDir, "ui-project-attachment.txt").apply { writeText("attachment content") }
         val otherAttachmentFile = File(context.filesDir, "ui-other-attachment.txt").apply { writeText("other content") }
         runBlocking {
