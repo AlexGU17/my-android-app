@@ -76,13 +76,13 @@ class HOrchestraApplication : Application() {
         }
     }
 
-    @EntryPoint
-    @InstallIn(SingletonComponent::class)
-    interface LoggingEntryPoint {
-        fun centralLoggingManager(): CentralLoggingManager
-    }
-
     private companion object {
         const val TAG = "HOrchestraApplication"
     }
+}
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface LoggingEntryPoint {
+    fun centralLoggingManager(): CentralLoggingManager
 }
