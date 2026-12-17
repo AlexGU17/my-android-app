@@ -125,6 +125,7 @@ class Orchestrator(
         // 5) RouteManager — выбор маршрута (§10).
         val route = routeManager.selectRoute(complexity, hybrid, profile, availableModels, manualRouteOverride)
         repository.saveRoutingDecision(requestId, route, hybrid)
+        emitRoutingEvent(context, route)
 
         // 6) Формируем индивидуальные LLMRequest (каждый — свой providerId/modelId, §4)
         // и передаём в ParallelExecutor (§12). judgeModel сюда НЕ включается — он
@@ -183,6 +184,8 @@ class Orchestrator(
             if (report.finalResponse.isNullOrBlank()) "Обработка завершена без итогового ответа" else "Обработка завершена успешно",
             if (report.finalResponse.isNullOrBlank()) LogEventStatus.FAILED else LogEventStatus.SUCCESS
         )
+
+        emitPerformanceEvent(context, System.currentTimeMillis() - context.createdAt)
 
         return OrchestrationResult(
             requestId = requestId,
@@ -249,6 +252,47 @@ class Orchestrator(
         }
     }
 
+        private suspend fun emitRoutingEvent(context: OrchestrationContext, route: RouteSelection) {
+        try {
+            centralLoggingManager?.emit(LogEvent(
+                operationId = context.operationContext.operationId,
+                parentOperationId = context.operationContext.parentOperationId,
+                traceId = context.operationContext.traceId, requestId = context.requestId,
+                conversationId = context.conversationId, level = LogLevel.INFO,
+                category = LogEventCategory.ROUTING, component = "Orchestrator",
+                eventName = "orchestration.route.selected",
+                message = "Orchestration route selected", status = LogEventStatus.SUCCESS,
+                attributes = mapOf(
+                    "route_mode" to route.mode.name,
+                    "selected_model_count" to route.selectedModels.size.toString(),
+                    "selected_providers" to route.selectedModels.map { it.providerId }.distinct().sorted().joinToString(",").take(256),
+                    "judge_enabled" to (route.judgeModel != null).toString()
+                )
+            ))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { /* Routing must remain independent from diagnostics. */ }
+    }
+
+    private suspend fun emitPerformanceEvent(context: OrchestrationContext, durationMs: Long) {
+        val runtime = Runtime.getRuntime()
+        val usedHeap = runtime.totalMemory() - runtime.freeMemory()
+        try {
+            centralLoggingManager?.emit(LogEvent(
+                operationId = context.operationContext.operationId,
+                parentOperationId = context.operationContext.parentOperationId,
+                traceId = context.operationContext.traceId, requestId = context.requestId,
+                conversationId = context.conversationId, level = LogLevel.INFO,
+                category = LogEventCategory.PERFORMANCE, component = "PerformanceLogger",
+                eventName = "performance.orchestration.completed",
+                message = "Orchestration performance snapshot", status = LogEventStatus.SUCCESS,
+                durationMs = durationMs,
+                attributes = mapOf("heap_used_bytes" to usedHeap.toString(),
+                    "heap_committed_bytes" to runtime.totalMemory().toString(),
+                    "heap_max_bytes" to runtime.maxMemory().toString())
+            ))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { /* Metrics must not affect the user operation. */ }
+    }
     private suspend fun emitCentralEvent(
         context: OrchestrationContext,
         eventName: String,
