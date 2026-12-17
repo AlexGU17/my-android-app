@@ -29,6 +29,26 @@ class EmbeddingModelImportViewModel @Inject constructor(
     private val mutableState = MutableStateFlow(EmbeddingModelImportState())
     val state: StateFlow<EmbeddingModelImportState> = mutableState
 
+    init {
+        // Backup may restore this preference without the large app-private model package.
+        // Validate the restored absolute path before treating it as an active model.
+        val restoredPath = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_ACTIVE_PACKAGE, null)
+        if (restoredPath != null && !isCompleteModelPackage(File(restoredPath))) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .remove(KEY_ACTIVE_PACKAGE)
+                .apply()
+            mutableState.value = EmbeddingModelImportState(
+                message = "Локальная embedding-модель не найдена после восстановления данных. Импортируйте пакет заново: manifest.json, model.onnx, vocab.txt."
+            )
+        }
+    }
+
+    private fun isCompleteModelPackage(directory: File): Boolean =
+        directory.isDirectory && listOf("manifest.json", "model.onnx", "vocab.txt").all { name ->
+            File(directory, name).isFile && File(directory, name).length() > 0L
+        }
+
     fun importTree(uri: Uri) {
         if (mutableState.value.busy) return
         viewModelScope.launch {
