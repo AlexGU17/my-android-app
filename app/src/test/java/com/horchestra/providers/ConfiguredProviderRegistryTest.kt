@@ -128,13 +128,15 @@ class ConfiguredProviderRegistryTest : BoundedTest() {
         assertTrue(!security.hasSecret(ProviderSecrets.YANDEXGPT_FOLDER_ID))
     }
 
-    @Test fun allFourBuiltInProvidersRegisterAndRestoreTheirModelsAndSettings() = runBlocking {
+    @Test fun allFiveProvidersRegisterAndRestoreAfterDatabaseReopen() = runBlocking {
         val registry = registry()
+        registry.addOpenAi("openAiTestKey", listOf("gpt-test"))
         registry.addDeepSeek("deepseekTestKey", listOf("deepseek-flash", "deepseek-v4-pro"))
         registry.addQwen("qwenTestKey", listOf("qwen-plus"), "https://workspace.ap-southeast-1.maas.aliyuncs.com")
         registry.addGigaChat("base64AuthorizationKey", listOf("GigaChat-2-Max"), "GIGACHAT_API_PERS")
         registry.addYandexGpt("yandexTestKey", "b1folderid12345", listOf("yandexgpt/latest"))
 
+        assertTrue(manager.get("openai") is com.horchestra.providers.openai.OpenAIProvider)
         assertTrue(manager.get("deepseek") is com.horchestra.providers.deepseek.DeepSeekProvider)
         assertTrue(manager.get("qwen") is com.horchestra.providers.qwen.QwenProvider)
         assertTrue(manager.get("gigachat") is com.horchestra.providers.gigachat.GigaChatProvider)
@@ -147,7 +149,9 @@ class ConfiguredProviderRegistryTest : BoundedTest() {
         db = openDatabase()
         manager = InMemoryProviderManager()
         val restored = registry().restoreSavedProviders()
-        assertEquals(4, restored.restored)
+        assertEquals(5, restored.restored)
+        assertEquals(5, restored.storedProviders)
+        assertTrue(manager.get("openai") is com.horchestra.providers.openai.OpenAIProvider)
         assertTrue(manager.get("deepseek") is com.horchestra.providers.deepseek.DeepSeekProvider)
         assertTrue(manager.get("qwen") is com.horchestra.providers.qwen.QwenProvider)
         assertTrue(manager.get("gigachat") is com.horchestra.providers.gigachat.GigaChatProvider)
