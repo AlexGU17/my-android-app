@@ -2,6 +2,7 @@ package com.horchestra.data
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 @Entity(tableName = "chat_projects")
@@ -11,7 +12,10 @@ data class ChatProjectEntity(
     @ColumnInfo(name = "created_at") val createdAt: Long
 )
 
-@Entity(tableName = "chat_attachments")
+@Entity(
+    tableName = "chat_attachments",
+    indices = [Index(value = ["conversation_id", "added_at"])]
+)
 data class ChatAttachmentEntity(
     @PrimaryKey val id: String,
     @ColumnInfo(name = "conversation_id") val conversationId: String?,
