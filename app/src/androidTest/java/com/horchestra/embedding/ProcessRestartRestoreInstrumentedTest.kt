@@ -18,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlinx.coroutines.runBlocking
 
 /**
  * Runs in a fresh app process after CI has force-stopped app.horchestra.
@@ -27,23 +28,21 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ProcessRestartSeedInstrumentedTest {
     @Test
-    fun persistSelectedConversationAndMessageBeforeForceStop() {
+    fun persistSelectedConversationAndMessageBeforeForceStop() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val database = Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db").build()
         try {
             val chatId = "ci-process-restart-chat"
             val messageId = "ci-process-restart-message"
-            database.runInTransaction {
-                database.conversationDao().insert(
-                    ConversationEntity(chatId, System.currentTimeMillis(), "CI process restart chat")
+            database.conversationDao().insert(
+                ConversationEntity(chatId, System.currentTimeMillis(), "CI process restart chat")
+            )
+            database.conversationMessageDao().insert(
+                ConversationMessageEntity(
+                    messageId, chatId, null, "user",
+                    "CI message must survive a real app process restart", System.currentTimeMillis()
                 )
-                database.conversationMessageDao().insert(
-                    ConversationMessageEntity(
-                        messageId, chatId, null, "user",
-                        "CI message must survive a real app process restart", System.currentTimeMillis()
-                    )
-                )
-            }
+            )
             assertTrue(
                 "Selected chat preference was not committed",
                 context.getSharedPreferences("chat_workspace_state", Context.MODE_PRIVATE)
