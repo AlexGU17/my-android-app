@@ -32,8 +32,10 @@ object HodsDataModule {
 
     @Provides
     @Singleton
-    fun provideHodsAuthorizationGate(auditLogger: HodsAuditLogger): HodsAuthorizationGate =
-        HodsAuthorizationGate(auditLogger)
+    fun provideHodsAuthorizationGate(
+        auditLogger: HodsAuditLogger,
+        securityAuditLogger: com.horchestra.logging.mechanisms.SecurityAuditLogger
+    ): HodsAuthorizationGate = HodsAuthorizationGate(auditLogger, securityAuditLogger)
 
     @Provides
     @Singleton
