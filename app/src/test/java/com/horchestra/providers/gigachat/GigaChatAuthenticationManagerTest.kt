@@ -4,6 +4,7 @@ import com.horchestra.domain.ErrorCode
 import com.horchestra.providers.AuthException
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
+import javax.net.ssl.SSLHandshakeException
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
@@ -58,4 +59,27 @@ class GigaChatAuthenticationManagerTest {
             server.shutdown()
         }
     }
+    @Test
+    fun classifiesTlsHandshakeFailureAsCertificateTrustProblem() = runBlocking {
+        val validKey = java.util.Base64.getEncoder()
+            .encodeToString("client-id:client-secret".toByteArray())
+        val client = OkHttpClient.Builder()
+            .addInterceptor {
+                throw SSLHandshakeException("certificate path could not be validated")
+            }
+            .build()
+        val manager = GigaChatAuthenticationManager(
+            client,
+            "https://oauth.example.test/api/v2/oauth",
+            "GIGACHAT_API_PERS"
+        ) { validKey }
+
+        val error = runCatching { manager.refreshAccessToken("gigachat") }.exceptionOrNull()
+
+        assertTrue(error is AuthException)
+        assertEquals(ErrorCode.PROVIDER_UNAVAILABLE, (error as AuthException).errorCode)
+        assertEquals("oauth_tls_trust", error.stage)
+        assertTrue(error.message.orEmpty().contains("import the official GigaChat root CA"))
+    }
+
 }
