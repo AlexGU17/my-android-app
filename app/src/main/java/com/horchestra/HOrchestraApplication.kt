@@ -7,6 +7,15 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.horchestra.embedding.model.EmbeddingRuntimeEntryPoint
 import com.horchestra.logging.ErrorLogRetentionWorker
+import com.horchestra.logging.CentralLoggingManager
+import com.horchestra.logging.LogEvent
+import com.horchestra.logging.LogEventCategory
+import com.horchestra.logging.LogEventStatus
+import com.horchestra.logging.OperationContext
+import com.horchestra.domain.LogLevel
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
 import dagger.hilt.android.HiltAndroidApp
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.CoroutineScope
@@ -22,6 +31,26 @@ class HOrchestraApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         applicationScope.launch {
+            runCatching {
+                val logging = EntryPointAccessors.fromApplication(
+                    applicationContext, LoggingEntryPoint::class.java
+                ).centralLoggingManager()
+                val operation = OperationContext.newSystemOperation()
+                logging.emit(LogEvent(
+                    operationId = operation.operationId,
+                    traceId = operation.traceId,
+                    level = LogLevel.INFO,
+                    category = LogEventCategory.LIFECYCLE,
+                    component = "SystemLogger",
+                    eventName = "system.application.started",
+                    message = "H-Orchestra application process started",
+                    status = LogEventStatus.SUCCESS,
+                    attributes = mapOf("process_id" to android.os.Process.myPid().toString(),
+                        "android_sdk" to android.os.Build.VERSION.SDK_INT.toString())
+                ))
+            }.onFailure {
+                Log.e(TAG, "Unable to record application startup", it)
+            }
             runCatching {
                 val entryPoint = EntryPointAccessors.fromApplication(
                     applicationContext,
@@ -45,6 +74,12 @@ class HOrchestraApplication : Application() {
                 Log.e(TAG, "Unable to schedule error log retention worker", it)
             }
         }
+    }
+
+    @EntryPoint
+    @InstallIn(SingletonComponent::class)
+    interface LoggingEntryPoint {
+        fun centralLoggingManager(): CentralLoggingManager
     }
 
     private companion object {
