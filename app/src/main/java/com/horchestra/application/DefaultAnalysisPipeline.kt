@@ -13,6 +13,10 @@ import com.horchestra.embedding.analysis.ClaimGroup
 import com.horchestra.embedding.analysis.SemanticSimilarityAnalyzer
 import com.horchestra.logging.ErrorLogManager
 import com.horchestra.logging.LogEntry
+import com.horchestra.logging.CentralLoggingManager
+import com.horchestra.logging.LogEvent
+import com.horchestra.logging.LogEventCategory
+import com.horchestra.logging.LogEventStatus
 import com.horchestra.providers.LLMResponse
 import com.horchestra.reporting.QualityReportGenerator
 import com.horchestra.routing.ComplexityResult
@@ -41,7 +45,8 @@ class DefaultAnalysisPipeline(
     private val judgeValidator: JudgeValidator?,
     private val repository: OrchestrationRepository,
     private val errorLogManager: ErrorLogManager,
-    private val appVersion: String
+    private val appVersion: String,
+    private val centralLoggingManager: CentralLoggingManager? = null
 ) : AnalysisPipeline {
 
     override suspend fun process(
@@ -52,11 +57,17 @@ class DefaultAnalysisPipeline(
         responses: List<LLMResponse>
     ): QualityReportDraft {
         // §14: ResponseNormalizer — исходный ответ хранится отдельно от нормализованного.
+        var stageStarted = System.currentTimeMillis()
+        emitAnalysisStage(context, "response_normalizer", LogEventStatus.STARTED)
         val normalized: List<NormalizedResponse> = responses.mapNotNull { responseNormalizer.normalize(it) }
+        emitAnalysisStage(context, "response_normalizer", LogEventStatus.SUCCESS, System.currentTimeMillis() - stageStarted)
 
         // §15: ClaimExtractor — на нормализованном тексте каждого ответа отдельно.
+        stageStarted = System.currentTimeMillis()
+        emitAnalysisStage(context, "claim_extractor", LogEventStatus.STARTED)
         val claims: List<ModelClaim> = normalized.flatMap { claimExtractor.extract(it) }
             .map { it.copy(category = hybrid.primaryCategory) }
+        emitAnalysisStage(context, "claim_extractor", LogEventStatus.SUCCESS, System.currentTimeMillis() - stageStarted)
         // model_claims (§23) — сохраняем сразу, т.к. дальнейшие шаги (conflicts/numericChecks)
         // ссылаются на claim.id как на внешний ключ в своих таблицах.
         try {
@@ -66,20 +77,31 @@ class DefaultAnalysisPipeline(
         }
 
         // §16: SemanticSimilarityAnalyzer — null, если эмбеддинги недоступны (сравнение не запускалось).
+        stageStarted = System.currentTimeMillis()
+        emitAnalysisStage(context, "semantic_similarity", LogEventStatus.STARTED)
         val similarityResult = try {
-            similarityAnalyzer.analyze(claims)
+            similarityAnalyzer.analyze(claims).also {
+                emitAnalysisStage(context, "semantic_similarity", LogEventStatus.SUCCESS, System.currentTimeMillis() - stageStarted)
+            }
         } catch (e: Exception) {
             log(context.requestId, ErrorCode.UNKNOWN_ERROR, e.message)
+            emitAnalysisStage(context, "semantic_similarity", LogEventStatus.FAILED, System.currentTimeMillis() - stageStarted, e.javaClass.simpleName)
             null
         }
         val groups: List<ClaimGroup>? = similarityResult?.groups
         val semanticAnalysisPerformed = similarityResult != null
 
         // §17: ConsensusAnalyzer — при отсутствии групп использует базовые правила сам (groups=null).
+        stageStarted = System.currentTimeMillis()
+        emitAnalysisStage(context, "consensus", LogEventStatus.STARTED)
         val consensus = consensusAnalyzer.analyze(claims, groups)
+        emitAnalysisStage(context, "consensus", LogEventStatus.SUCCESS, System.currentTimeMillis() - stageStarted,
+            "claim_count=${claims.size};group_count=${groups?.size ?: 0}")
 
         // §19: NumericConsistencyChecker — по ВСЕМ парам claim'ов (ConflictDetector сам
         // отфильтрует межмодельные пары через кандидатов из similarity/numeric, см. его KDoc).
+        stageStarted = System.currentTimeMillis()
+        emitAnalysisStage(context, "numeric_checker", LogEventStatus.STARTED)
         val numericChecks = buildList {
             for (i in claims.indices) {
                 for (j in i + 1 until claims.size) {
@@ -87,6 +109,8 @@ class DefaultAnalysisPipeline(
                 }
             }
         }
+        emitAnalysisStage(context, "numeric_checker", LogEventStatus.SUCCESS, System.currentTimeMillis() - stageStarted,
+            "check_count=${numericChecks.size}")
         try {
             repository.saveNumericChecks(numericChecks)
         } catch (e: Exception) {
@@ -94,10 +118,16 @@ class DefaultAnalysisPipeline(
         }
 
         // §18: ConflictDetector.
+        stageStarted = System.currentTimeMillis()
+        emitAnalysisStage(context, "conflict_detector", LogEventStatus.STARTED)
         val conflicts = try {
-            conflictDetector.detect(claims, similarityResult?.pairwise, numericChecks)
+            conflictDetector.detect(claims, similarityResult?.pairwise, numericChecks).also {
+                emitAnalysisStage(context, "conflict_detector", LogEventStatus.SUCCESS, System.currentTimeMillis() - stageStarted,
+                    "conflict_count=${it.size}")
+            }
         } catch (e: Exception) {
             log(context.requestId, ErrorCode.UNKNOWN_ERROR, e.message)
+            emitAnalysisStage(context, "conflict_detector", LogEventStatus.FAILED, System.currentTimeMillis() - stageStarted, e.javaClass.simpleName)
             emptyList()
         }
         try {
@@ -107,6 +137,8 @@ class DefaultAnalysisPipeline(
         }
 
         // §20: JudgeValidator — только для MULTI_MODEL_JUDGE/EXPERT_MODE (route.judgeModel задан).
+        stageStarted = System.currentTimeMillis()
+        if (route.judgeModel != null && judgeValidator != null) emitAnalysisStage(context, "judge", LogEventStatus.STARTED)
         val judgeVerdict = if (route.judgeModel != null && judgeValidator != null) {
             try {
                 judgeValidator.evaluate(
@@ -117,9 +149,12 @@ class DefaultAnalysisPipeline(
                     normalizedResponses = normalized,
                     conflicts = conflicts,
                     numericChecks = numericChecks
-                )
+                ).also {
+                    emitAnalysisStage(context, "judge", LogEventStatus.SUCCESS, System.currentTimeMillis() - stageStarted)
+                }
             } catch (e: Exception) {
                 log(context.requestId, ErrorCode.UNKNOWN_ERROR, e.message)
+                emitAnalysisStage(context, "judge", LogEventStatus.FAILED, System.currentTimeMillis() - stageStarted, e.javaClass.simpleName)
                 null
             }
         } else null
@@ -179,6 +214,27 @@ class DefaultAnalysisPipeline(
         return (bestResponse ?: normalized.first()).normalizedText
     }
 
+    private suspend fun emitAnalysisStage(
+        context: OrchestrationContext, stage: String, status: LogEventStatus,
+        durationMs: Long? = null, safeDetail: String? = null
+    ) {
+        try {
+            centralLoggingManager?.emit(LogEvent(
+                operationId = context.operationContext.operationId,
+                parentOperationId = context.operationContext.parentOperationId,
+                traceId = context.operationContext.traceId, requestId = context.requestId,
+                conversationId = context.conversationId,
+                level = if (status == LogEventStatus.FAILED) LogLevel.WARNING else LogLevel.INFO,
+                category = LogEventCategory.ANALYSIS, component = "AnalysisPipeline",
+                eventName = "analysis.stage.${stage}.${status.name.lowercase()}",
+                message = "Analysis stage ${stage}: ${status.name.lowercase()}",
+                status = status, durationMs = durationMs, operationStage = stage,
+                attributes = safeDetail?.let { mapOf("safe_detail" to it.take(160)) } ?: emptyMap()
+            ))
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) { /* Diagnostics must not alter analysis results. */ }
+    }
     private fun log(requestId: String, code: ErrorCode, message: String?) {
         errorLogManager.log(
             LogEntry(
