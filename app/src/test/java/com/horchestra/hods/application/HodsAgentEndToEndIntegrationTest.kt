@@ -22,6 +22,7 @@ import com.horchestra.logging.RoomCentralLoggingManager
 import com.horchestra.security.KeyRotationResult
 import com.horchestra.security.SecurityManager
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
@@ -94,7 +95,7 @@ class HodsAgentEndToEndIntegrationTest {
     }
 
     @Before
-    fun setUp() {
+    fun setUp() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Context>()
         db = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java)
             .allowMainThreadQueries().build()
