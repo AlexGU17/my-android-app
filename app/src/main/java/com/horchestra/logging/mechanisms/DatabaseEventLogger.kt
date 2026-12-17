@@ -8,6 +8,21 @@ import com.horchestra.logging.OperationContext
 import javax.inject.Inject
 
 class DatabaseEventLogger @Inject constructor(private val logging: CentralLoggingManager) {
+    suspend fun opened(context: OperationContext, databaseName: String, schemaVersion: Int) {
+        require(databaseName.isNotBlank())
+        require(schemaVersion > 0)
+        logging.recordMechanismEvent(
+            context,
+            "RoomDatabase",
+            "DB_OPENED",
+            "Room database opened",
+            LogEventCategory.STORAGE,
+            LogEventStatus.SUCCESS,
+            LogLevel.INFO,
+            mapOf("database" to databaseName, "schema_version" to schemaVersion.toString())
+        )
+    }
+
     suspend fun operation(context: OperationContext, table: String, action: String, succeeded: Boolean, durationMs: Long? = null, error: Throwable? = null) {
         require(table.isNotBlank() && action.isNotBlank())
         logging.recordMechanismEvent(

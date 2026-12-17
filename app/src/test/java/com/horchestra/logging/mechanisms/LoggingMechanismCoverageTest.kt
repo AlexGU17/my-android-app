@@ -10,6 +10,7 @@ import com.horchestra.logging.OperationContext
 import com.horchestra.logging.OperationId
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -35,6 +36,21 @@ class LoggingMechanismCoverageTest {
         logger.stopped(context)
         logger.restored(context)
         assertEquals(listOf("SYSTEM_STARTED", "SYSTEM_STOPPED", "SYSTEM_RESTORED"), sink.events.map { it.eventName })
+    }
+
+    @Test
+    fun databaseOpenRecordsDatabaseNameAndSchemaVersion() = runTest {
+        val sink = Sink()
+        val context = OperationContext.newSystemOperation()
+        DatabaseEventLogger(sink).opened(context, "h-orchestra.db", 5)
+
+        val event = sink.events.single()
+        assertEquals(context.operationId, event.operationId)
+        assertEquals("DB_OPENED", event.eventName)
+        assertEquals("STORAGE", event.category.name)
+        assertEquals("SUCCESS", event.status.name)
+        assertEquals("h-orchestra.db", event.attributes["database"])
+        assertEquals("5", event.attributes["schema_version"])
     }
 
     @Test
