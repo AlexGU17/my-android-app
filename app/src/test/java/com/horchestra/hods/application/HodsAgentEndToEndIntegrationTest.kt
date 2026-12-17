@@ -9,11 +9,11 @@ import com.horchestra.hods.agent.HodsAgentConnection
 import com.horchestra.hods.agent.HodsAgentExecutionRequest
 import com.horchestra.hods.agent.HodsAgentExecutionResult
 import com.horchestra.hods.data.DevelopmentAgentEntity
-import com.horchestra.hods.data.DevelopmentProjectEntity
-import com.horchestra.hods.data.DevelopmentTaskEntity
 import com.horchestra.hods.data.repository.HodsActivityLogger
 import com.horchestra.hods.data.repository.HodsAuditLogger
 import com.horchestra.hods.data.repository.HodsExecutionRecorder
+import com.horchestra.hods.data.repository.DefaultDevelopmentProjectRepository
+import com.horchestra.hods.data.repository.DefaultDevelopmentTaskRepository
 import com.horchestra.hods.security.HodsAuthorizationGate
 import com.horchestra.logging.DefaultExceptionSanitizer
 import com.horchestra.logging.OperationContext
@@ -112,9 +112,10 @@ class HodsAgentEndToEndIntegrationTest {
         )
 
         projectId = UUID.randomUUID().toString()
-        taskId = UUID.randomUUID().toString()
         agentId = UUID.randomUUID().toString()
         val operationId = OperationId.create()
+        // This is the Core context before the explicit handoff. The HODS task ID
+        // must be assigned by CreateHodsTaskFromCoreUseCase, not pre-seeded in Room.
         context = OperationContext.newUserOperation("conversation-e2e")
             .forRequest("request-e2e")
             .copy(
@@ -122,19 +123,24 @@ class HodsAgentEndToEndIntegrationTest {
                 traceId = "trace-e2e",
                 parentOperationId = OperationId.create(),
                 projectId = projectId,
-                taskId = taskId
+                taskId = null
             )
 
-        db.developmentProjectDao().upsert(
-            DevelopmentProjectEntity(
-                id = projectId, name = "Integration project", description = null,
-                projectType = "KOTLIN", workspacePath = "/workspace", defaultBranch = "main",
-                repositoryId = null,
-                executionPolicy = JSONObject().put("allowed_actions",
-                    JSONArray().put("CODE_CHANGE").put("BUILD").put("TEST")).toString(),
-                createdAt = 1L, updatedAt = 1L
-            )
+        val projectRepository = DefaultDevelopmentProjectRepository(db.developmentProjectDao())
+        val taskRepository = DefaultDevelopmentTaskRepository(db.developmentTaskDao(), central)
+        val project = projectRepository.createProject(
+            name = "Integration project",
+            description = null,
+            projectType = "KOTLIN",
+            workspacePath = "/workspace",
+            defaultBranch = "main",
+            repositoryId = null,
+            executionPolicy = JSONObject().put("allowed_actions",
+                JSONArray().put("CODE_CHANGE").put("BUILD").put("TEST")).toString()
         )
+        projectId = project.id
+        context = context.copy(projectId = projectId)
+
         db.developmentAgentDao().upsert(
             DevelopmentAgentEntity(
                 id = agentId, agentType = "DEVELOPER", runtimeId = "test-agent",
@@ -146,15 +152,20 @@ class HodsAgentEndToEndIntegrationTest {
                 status = "ONLINE", lastHeartbeat = 1L
             )
         )
-        db.developmentTaskDao().upsert(
-            DevelopmentTaskEntity(
-                id = taskId, projectId = projectId, parentTaskId = null,
-                title = "End-to-end HODS", description = "Integration test",
-                status = "IN_PROGRESS", priority = 1, assignedAgentId = agentId,
-                executionMode = "SEQUENTIAL", createdAt = 1L, updatedAt = 1L,
-                operationId = operationId.value
-            )
+
+        val handoff = CreateHodsTaskFromCoreUseCase(projectRepository, taskRepository)
+        val createdTask = handoff(
+            operationContext = context,
+            projectId = projectId,
+            title = "End-to-end HODS",
+            description = "Created from the Core operation context",
+            parentTaskId = null
         )
+        taskId = createdTask.id
+        assertEquals(operationId.value, createdTask.operationId)
+        context = context.copy(taskId = taskId)
+        taskRepository.assignAgent(taskId, agentId)
+        assertEquals(agentId, db.developmentTaskDao().getById(taskId)?.assignedAgentId)
     }
 
     @After
@@ -196,8 +207,18 @@ class HodsAgentEndToEndIntegrationTest {
         val events = db.logEventDao().eventsForOperation(context.operationId.value)
         val authEvents = events.filter { it.category == "AUTHORIZATION" }
         assertEquals(3, authEvents.size)
-        assertEquals(6, db.agentAuditDao().getForTask(taskId).size)
-        val agentResultEvents = events.filter { it.category == "HODS_TASK" }
+        val auditRows = db.agentAuditDao().getForTask(taskId)
+        assertEquals(6, auditRows.size)
+        assertEquals(3, auditRows.count { it.operation.startsWith("agent.execute.") && it.operation.endsWith(".result") })
+        val taskCreatedEvent = events.single { it.eventName == "hods.task.created" }
+        assertEquals(projectId, taskCreatedEvent.projectId)
+        assertEquals(taskId, taskCreatedEvent.taskId)
+        assertEquals(context.traceId, taskCreatedEvent.traceId)
+        assertEquals(context.parentOperationId?.value, taskCreatedEvent.parentOperationId)
+        assertEquals(context.conversationId, taskCreatedEvent.conversationId)
+        assertEquals(context.requestId, taskCreatedEvent.requestId)
+
+        val agentResultEvents = events.filter { it.eventName.startsWith("hods.agent.execution.") }
         assertEquals(3, agentResultEvents.size)
         agentResultEvents.forEach { event ->
             assertEquals(context.traceId, event.traceId)
