@@ -25,7 +25,6 @@ class AppBackupPolicyInstrumentedTest {
 
         val expected = setOf(
             "database:h-orchestra.db",
-            "sharedpref:horchestra_secrets.xml",
             "file:datastore/",
             "file:chat-library/",
             "file:gigachat-root-ca.cer"
@@ -33,15 +32,18 @@ class AppBackupPolicyInstrumentedTest {
 
         assertTrue(
             "Legacy full-backup rules omit persistent app data",
-            expected.all { it in readIncludes(R.xml.backup_rules, "include") }
+            expected.all { it in readIncludes(R.xml.backup_rules, "include") } &&
+                "sharedpref:horchestra_secrets.xml" !in readIncludes(R.xml.backup_rules, "include")
         )
         assertTrue(
             "Android 12+ cloud-backup rules omit persistent app data",
-            expected.all { it in readIncludes(R.xml.data_extraction_rules, "include", "cloud-backup") }
+            expected.all { it in readIncludes(R.xml.data_extraction_rules, "include", "cloud-backup") } &&
+                "sharedpref:horchestra_secrets.xml" !in readIncludes(R.xml.data_extraction_rules, "include", "cloud-backup")
         )
         assertTrue(
             "Android device-transfer rules omit persistent app data",
-            expected.all { it in readIncludes(R.xml.data_extraction_rules, "include", "device-transfer") }
+            expected.all { it in readIncludes(R.xml.data_extraction_rules, "include", "device-transfer") } &&
+                "sharedpref:horchestra_secrets.xml" !in readIncludes(R.xml.data_extraction_rules, "include", "device-transfer")
         )
     }
 
