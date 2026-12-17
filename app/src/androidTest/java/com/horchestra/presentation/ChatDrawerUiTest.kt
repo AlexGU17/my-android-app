@@ -215,11 +215,16 @@ class ChatDrawerUiTest {
             device.executeShellCommand("am force-stop ${context.packageName}")
             device.executeShellCommand("monkey -p ${context.packageName} 1")
             val deadline = System.currentTimeMillis() + 15_000L
+            var relaunched = false
             while (System.currentTimeMillis() < deadline) {
                 val pid = device.executeShellCommand("pidof ${context.packageName}").trim()
-                if (pid.isNotEmpty()) break
+                if (pid.isNotEmpty()) {
+                    relaunched = true
+                    break
+                }
                 Thread.sleep(250)
             }
+            assertTrue("Target application did not relaunch after force-stop", relaunched)
             val restoredDb = Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db").build()
             try {
                 assertNotNull(restoredDb.conversationDao().getById(chatId))
