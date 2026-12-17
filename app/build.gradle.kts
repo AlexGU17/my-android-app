@@ -131,7 +131,8 @@ tasks.withType<Test>().configureEach {
 tasks.register("verifyRoomSchemaExport") {
     dependsOn("kspDebugKotlin")
     doLast {
-        val snapshots = fileTree("$projectDir/schemas").matching {
+        val schemaRoot = project.layout.projectDirectory.dir("schemas").asFile
+        val snapshots = project.fileTree(schemaRoot).matching {
             include("**/5.json")
         }.files
         check(snapshots.size == 1) {
@@ -141,7 +142,7 @@ tasks.register("verifyRoomSchemaExport") {
         check(snapshot.contains("\"version\": 5") || snapshot.contains("\"version\":5")) {
             "Generated Room schema does not declare version 5"
         }
-        val relativePath = snapshots.single().relativeTo(projectDir).invariantSeparatorsPath
+        val relativePath = snapshots.single().relativeTo(project.projectDir).invariantSeparatorsPath
         check(relativePath.contains("com.horchestra.data.AppDatabase")) {
             "Generated Room schema is not under the AppDatabase package directory: $relativePath"
         }
