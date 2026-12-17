@@ -40,15 +40,18 @@ class SharedPreferencesSecretStore(context: Context) : SecretStore {
     }
 
     override fun delete(secretId: String) {
-        check(prefs.edit()
-            .remove(keyFor(secretId, FIELD_KEY_VERSION))
-            .remove(keyFor(secretId, FIELD_IV))
-            .remove(keyFor(secretId, FIELD_CIPHERTEXT))
-            .apply {
-                val known = prefs.getStringSet(KNOWN_IDS_KEY, emptySet())!!.toMutableSet()
-                if (known.remove(secretId)) putStringSet(KNOWN_IDS_KEY, known)
-            }
-            .commit()) { "Не удалось синхронно удалить зашифрованный секрет." }
+        // Read/modify/write the known-ID set under the same monitor used by write().
+        // Concurrent provider removals must not erase another provider's ID.
+        synchronized(prefs) {
+            val known = prefs.getStringSet(KNOWN_IDS_KEY, emptySet())!!.toMutableSet()
+            known.remove(secretId)
+            check(prefs.edit()
+                .remove(keyFor(secretId, FIELD_KEY_VERSION))
+                .remove(keyFor(secretId, FIELD_IV))
+                .remove(keyFor(secretId, FIELD_CIPHERTEXT))
+                .putStringSet(KNOWN_IDS_KEY, known)
+                .commit()) { "Не удалось синхронно удалить зашифрованный секрет." }
+        }
     }
 
     override fun listIds(): List<String> = prefs.getStringSet(KNOWN_IDS_KEY, emptySet())!!.toList()
