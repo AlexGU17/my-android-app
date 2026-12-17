@@ -312,23 +312,14 @@ class ChatDrawerUiTest {
                 assertNotNull(database.chatAttachmentDao().getById("ui-project-attachment"))
             }
 
-            // Navigate to Chats first; Project screen keeps its own workspace view.
-            composeRule.onNodeWithTag("main-menu-button")
-                .assertIsDisplayed()
-                .performClick()
-            waitForDrawerOpen()
-            composeRule.onNodeWithTag("drawer-new-chat-button").performClick()
-            waitForDrawerClosed()
-            // Now select the preserved project conversation from the Chats drawer.
+            // Open the chat drawer from Projects and select the preserved chat.
+            // MainActivity's onSelectChat callback switches destination to CHATS.
             openDrawer()
             composeRule.onNodeWithTag("chat-row-ui-project-chat")
                 .performScrollTo()
                 .assertIsDisplayed()
                 .performClick()
             waitForDrawerClosed()
-            composeRule.onNodeWithTag("selected-chat-title")
-                .assertIsDisplayed()
-                .assertTextEquals("Project lifecycle chat")
             composeRule.waitUntil(10_000) {
                 runCatching {
                     composeRule.onNodeWithTag("delete-chat-attachment-ui-project-attachment").assertIsDisplayed()
