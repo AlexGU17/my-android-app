@@ -8,6 +8,10 @@ import com.horchestra.hods.data.TestExecutionEntity
 import com.horchestra.hods.data.dao.DevelopmentTaskDao
 import com.horchestra.logging.OperationId
 import com.horchestra.logging.OperationContext
+import com.horchestra.logging.mechanisms.ChangeAction
+import com.horchestra.logging.mechanisms.ExecutionChangeLogger
+import com.horchestra.logging.mechanisms.HodsLifecycleLogger
+import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -20,7 +24,9 @@ import javax.inject.Singleton
 class HodsExecutionRecorder @Inject constructor(
     private val database: AppDatabase,
     private val tasks: DevelopmentTaskDao,
-    private val activityLogger: HodsActivityLogger
+    private val activityLogger: HodsActivityLogger,
+    private val executionChangeLogger: ExecutionChangeLogger,
+    private val hodsLifecycleLogger: HodsLifecycleLogger
 ) {
     suspend fun recordCodeChange(change: CodeChangeEntity, context: OperationContext? = null) = recordCodeChanges(listOf(change), context)
 
@@ -34,11 +40,20 @@ class HodsExecutionRecorder @Inject constructor(
         database.withTransaction {
             database.codeChangeDao().insertAll(changes)
             changes.forEach { change ->
-                activityLogger.codeChange(
-                    operationId, task.id, change.id, change.changeType,
-                    change.filePath.substringAfterLast('/').substringAfterLast('\\').take(96),
-                    validationStatus = change.validationStatus,
-                    context = operationContext
+                val action = when (change.changeType.uppercase()) {
+                    "ADD" -> ChangeAction.CREATED
+                    "DELETE" -> ChangeAction.DELETED
+                    else -> ChangeAction.UPDATED
+                }
+                val patchFingerprint = MessageDigest.getInstance("SHA-256")
+                    .digest(change.diff.toByteArray(Charsets.UTF_8))
+                    .joinToString("") { byte -> "%02x".format(byte) }
+                executionChangeLogger.record(
+                    context = operationContext,
+                    relativePath = change.filePath,
+                    action = action,
+                    patchId = change.id,
+                    patchSha256 = patchFingerprint
                 )
             }
         }
@@ -90,17 +105,15 @@ class HodsExecutionRecorder @Inject constructor(
     ) {
         val task = requireTask(taskId)
         val resolved = resolveContext(task, context)
-        activityLogger.agentExecution(
-            operationId = resolved.operationId,
-            taskId = task.id,
+        hodsLifecycleLogger.executionPhase(
+            context = resolved,
             agentId = agentId,
             executionId = executionId,
             action = action,
             phase = phase,
             status = status,
             durationMs = durationMs,
-            failureType = failureType,
-            context = resolved
+            failureType = failureType
         )
     }
 
