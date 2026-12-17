@@ -142,3 +142,4 @@ object DatabaseModule {
     @Provides fun provideTestExecutionDao(db: AppDatabase): com.horchestra.hods.data.dao.TestExecutionDao = db.testExecutionDao()
     @Provides fun providePullRequestDao(db: AppDatabase): com.horchestra.hods.data.dao.PullRequestDao = db.pullRequestDao()
     @Provides fun provideAgentAuditDao(db: AppDatabase): com.horchestra.hods.data.dao.AgentAuditDao = db.agentAuditDao()
+}
