@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- Room metadata and encrypted secret blobs are backed up together.
-         Android Keystore keys are device-bound and are NOT backed up; after restore,
-         provider metadata remains visible and the user can re-enter credentials. -->
+    <!-- Allow-list only: all shared preferences must not be backed up because
+         horchestra_secrets.xml contains device-bound encrypted credentials. -->
     <include domain="database" path="h-orchestra.db" />
     <include domain="file" path="datastore/" />
     <include domain="file" path="chat-library/" />
     <include domain="file" path="gigachat-root-ca.cer" />
+    <include domain="sharedpref" path="orchestration_settings.xml" />
+    <include domain="sharedpref" path="chat_workspace_state.xml" />
+    <include domain="sharedpref" path="embedding_model_settings.xml" />
 </full-backup-content>
