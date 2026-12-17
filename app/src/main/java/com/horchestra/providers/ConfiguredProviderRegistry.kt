@@ -276,13 +276,18 @@ class ConfiguredProviderRegistry @Inject constructor(
         val models = modelDao.getForProvider(providerId).map { it.modelId }
         require(models.isNotEmpty()) { "У сохранённого провайдера отсутствует список моделей; конфигурация не изменена." }
 
-        // Register with the replacement credential before committing it to persistent
-        // storage. If configuration/provider creation fails, keep the old ciphertext
-        // and Room metadata intact.
+        // Build and validate the provider before changing the persistent credential.
+        // If registration fails, the previous unreadable/missing credential remains
+        // untouched and the Room configuration is preserved.
         val folder = metadata?.get("folderId")?.jsonPrimitive?.content
         val providerConfig = config(providerId, entity.displayName, entity.endpoint, models, type)
+        val candidateSecret = newSecret.trim()
+        require(candidateSecret.isNotBlank()) { "Введите новый API-ключ." }
+
+        // Provider adapters resolve the secret lazily. Probe the candidate by temporarily
+        // installing it, register, and restore the old persisted value on failure.
         val previousSecret = securityManager.getSecret(secretId)
-        securityManager.storeSecret(secretId, newSecret.trim())
+        securityManager.storeSecret(secretId, candidateSecret)
         try {
             register(providerConfig, secretId, type, entity.metadataJson, folder)
         } catch (error: Exception) {
