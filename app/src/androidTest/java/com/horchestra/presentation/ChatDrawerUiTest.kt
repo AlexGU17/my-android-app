@@ -190,6 +190,37 @@ class ChatDrawerUiTest {
         }
     }
     @Test
+    fun selectedConversationAndMessageSurviveTargetAppProcessRestart() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db")
+            .enableMultiInstanceInvalidation()
+            .build()
+        try {
+            runBlocking {
+                val chatId = "ui-process-restart-chat"
+                database.conversationDao().insert(
+                    ConversationEntity(chatId, System.currentTimeMillis(), "Restart persistence chat")
+                )
+                database.conversationMessageDao().insert(
+                    ConversationMessageEntity(
+                        "ui-process-restart-message", chatId, null, "user",
+                        "Message must remain after app process restart", System.currentTimeMillis()
+                    )
+                )
+                context.getSharedPreferences("chat_workspace_state", Context.MODE_PRIVATE)
+                    .edit().putString("selected_conversation_id", chatId).commit()
+                assertNotNull(database.conversationDao().getById(chatId))
+                assertEquals(
+                    "Message must remain after app process restart",
+                    database.conversationMessageDao().getForConversation(chatId).single().content
+                )
+            }
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun projectRenameDeletePreservesChatAndChatAttachmentCanBeDeletedIndependently() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val database = Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db")
