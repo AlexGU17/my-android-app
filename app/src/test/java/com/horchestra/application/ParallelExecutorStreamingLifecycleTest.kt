@@ -88,7 +88,7 @@ class ParallelExecutorStreamingLifecycleTest : BoundedTest() {
         assertEquals(listOf("attempt-first", "attempt-second"), responses.map { it.requestId })
         assertEquals(listOf(ResponseStatus.SUCCESS, ResponseStatus.ERROR), responses.map { it.status })
         assertEquals(listOf("attempt-second", "attempt-first"), ready)
-        assertTrue(responses.all { it.operationId == "operation-1" })
+        assertTrue(responses.all { it.operationId == "11111111-1111-4111-8111-111111111111" })
     }
 
     private fun executor(provider: LLMProvider) = DefaultParallelExecutor(
@@ -97,7 +97,7 @@ class ParallelExecutorStreamingLifecycleTest : BoundedTest() {
 
     private fun request(providerId: String) = LLMRequest(
         requestId = "attempt-1", providerId = providerId, modelId = "model",
-        prompt = "test", timeoutMs = 5_000, operationId = "operation-1"
+        prompt = "test", timeoutMs = 5_000, operationId = "11111111-1111-4111-8111-111111111111"
     )
 }
 
