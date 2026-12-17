@@ -312,16 +312,19 @@ class ChatDrawerUiTest {
                 assertNotNull(database.chatAttachmentDao().getById("ui-project-attachment"))
             }
 
-            // Return to the root chat workspace using the page menu control.
+            // Select the preserved project conversation from the actual drawer.
             composeRule.onNodeWithTag("main-menu-button")
                 .assertIsDisplayed()
                 .performClick()
             waitForDrawerOpen()
-            composeRule.onNodeWithTag("drawer-new-chat-button").performClick()
+            composeRule.onNodeWithTag("chat-row-ui-project-chat")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .performClick()
             waitForDrawerClosed()
             composeRule.onNodeWithTag("selected-chat-title")
                 .assertIsDisplayed()
-                .assertTextEquals("Новый диалог")
+                .assertTextEquals("Project lifecycle chat")
             composeRule.waitUntil(10_000) {
                 runCatching {
                     composeRule.onNodeWithTag("delete-chat-attachment-ui-project-attachment").assertIsDisplayed()
