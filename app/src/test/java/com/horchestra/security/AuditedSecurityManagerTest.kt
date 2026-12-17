@@ -80,7 +80,10 @@ class AuditedSecurityManagerTest {
         )
         assertEquals(2, events.size)
         assertTrue(events.all { it.eventName == "security.keystore.rotate" })
-        assertTrue(events.last().attributesJson.contains("migrated_credential_count"))
+        val successEvent = events.single { it.status == "SUCCESS" }
+        val startedEvent = events.single { it.status == "STARTED" }
+        assertTrue(successEvent.attributesJson.contains("migrated_credential_count"))
+        assertFalse(startedEvent.attributesJson.contains("migrated_credential_count"))
     }
 
     private class InMemorySecurityManager : SecurityManager {
