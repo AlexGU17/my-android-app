@@ -261,25 +261,25 @@ class ChatWorkspaceViewModel @Inject constructor(
         userSettings.saveChatSelection(_selectedProviderId.value, _selectedModelId.value, _selectedMode.value)
     }
 
-    fun renameProject(id: String, name: String) {
+    fun renameProject(id: String, name: String, onComplete: (Boolean) -> Unit = {}) {
         val clean = name.trim()
         if (clean.isBlank()) return
         viewModelScope.launch {
             runCatching {
                 check(projectDao.rename(id, clean) == 1) { "Проект не найден или уже удалён." }
             }
-                .onSuccess { logEvent("project_renamed", "Проект переименован", requestId = id); _status.value = "Проект переименован." }
-                .onFailure { logFailure("ChatProjectDao", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось переименовать проект: ${it.message ?: "ошибка хранилища"}" }
+                .onSuccess { logEvent("project_renamed", "Проект переименован", requestId = id); _status.value = "Проект переименован."; onComplete(true) }
+                .onFailure { logFailure("ChatProjectDao", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось переименовать проект: ${it.message ?: "ошибка хранилища"}"; onComplete(false) }
         }
     }
 
-    fun deleteProject(id: String) {
+    fun deleteProject(id: String, onComplete: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             runCatching {
                 check(projectDao.deleteAndDetachConversations(id) == 1) { "Проект не найден или уже удалён." }
                 logEvent("project_deleted", "Проект удалён; чаты отвязаны и сохранены", requestId = id)
-            }.onSuccess { _status.value = "Проект удалён. Чаты, сообщения и вложения сохранены." }
-                .onFailure { logFailure("ChatProjectDao", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось удалить проект: ${it.message ?: "ошибка хранилища"}" }
+            }.onSuccess { _status.value = "Проект удалён. Чаты, сообщения и вложения сохранены."; onComplete(true) }
+                .onFailure { logFailure("ChatProjectDao", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось удалить проект: ${it.message ?: "ошибка хранилища"}"; onComplete(false) }
         }
     }
 
