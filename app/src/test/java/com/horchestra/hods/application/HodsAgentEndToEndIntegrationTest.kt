@@ -231,7 +231,7 @@ class HodsAgentEndToEndIntegrationTest {
         }
         assertEquals(3, agentResultEvents.size)
         val lifecycleEvents = events.filter {
-            it.category == "LIFECYCLE" && it.eventName.startsWith("AGENT_EXECUTION_")
+            it.category == "AGENT" && it.eventName.startsWith("AGENT_EXECUTION_")
         }
         assertEquals(6, lifecycleEvents.size)
         assertEquals(3, lifecycleEvents.count { it.status == "STARTED" })
