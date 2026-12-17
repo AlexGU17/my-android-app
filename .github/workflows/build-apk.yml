@@ -671,7 +671,7 @@ jobs:
           ui_rc=${PIPESTATUS[0]}
           set -e
           echo "Chat drawer UI instrumentation exit code: $ui_rc"
-          if [[ "$ui_rc" -ne 0 ]] || ! grep -Fq "OK (2 tests)" "$RUNNER_TEMP/horchestra-emulator/chat-drawer-ui-instrumentation.log"; then
+          if [[ "$ui_rc" -ne 0 ]] || ! grep -Fq "OK (3 tests)" "$RUNNER_TEMP/horchestra-emulator/chat-drawer-ui-instrumentation.log"; then
             echo "Chat drawer UI tests did not report two clean passes." >&2
             exit 1
           fi
