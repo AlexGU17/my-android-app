@@ -41,6 +41,21 @@ class LoggingRoomMigrationTest {
 
         val original = openDatabase()
         runBlocking {
+            // Provider metadata and model rows must remain intact through every
+            // schema migration; credentials intentionally live outside Room.
+            original.providerDao().upsert(
+                ProviderEntity(
+                    providerId = "deepseek",
+                    displayName = "DeepSeek",
+                    endpoint = "https://api.deepseek.com",
+                    authType = "API_KEY",
+                    connectionState = "CONNECTED",
+                    metadataJson = """{"type":"DEEPSEEK"}"""
+                )
+            )
+            original.modelDao().upsertAll(
+                listOf(ModelEntity("deepseek:deepseek-chat", "deepseek", "deepseek-chat", "DeepSeek Chat"))
+            )
             original.conversationDao().insert(
                 ConversationEntity(
                     id = "legacy-chat",
@@ -230,6 +245,11 @@ class LoggingRoomMigrationTest {
         assertEquals(5, database.openHelper.writableDatabase.version)
 
         assertEquals("Legacy conversation", database.conversationDao().getById("legacy-chat")?.title)
+        assertEquals("DeepSeek", database.providerDao().getById("deepseek")?.displayName)
+        assertEquals(
+            listOf("deepseek-chat"),
+            database.modelDao().getForProvider("deepseek").map { it.modelId }
+        )
         assertEquals(1, database.errorLogDao().countTotal())
         assertEquals("legacy error row", database.errorLogDao()
             .getFiltered(0L, Long.MAX_VALUE, listOf("ERROR"), null, null).single().message)
