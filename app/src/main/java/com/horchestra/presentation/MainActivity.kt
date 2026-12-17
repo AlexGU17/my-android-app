@@ -184,7 +184,7 @@ private fun DrawerPage(title: String, onOpenMenu: () -> Unit, content: @Composab
             Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onOpenMenu) { Text("☰", style = MaterialTheme.typography.titleLarge) }
+            IconButton(onClick = onOpenMenu, modifier = Modifier.testTag("main-menu-button")) { Text("☰", style = MaterialTheme.typography.titleLarge) }
             Text(title, modifier = Modifier.testTag("drawer-page-title"), style = MaterialTheme.typography.titleLarge)
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
