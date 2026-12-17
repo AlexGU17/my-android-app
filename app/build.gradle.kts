@@ -105,6 +105,7 @@ dependencies {
     androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
+    androidTestImplementation("androidx.room:room-testing:2.6.1")
     androidTestImplementation(platform("androidx.compose:compose-bom:2024.11.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }
@@ -133,14 +134,14 @@ tasks.register("verifyRoomSchemaExport") {
     doLast {
         val schemaRoot = project.layout.projectDirectory.dir("schemas").asFile
         val snapshots = project.fileTree(schemaRoot).matching {
-            include("**/5.json")
+            include("**/6.json")
         }.files
         check(snapshots.size == 1) {
-            "Expected exactly one generated Room v5 schema under app/schemas; found ${snapshots.size}"
+            "Expected exactly one generated Room v6 schema under app/schemas; found ${snapshots.size}"
         }
         val snapshot = snapshots.single().readText()
-        check(snapshot.contains("\"version\": 5") || snapshot.contains("\"version\":5")) {
-            "Generated Room schema does not declare version 5"
+        check(snapshot.contains("\"version\": 6") || snapshot.contains("\"version\":6")) {
+            "Generated Room schema does not declare version 6"
         }
         val relativePath = snapshots.single().relativeTo(project.projectDir).invariantSeparatorsPath
         check(relativePath.contains("com.horchestra.data.AppDatabase")) {
