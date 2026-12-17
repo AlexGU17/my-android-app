@@ -304,8 +304,9 @@ fun ChatWorkspaceScreen(
                 TextButton(
                     enabled = projectRenameDraft.isNotBlank() && projectRenameDraft.trim() != project.name,
                     onClick = {
-                        viewModel.renameProject(project.id, projectRenameDraft)
-                        projectRenameTarget = null
+                        viewModel.renameProject(project.id, projectRenameDraft) { success ->
+                            if (success) projectRenameTarget = null
+                        }
                     }
                 ) { Text("Сохранить") }
             },
@@ -322,9 +323,12 @@ fun ChatWorkspaceScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.deleteProject(project.id)
-                    if (projectFilter == project.id) projectFilter = null
-                    projectDeleteTarget = null
+                    viewModel.deleteProject(project.id) { success ->
+                        if (success) {
+                            if (projectFilter == project.id) projectFilter = null
+                            projectDeleteTarget = null
+                        }
+                    }
                 }) { Text("Удалить проект") }
             },
             dismissButton = { TextButton(onClick = { projectDeleteTarget = null }) { Text("Отмена") } }
