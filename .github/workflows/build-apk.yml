@@ -9,12 +9,14 @@ on:
       - feature/h-orchestra-logging-system-2.0
       - fix/apk-artifact-verification-2026-12-15
       - release/h-orchestra-complete-2026-12-15
+      - fix/provider-data-survival-and-gigachat-tls-2026-12-17
   pull_request:
     branches:
       - build/h-orchestra-apk-2026-12-10
       - integration/h-orchestra-unified-2026-12-10
       - feature/h-orchestra-logging-system-2.0
       - release/h-orchestra-complete-2026-12-15
+      - fix/provider-data-survival-and-gigachat-tls-2026-12-17
   workflow_dispatch:
 
 permissions:
@@ -673,6 +675,19 @@ jobs:
           echo "Chat drawer UI instrumentation exit code: $ui_rc"
           if [[ "$ui_rc" -ne 0 ]] || ! grep -Fq "OK (3 tests)" "$RUNNER_TEMP/horchestra-emulator/chat-drawer-ui-instrumentation.log"; then
             echo "Chat drawer UI tests did not report three clean passes." >&2
+            exit 1
+          fi
+
+          echo "Verifying Android backup policy for Room metadata, encrypted credentials, settings, and chat attachments."
+          set +e
+          adb -s emulator-5554 shell am instrument -w -r \
+            -e class com.horchestra.data.AppBackupPolicyInstrumentedTest \
+            app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/app-backup-policy-instrumentation.log"
+          backup_rc=${PIPESTATUS[0]}
+          set -e
+          echo "App backup policy instrumentation exit code: $backup_rc"
+          if [[ "$backup_rc" -ne 0 ]] || ! grep -Fq "OK (1 test)" "$RUNNER_TEMP/horchestra-emulator/app-backup-policy-instrumentation.log"; then
+            echo "App backup policy instrumentation test did not report a clean pass." >&2
             exit 1
           fi
 
