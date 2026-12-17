@@ -255,13 +255,10 @@ class ChatDrawerUiTest {
                 assertNotNull(database.chatAttachmentDao().getById("ui-project-attachment"))
             }
 
-            // Return to the Chat destination using the same primary workspace menu,
-            // then select the preserved chat from the drawer.
+            // The chat workspace is the default screen; opening a new chat through
+            // the actual drawer action returns from Projects to the chat workspace.
             openDrawer()
-            composeRule.onNodeWithTag("drawer-destination-Чаты")
-                .performScrollTo()
-                .assertIsDisplayed()
-                .performClick()
+            composeRule.onNodeWithTag("drawer-new-chat-button").performClick()
             waitForDrawerClosed()
             openDrawer()
             composeRule.onNodeWithTag("chat-row-ui-project-chat")
