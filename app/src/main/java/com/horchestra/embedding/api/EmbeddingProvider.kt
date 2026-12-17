@@ -1,6 +1,7 @@
 package com.horchestra.embedding.api
 
 import com.horchestra.domain.SemanticStatus
+import com.horchestra.logging.OperationContext
 
 /**
  * Единый интерфейс провайдера эмбеддингов — локального и удалённого (§9.6).
@@ -8,6 +9,10 @@ import com.horchestra.domain.SemanticStatus
 interface EmbeddingProvider {
 
     suspend fun generateEmbedding(text: String): EmbeddingResult
+
+    /** Correlated variant for Core operations; adapters may override to emit subsystem telemetry. */
+    suspend fun generateEmbedding(text: String, operationContext: OperationContext): EmbeddingResult =
+        generateEmbedding(text)
 
     suspend fun generateEmbeddings(texts: List<String>): List<EmbeddingResult>
 
