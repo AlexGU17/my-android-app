@@ -295,6 +295,7 @@ fun ChatWorkspaceScreen(
                 OutlinedTextField(
                     value = projectRenameDraft,
                     onValueChange = { projectRenameDraft = it },
+                    modifier = Modifier.testTag("project-rename-field"),
                     label = { Text("Название проекта") },
                     singleLine = true
                 )
@@ -371,7 +372,7 @@ fun ChatWorkspaceScreen(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
                     listOf("Чаты", "Проекты", "Библиотека").forEach { section ->
-                        TextButton(onClick = { sidebarSection = section }) { Text(if (sidebarSection == section) "● $section" else section) }
+                        TextButton(onClick = { sidebarSection = section }, modifier = Modifier.testTag("workspace-section-$section")) { Text(if (sidebarSection == section) "● $section" else section) }
                     }
                 }
                 when (sidebarSection) {
@@ -411,7 +412,7 @@ fun ChatWorkspaceScreen(
                                         }
                                     }
                                     Box {
-                                        TextButton(onClick = { projectMenuTarget = project.id }) { Text("⋮") }
+                                        TextButton(onClick = { projectMenuTarget = project.id }, modifier = Modifier.testTag("project-menu-${project.id}")) { Text("⋮") }
                                         DropdownMenu(
                                             expanded = projectMenuTarget == project.id,
                                             onDismissRequest = { projectMenuTarget = null }
