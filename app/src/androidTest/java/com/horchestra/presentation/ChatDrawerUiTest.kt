@@ -208,8 +208,8 @@ class ChatDrawerUiTest {
         }
 
         try {
-            // Projects are a top-level destination in MainActivity. The old test
-            // incorrectly searched for the hidden ChatWorkspace sidebar controls.
+            // Projects is a first-level destination in the application drawer.
+            // Verify navigation by the destination's stable workspace test tag.
             openDrawer()
             composeRule.onNodeWithTag("drawer-destination-Проекты")
                 .performScrollTo()
