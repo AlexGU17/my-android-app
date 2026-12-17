@@ -1,6 +1,8 @@
 package com.horchestra.data
 
+import android.content.ContentValues
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -33,7 +35,9 @@ class RoomV5ToV6MigrationTest {
         val name = "room-v5-to-v6-migration.db"
         context.deleteDatabase(name)
 
-        helper.createDatabase(name, 5).apply {
+        val v5 = helper.createDatabase(name, 5)
+        val expectedTableCounts = seedOneRowPerTable(v5)
+        v5.apply {
             execSQL(
                 """INSERT INTO providers
                     (provider_id, display_name, endpoint, auth_type, connection_state, metadata_json)
@@ -59,6 +63,9 @@ class RoomV5ToV6MigrationTest {
             )
             close()
         }
+        val expectedCountsAfterSeed = expectedTableCounts.mapValues { (table, count) ->
+            count + if (table in setOf("providers", "models", "conversations", "requests", "chat_attachments")) 1L else 0L
+        }
 
         val migrated = Room.databaseBuilder(context, AppDatabase::class.java, name)
             .addMigrations(DatabaseModule.MIGRATION_5_6)
@@ -75,6 +82,7 @@ class RoomV5ToV6MigrationTest {
             assertEquals("preserve this request", scalarString(db, "SELECT query FROM requests WHERE id = 'request-1'"))
             assertEquals("preserve extracted text", scalarString(db, "SELECT extracted_text FROM chat_attachments WHERE id = 'attachment-1'"))
 
+            assertEquals(expectedCountsAfterSeed, tableRowCounts(db))
             assertTrue(indexExists(db, "models", "index_models_provider_id"))
             assertTrue(indexExists(db, "requests", "index_requests_conversation_id_created_at"))
             assertTrue(indexExists(db, "chat_attachments", "index_chat_attachments_conversation_id_added_at"))
@@ -103,6 +111,69 @@ class RoomV5ToV6MigrationTest {
         } finally {
             fresh.close()
             context.deleteDatabase(name)
+        }
+    }
+
+    /**
+     * Seed one valid-shape row in every table present in the generated v5 schema.
+     * This makes the migration preservation assertion cover all 31 application
+     * tables, not just the provider/chat tables with explicit value assertions.
+     */
+    private fun seedOneRowPerTable(db: SupportSQLiteDatabase): Map<String, Long> {
+        val tables = mutableListOf<String>()
+        db.query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' " +
+                "AND name NOT LIKE 'sqlite_%' AND name NOT IN ('room_master_table', 'android_metadata')"
+        ).use { cursor ->
+            while (cursor.moveToNext()) tables += cursor.getString(0)
+        }
+
+        for (table in tables) {
+            val values = ContentValues()
+            db.query("PRAGMA table_info(`$table`)").use { columns ->
+                val nameIndex = columns.getColumnIndexOrThrow("name")
+                val typeIndex = columns.getColumnIndexOrThrow("type")
+                val notNullIndex = columns.getColumnIndexOrThrow("notnull")
+                val defaultIndex = columns.getColumnIndexOrThrow("dflt_value")
+                val primaryKeyIndex = columns.getColumnIndexOrThrow("pk")
+                while (columns.moveToNext()) {
+                    val column = columns.getString(nameIndex)
+                    val type = columns.getString(typeIndex).uppercase()
+                    val required = columns.getInt(notNullIndex) == 1
+                    val hasDefault = !columns.isNull(defaultIndex)
+                    val isPrimaryKey = columns.getInt(primaryKeyIndex) > 0
+                    if (!required && !isPrimaryKey) continue
+                    if (hasDefault && !isPrimaryKey) continue
+
+                    val value = if (isPrimaryKey) "migration-row-$table-$column" else "migration-$table-$column"
+                    when {
+                        type.contains("INT") -> values.put(column, 1L)
+                        type.contains("REAL") || type.contains("FLOA") || type.contains("DOUB") ->
+                            values.put(column, 1.25)
+                        type.contains("BLOB") -> values.put(column, byteArrayOf(1))
+                        else -> values.put(column, value)
+                    }
+                }
+            }
+            val rowId = db.insert(table, SQLiteDatabase.CONFLICT_REPLACE, values)
+            assertTrue("Could not seed preservation row for $table", rowId != -1L)
+        }
+        return tableRowCounts(db)
+    }
+
+    private fun tableRowCounts(db: SupportSQLiteDatabase): Map<String, Long> {
+        val tables = mutableListOf<String>()
+        db.query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' " +
+                "AND name NOT LIKE 'sqlite_%' AND name NOT IN ('room_master_table', 'android_metadata')"
+        ).use { cursor ->
+            while (cursor.moveToNext()) tables += cursor.getString(0)
+        }
+        return tables.associateWith { table ->
+            db.query("SELECT COUNT(*) FROM `$table`").use { cursor ->
+                assertTrue("COUNT query returned no row for $table", cursor.moveToFirst())
+                cursor.getLong(0)
+            }
         }
     }
 
