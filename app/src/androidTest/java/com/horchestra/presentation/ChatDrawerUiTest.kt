@@ -206,13 +206,37 @@ class ChatDrawerUiTest {
             )
             context.getSharedPreferences("chat_workspace_state", Context.MODE_PRIVATE)
                 .edit().putString("selected_conversation_id", chatId).commit()
-            assertNotNull(database.conversationDao().getById(chatId))
-            assertEquals(
-                "Message must remain after app process restart",
-                database.conversationMessageDao().getForConversation(chatId).single().content
-            )
-        } finally {
             database.close()
+
+            // This instrumentation process is separate from the target app process.
+            // Kill and relaunch the target package before reopening Room and validating data.
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val device = androidx.test.uiautomator.UiDevice.getInstance(instrumentation)
+            device.executeShellCommand("am force-stop ${context.packageName}")
+            device.executeShellCommand("monkey -p ${context.packageName} 1")
+            val deadline = System.currentTimeMillis() + 15_000L
+            while (System.currentTimeMillis() < deadline) {
+                val pid = device.executeShellCommand("pidof ${context.packageName}").trim()
+                if (pid.isNotEmpty()) break
+                Thread.sleep(250)
+            }
+            val restoredDb = Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db").build()
+            try {
+                assertNotNull(restoredDb.conversationDao().getById(chatId))
+                assertEquals(
+                    "Message must remain after app process restart",
+                    restoredDb.conversationMessageDao().getForConversation(chatId).single().content
+                )
+                assertEquals(
+                    chatId,
+                    context.getSharedPreferences("chat_workspace_state", Context.MODE_PRIVATE)
+                        .getString("selected_conversation_id", null)
+                )
+            } finally {
+                restoredDb.close()
+            }
+        } finally {
+            if (database.isOpen) database.close()
         }
     }
 
