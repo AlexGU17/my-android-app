@@ -131,9 +131,18 @@ class ChatWorkspaceViewModel @Inject constructor(
             launch { projectDao.observeAll().collect { _projects.value = it } }
             launch { hodsProjectRepository.observeAll().collect { _hodsProjects.value = it } }
             launch { attachmentDao.observeLibrary().collect { _library.value = it } }
+            // Restore the last selected conversation after Activity/process recreation.
+            // Previously the first active chat was selected on every process start,
+            // making the app appear to lose the user's current chat.
+            val preferredConversationId = appContext.getSharedPreferences(
+                "chat_workspace_state", Context.MODE_PRIVATE
+            ).getString("selected_conversation_id", null)
             conversations.observeActive().collect { list ->
                 _conversationList.value = list
-                if (_selectedId.value == null && list.isNotEmpty()) selectConversation(list.first().id)
+                if (_selectedId.value == null && list.isNotEmpty()) {
+                    val preferred = preferredConversationId?.let { id -> list.firstOrNull { it.id == id }?.id }
+                    selectConversation(preferred ?: list.first().id)
+                }
             }
         }
     }
@@ -423,6 +432,8 @@ class ChatWorkspaceViewModel @Inject constructor(
         _hasCoreOperationContext.value = false
         if (_sending.value) cancelGeneration()
         _selectedId.value = id
+        appContext.getSharedPreferences("chat_workspace_state", Context.MODE_PRIVATE)
+            .edit().putString("selected_conversation_id", id).apply()
         logEventAndAwait("chat_selected", "Выбран чат", requestId = id)
         messagesJob?.cancel()
         messagesJob = viewModelScope.launch {
