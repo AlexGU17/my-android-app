@@ -132,7 +132,7 @@ private fun HOrchestraApp() {
                     DrawerPage(destination.label, onOpenMenu = openDrawer) {
                         when (destination) {
                             MainDestination.LIBRARY -> LibraryWorkspace(library) { selectedLibraryFile = it }
-                            MainDestination.PROJECTS -> ProjectsWorkspace(projects, conversations)
+                            MainDestination.PROJECTS -> ProjectsWorkspace(projects, conversations, chatViewModel)
                             MainDestination.MODELS -> ProviderSetupScreen()
                             MainDestination.EMBEDDINGS -> EmbeddingModelSetupScreen()
                             MainDestination.DEVELOPMENT -> DevelopmentWorkspace()
@@ -338,19 +338,108 @@ private fun LibraryWorkspace(files: List<ChatAttachmentEntity>, onSelect: (ChatA
 }
 
 @Composable
-private fun ProjectsWorkspace(projects: List<ChatProjectEntity>, conversations: List<ConversationEntity>) {
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
+private fun ProjectsWorkspace(
+    projects: List<ChatProjectEntity>,
+    conversations: List<ConversationEntity>,
+    viewModel: ChatWorkspaceViewModel
+) {
+    var menuTarget by remember { mutableStateOf<String?>(null) }
+    var renameTarget by remember { mutableStateOf<ChatProjectEntity?>(null) }
+    var renameDraft by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<ChatProjectEntity?>(null) }
+
+    Column(Modifier.fillMaxSize().padding(20.dp).testTag("projects-workspace")) {
         Text("Проекты", style = MaterialTheme.typography.headlineMedium)
         Spacer(Modifier.height(12.dp))
-        if (projects.isEmpty()) Text("Проектов пока нет. Создать проект можно из рабочего пространства чатов.")
-        else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-            projects.forEach { project ->
-                ListItem(
-                    headlineContent = { Text(project.name) },
-                    supportingContent = { Text("${conversations.count { it.projectId == project.id }} чатов") }
-                )
+        if (projects.isEmpty()) {
+            Text("Проектов пока нет. Создать проект можно из рабочего пространства чатов.")
+        } else {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                projects.forEach { project ->
+                    Row(
+                        Modifier.fillMaxWidth().testTag("projects-project-row-${project.id}"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                            Text(project.name, style = MaterialTheme.typography.titleMedium)
+                            Text("${conversations.count { it.projectId == project.id }} чатов", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Box {
+                            TextButton(
+                                onClick = { menuTarget = project.id },
+                                modifier = Modifier.testTag("projects-project-menu-${project.id}")
+                            ) { Text("⋮") }
+                            DropdownMenu(
+                                expanded = menuTarget == project.id,
+                                onDismissRequest = { menuTarget = null }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Переименовать") },
+                                    onClick = {
+                                        renameDraft = project.name
+                                        renameTarget = project
+                                        menuTarget = null
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Удалить проект") },
+                                    onClick = {
+                                        deleteTarget = project
+                                        menuTarget = null
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
             }
         }
+    }
+
+    renameTarget?.let { project ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Переименовать проект") },
+            text = {
+                OutlinedTextField(
+                    value = renameDraft,
+                    onValueChange = { renameDraft = it },
+                    modifier = Modifier.testTag("projects-rename-field"),
+                    label = { Text("Название проекта") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = renameDraft.isNotBlank() && renameDraft.trim() != project.name,
+                    onClick = {
+                        viewModel.renameProject(project.id, renameDraft) { success ->
+                            if (success) renameTarget = null
+                        }
+                    }
+                ) { Text("Сохранить") }
+            },
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Отмена") } }
+        )
+    }
+
+    deleteTarget?.let { project ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("Удалить проект?") },
+            text = {
+                Text("Проект «${project.name}» будет удалён. Чаты, сообщения и вложения останутся сохранены.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteProject(project.id) { success ->
+                        if (success) deleteTarget = null
+                    }
+                }) { Text("Удалить проект") }
+            },
+            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("Отмена") } }
+        )
     }
 }
 
