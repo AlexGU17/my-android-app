@@ -39,9 +39,11 @@ class LoggingGitProviderTest {
 
     private class FakeWriteAuthorizer(
         private val allowed: Boolean,
-        private val failAudit: Boolean = false
+        private val failAudit: Boolean = false,
+        private val failResultAudit: Boolean = false
     ) : HodsWriteAuthorizer {
         val decisions = mutableListOf<Boolean>()
+        val results = mutableListOf<Boolean>()
         override suspend fun authorizeGitWrite(
             operationId: OperationId,
             taskId: String?,
@@ -52,6 +54,19 @@ class LoggingGitProviderTest {
             decisions += confirmedByUser
             if (failAudit) throw IllegalStateException("audit store unavailable")
             return allowed && confirmedByUser
+        }
+
+        override suspend fun recordGitWriteResult(
+            operationId: OperationId,
+            taskId: String?,
+            action: String,
+            gitOperationId: String,
+            success: Boolean,
+            safeSummary: String,
+            context: com.horchestra.logging.OperationContext?
+        ) {
+            if (failResultAudit) throw IllegalStateException("result audit unavailable")
+            results += success
         }
     }
 
@@ -158,10 +173,39 @@ class LoggingGitProviderTest {
         assertEquals(1, delegate.commitCalls)
         assertEquals(listOf(true), authorizer.decisions)
         assertEquals(2, central.events.size)
+        assertEquals(listOf(true), authorizer.results)
         assertEquals(LogEventStatus.STARTED, central.events.first().status)
         assertEquals(LogEventCategory.GIT, central.events.last().category)
         assertEquals(LogEventStatus.SUCCESS, central.events.last().status)
         assertEquals(central.events.first().gitOperationId, central.events.last().gitOperationId)
+    }
+
+    @Test
+    fun durableResultAuditFailureAfterRemoteWriteLeavesIntentAndFailsCaller() = runTest {
+        val central = RecordingCentral()
+        val delegate = FakeGitProvider()
+        val provider = LoggingGitProvider(
+            delegate,
+            HodsActivityLogger(central),
+            FakeWriteAuthorizer(allowed = true, failResultAudit = true)
+        )
+
+        var failed = false
+        try {
+            provider.commitChanges(
+                connection(authorizedWriteAction = "git.commit_changes"),
+                GitRepositoryRef("owner", "repo"), "main",
+                listOf(FileChange("README.md", "safe content", FileChangeType.MODIFY)),
+                "update README"
+            )
+        } catch (expected: IllegalStateException) {
+            failed = expected.message == "result audit unavailable"
+        }
+
+        assertTrue(failed)
+        assertEquals(1, delegate.commitCalls)
+        assertEquals(1, central.events.size)
+        assertEquals(LogEventStatus.STARTED, central.events.single().status)
     }
 
     @Test

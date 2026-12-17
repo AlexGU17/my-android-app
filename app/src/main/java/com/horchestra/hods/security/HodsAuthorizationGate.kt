@@ -17,11 +17,16 @@ interface HodsWriteAuthorizer {
         context: OperationContext? = null
     ): Boolean
 
-    /** Durable post-action audit. The default keeps lightweight test doubles source-compatible. */
+    /**
+     * Durable post-action audit. Implementations that cannot persist the result
+     * must fail closed; silently accepting a no-op would make remote writes unauditable.
+     */
     suspend fun recordGitWriteResult(
         operationId: OperationId, taskId: String?, action: String, gitOperationId: String,
         success: Boolean, safeSummary: String, context: OperationContext? = null
-    ) = Unit
+    ) {
+        throw IllegalStateException("Durable HODS Git result audit is not implemented")
+    }
 }
 
 /**
