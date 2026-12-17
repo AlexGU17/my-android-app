@@ -46,7 +46,7 @@ class ProviderAdaptersSmokeTest : BoundedTest() {
             ) { "openai-test-key" }
             assertTrue(provider.testConnection().success)
             val request = server.takeRequest()
-            assertEquals("/chat/completions", request.path)
+            assertEquals("/v1/chat/completions", request.path)
             assertEquals("Bearer openai-test-key", request.getHeader("Authorization"))
         }
     }
