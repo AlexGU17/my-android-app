@@ -8,14 +8,22 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.horchestra.data.AppDatabase
+import com.horchestra.data.ChatAttachmentEntity
+import com.horchestra.data.ChatProjectEntity
+import com.horchestra.data.ConversationEntity
+import com.horchestra.data.ConversationMessageEntity
 import com.horchestra.domain.LogLevel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.flow.first
+import java.io.File
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -179,4 +187,54 @@ class ChatDrawerUiTest {
             testDatabase.close()
         }
     }
+    @Test
+    fun projectRenameDeletePreservesChatAndChatAttachmentCanBeDeletedIndependently() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db").build()
+        val attachmentFile = File(context.filesDir, "ui-project-attachment.txt").apply { writeText("attachment content") }
+        runBlocking {
+            database.chatProjectDao().insert(ChatProjectEntity("ui-project-lifecycle", "Original project", System.currentTimeMillis()))
+            database.conversationDao().insert(ConversationEntity("ui-project-chat", System.currentTimeMillis(), "Project lifecycle chat", projectId = "ui-project-lifecycle"))
+            database.conversationMessageDao().insert(ConversationMessageEntity("ui-project-message", "ui-project-chat", null, "user", "History must survive project deletion", System.currentTimeMillis()))
+            database.chatAttachmentDao().insert(ChatAttachmentEntity("ui-project-attachment", "ui-project-chat", "ui-project-attachment.txt", "text/plain", attachmentFile.absolutePath, attachmentFile.length(), "attachment content", System.currentTimeMillis()))
+            database.conversationDao().insert(ConversationEntity("ui-other-chat", System.currentTimeMillis(), "Other chat"))
+            database.chatAttachmentDao().insert(ChatAttachmentEntity("ui-other-attachment", "ui-other-chat", "other.txt", "text/plain", attachmentFile.absolutePath, attachmentFile.length(), "other attachment", System.currentTimeMillis()))
+        }
+        try {
+            composeRule.onNodeWithTag("workspace-section-Проекты").performClick()
+            composeRule.onNodeWithTag("project-menu-ui-project-lifecycle").performClick()
+            composeRule.onNodeWithText("Переименовать").performClick()
+            composeRule.onNodeWithTag("project-rename-field").performTextClearance()
+            composeRule.onNodeWithTag("project-rename-field").performTextInput("Renamed project")
+            composeRule.onNodeWithText("Сохранить").performClick()
+            composeRule.waitUntil(10_000) {
+                runBlocking { database.chatProjectDao().observeAll().first().any { it.id == "ui-project-lifecycle" && it.name == "Renamed project" } }
+            }
+
+            composeRule.onNodeWithTag("project-menu-ui-project-lifecycle").performClick()
+            composeRule.onNodeWithText("Удалить проект").performClick()
+            composeRule.onNodeWithText("Удалить проект").performClick()
+            composeRule.waitUntil(10_000) {
+                runBlocking { database.chatProjectDao().observeAll().first().none { it.id == "ui-project-lifecycle" } }
+            }
+            runBlocking {
+                assertEquals(null, database.conversationDao().getById("ui-project-chat")?.projectId)
+                assertEquals("History must survive project deletion", database.conversationMessageDao().getForConversation("ui-project-chat").single().content)
+                assertNotNull(database.chatAttachmentDao().getById("ui-project-attachment"))
+            }
+
+            composeRule.onNodeWithTag("workspace-section-Чаты").performClick()
+            composeRule.onNodeWithText("Project lifecycle chat").performClick()
+            composeRule.onNodeWithTag("delete-chat-attachment-ui-project-attachment").assertIsDisplayed().performClick()
+            composeRule.onNodeWithText("Удалить").performClick()
+            composeRule.waitUntil(10_000) {
+                runBlocking { database.chatAttachmentDao().getById("ui-project-attachment") == null }
+            }
+            assertEquals(false, attachmentFile.exists())
+            runBlocking { assertNotNull(database.chatAttachmentDao().getById("ui-other-attachment")) }
+        } finally {
+            database.close()
+        }
+    }
+
 }
