@@ -14,6 +14,7 @@ import com.horchestra.hods.security.HodsAuthorizationGate
 import com.horchestra.logging.OperationContext
 import com.horchestra.data.AppDatabase
 import com.horchestra.logging.OperationId
+import com.horchestra.logging.LogEventStatus
 import com.horchestra.security.SecurityManager
 import org.json.JSONArray
 import org.json.JSONObject
@@ -163,6 +164,14 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
             .put("allowed_actions", JSONArray(allowedActions))
             .put("approval_id", if (action == "CODE_CHANGE") approvalId else JSONObject.NULL)
         val executionId = UUID.randomUUID().toString()
+        val executionStartedAt = System.currentTimeMillis()
+        runCatching {
+            recorder.recordAgentExecutionLifecycle(
+                taskId = task.id, agentId = agent.id, executionId = executionId,
+                action = action, phase = "started", status = LogEventStatus.STARTED,
+                context = fullContext
+            )
+        }
         val result = try {
             client.execute(
                 connection,
@@ -187,26 +196,72 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
             }
         } catch (error: Exception) {
             agents.updateHeartbeat(agent.id, "OFFLINE", System.currentTimeMillis())
+            runCatching {
+                recorder.recordAgentExecutionLifecycle(
+                    taskId = task.id, agentId = agent.id, executionId = executionId,
+                    action = action, phase = "failed", status = LogEventStatus.FAILED,
+                    durationMs = (System.currentTimeMillis() - executionStartedAt).coerceAtLeast(0L),
+                    failureType = error::class.java.simpleName,
+                    context = fullContext
+                )
+            }
             throw error
         }
-        require(
-            result.operationId == operationId.value &&
+        if (!(result.operationId == operationId.value &&
                 result.traceId == fullContext.traceId &&
                 result.parentOperationId == fullContext.parentOperationId?.value &&
                 result.conversationId == fullContext.conversationId &&
                 result.requestId == fullContext.requestId
-        ) { "HODS Agent result has a mismatched or incomplete OperationContext" }
-        persistActualResult(result, task.id, agent.id, action, parameters, fullContext)
-        authorization.recordAgentExecutionResult(
-            operationId = operationId,
-            taskId = task.id,
-            agentId = agent.id,
-            action = action,
-            executionId = result.executionId,
-            finalState = result.finalState,
-            safeSummary = result.summary,
-            context = fullContext
-        )
+        )) {
+            runCatching {
+                recorder.recordAgentExecutionLifecycle(
+                    taskId = task.id, agentId = agent.id, executionId = executionId,
+                    action = action, phase = "failed", status = LogEventStatus.FAILED,
+                    durationMs = (System.currentTimeMillis() - executionStartedAt).coerceAtLeast(0L),
+                    failureType = "OperationContextMismatch",
+                    context = fullContext
+                )
+            }
+            throw IllegalStateException("HODS Agent result has a mismatched or incomplete OperationContext")
+        }
+        try {
+            persistActualResult(result, task.id, agent.id, action, parameters, fullContext)
+            authorization.recordAgentExecutionResult(
+                operationId = operationId,
+                taskId = task.id,
+                agentId = agent.id,
+                action = action,
+                executionId = result.executionId,
+                finalState = result.finalState,
+                safeSummary = result.summary,
+                context = fullContext
+            )
+        } catch (error: Exception) {
+            runCatching {
+                recorder.recordAgentExecutionLifecycle(
+                    taskId = task.id, agentId = agent.id, executionId = executionId,
+                    action = action, phase = "failed", status = LogEventStatus.FAILED,
+                    durationMs = (System.currentTimeMillis() - executionStartedAt).coerceAtLeast(0L),
+                    failureType = error::class.java.simpleName,
+                    context = fullContext
+                )
+            }
+            throw error
+        }
+        val terminalStatus = when (result.finalState) {
+            "SUCCEEDED" -> LogEventStatus.SUCCESS
+            "CANCELLED" -> LogEventStatus.CANCELLED
+            "REJECTED" -> LogEventStatus.REJECTED
+            else -> LogEventStatus.FAILED
+        }
+        runCatching {
+            recorder.recordAgentExecutionLifecycle(
+                taskId = task.id, agentId = agent.id, executionId = executionId,
+                action = action, phase = "finished", status = terminalStatus,
+                durationMs = (System.currentTimeMillis() - executionStartedAt).coerceAtLeast(0L),
+                context = fullContext
+            )
+        }
         return result
     }
 

@@ -76,6 +76,34 @@ class HodsExecutionRecorder @Inject constructor(
         }
     }
 
+
+    suspend fun recordAgentExecutionLifecycle(
+        taskId: String,
+        agentId: String,
+        executionId: String,
+        action: String,
+        phase: String,
+        status: com.horchestra.logging.LogEventStatus,
+        durationMs: Long? = null,
+        failureType: String? = null,
+        context: OperationContext? = null
+    ) {
+        val task = requireTask(taskId)
+        val resolved = resolveContext(task, context)
+        activityLogger.agentExecution(
+            operationId = resolved.operationId,
+            taskId = task.id,
+            agentId = agentId,
+            executionId = executionId,
+            action = action,
+            phase = phase,
+            status = status,
+            durationMs = durationMs,
+            failureType = failureType,
+            context = resolved
+        )
+    }
+
     private suspend fun requireTask(taskId: String) =
         tasks.getById(taskId) ?: throw IllegalArgumentException("HODS task not found: $taskId")
 

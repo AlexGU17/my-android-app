@@ -7,6 +7,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.horchestra.embedding.model.EmbeddingRuntimeEntryPoint
 import com.horchestra.logging.ErrorLogRetentionWorker
+import com.horchestra.data.AppDatabase
 import com.horchestra.logging.CentralLoggingManager
 import com.horchestra.logging.LogEvent
 import com.horchestra.logging.LogEventCategory
@@ -32,9 +33,10 @@ class HOrchestraApplication : Application() {
         super.onCreate()
         applicationScope.launch {
             runCatching {
-                val logging = EntryPointAccessors.fromApplication(
+                val entryPoint = EntryPointAccessors.fromApplication(
                     applicationContext, LoggingEntryPoint::class.java
-                ).centralLoggingManager()
+                )
+                val logging = entryPoint.centralLoggingManager()
                 val operation = OperationContext.newSystemOperation()
                 logging.emit(LogEvent(
                     operationId = operation.operationId,
@@ -45,8 +47,27 @@ class HOrchestraApplication : Application() {
                     eventName = "system.application.started",
                     message = "H-Orchestra application process started",
                     status = LogEventStatus.SUCCESS,
-                    attributes = mapOf("process_id" to android.os.Process.myPid().toString(),
-                        "android_sdk" to android.os.Build.VERSION.SDK_INT.toString())
+                    attributes = mapOf(
+                        "process_id" to android.os.Process.myPid().toString(),
+                        "android_sdk" to android.os.Build.VERSION.SDK_INT.toString(),
+                        "process_cpu_ms" to android.os.Process.getElapsedCpuTime().toString()
+                    )
+                ))
+                val schemaVersion = entryPoint.appDatabase().openHelper.readableDatabase.version
+                logging.emit(LogEvent(
+                    operationId = operation.operationId,
+                    traceId = operation.traceId,
+                    level = LogLevel.INFO,
+                    category = LogEventCategory.STORAGE,
+                    component = "DatabaseLogger",
+                    eventName = "database.opened",
+                    message = "H-Orchestra Room database opened",
+                    status = LogEventStatus.SUCCESS,
+                    attributes = mapOf(
+                        "schema_version" to schemaVersion.toString(),
+                        "database_name" to "h-orchestra.db",
+                        "process_id" to android.os.Process.myPid().toString()
+                    )
                 ))
             }.onFailure {
                 Log.e(TAG, "Unable to record application startup", it)
@@ -85,4 +106,5 @@ class HOrchestraApplication : Application() {
 @InstallIn(SingletonComponent::class)
 interface LoggingEntryPoint {
     fun centralLoggingManager(): CentralLoggingManager
+    fun appDatabase(): AppDatabase
 }

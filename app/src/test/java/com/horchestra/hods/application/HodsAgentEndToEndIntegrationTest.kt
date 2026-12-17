@@ -218,8 +218,24 @@ class HodsAgentEndToEndIntegrationTest {
         assertEquals(context.conversationId, taskCreatedEvent.conversationId)
         assertEquals(context.requestId, taskCreatedEvent.requestId)
 
-        val agentResultEvents = events.filter { it.eventName.startsWith("hods.agent.execution.") }
+        val agentResultEvents = events.filter {
+            it.eventName.startsWith("hods.agent.execution.") && it.eventName.endsWith(".result")
+        }
         assertEquals(3, agentResultEvents.size)
+        val lifecycleEvents = events.filter {
+            it.category == "AGENT" && it.eventName.startsWith("hods.agent.execution.")
+        }
+        assertEquals(6, lifecycleEvents.size)
+        assertEquals(3, lifecycleEvents.count { it.status == "STARTED" })
+        assertEquals(3, lifecycleEvents.count { it.status == "SUCCESS" })
+        lifecycleEvents.forEach { event ->
+            assertEquals(context.operationId.value, event.operationId)
+            assertNotNull(event.agentId)
+            assertNotNull(event.durationMs)
+            assertEquals(context.traceId, event.traceId)
+            assertEquals(taskId, event.taskId)
+            assertEquals(context.requestId, event.requestId)
+        }
         agentResultEvents.forEach { event ->
             assertEquals(context.traceId, event.traceId)
             assertEquals(context.parentOperationId?.value, event.parentOperationId)

@@ -136,6 +136,54 @@ class HodsActivityLogger @Inject constructor(
         )
     }
 
+
+    /** Records the real remote-agent execution lifecycle without request payloads or source content. */
+    suspend fun agentExecution(
+        operationId: OperationId,
+        taskId: String,
+        agentId: String,
+        executionId: String,
+        action: String,
+        phase: String,
+        status: LogEventStatus,
+        durationMs: Long? = null,
+        failureType: String? = null,
+        context: OperationContext? = null
+    ) {
+        val safeAction = action.lowercase().take(32)
+        val safePhase = phase.lowercase().take(16)
+        val attributes = buildMap {
+            put("execution_id", executionId.take(64))
+            put("action", action.take(32))
+            put("phase", safePhase)
+            failureType?.takeIf { it.isNotBlank() }?.let { put("failure_type", it.take(96)) }
+        }
+        central.emit(
+            LogEvent(
+                operationId = operationId,
+                level = when (status) {
+                    LogEventStatus.FAILED, LogEventStatus.REJECTED -> LogLevel.ERROR
+                    LogEventStatus.CANCELLED -> LogLevel.WARNING
+                    else -> LogLevel.INFO
+                },
+                category = LogEventCategory.AGENT,
+                component = "HODS.Agent",
+                eventName = "hods.agent.execution.$safeAction.$safePhase",
+                message = "Выполнение HODS-агента: $action / $safePhase",
+                status = status,
+                traceId = context?.traceId ?: operationId.value,
+                parentOperationId = context?.parentOperationId,
+                conversationId = context?.conversationId,
+                projectId = context?.projectId,
+                taskId = context?.taskId ?: taskId,
+                requestId = context?.requestId,
+                agentId = agentId,
+                durationMs = durationMs,
+                attributes = attributes
+            )
+        )
+    }
+
     private suspend fun emit(
         operationId: OperationId, category: LogEventCategory, component: String,
         eventName: String, message: String, status: LogEventStatus, level: LogLevel,
