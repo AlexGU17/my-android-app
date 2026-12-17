@@ -49,6 +49,8 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
         }
     }
     var removeId by remember { mutableStateOf<String?>(null) }
+    var recoveryId by remember { mutableStateOf<String?>(null) }
+    var recoveryKey by remember { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf("DeepSeek") }
 
     var endpoint by rememberSaveable { mutableStateOf("https://api.deepseek.com") }
@@ -185,6 +187,11 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                     Text(parts.getOrElse(1) { id }, style = MaterialTheme.typography.bodyMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (parts.getOrElse(1) { "" }.contains("ключ", ignoreCase = true)) {
+                            OutlinedButton(onClick = { recoveryId = id; recoveryKey = "" }, enabled = !saving) {
+                                Text("Повторно ввести ключ")
+                            }
+                        }
                         val checkResult = connectionChecks[id]
                         val checkContainer = when (checkResult) {
                             true -> Color(0xFF2E7D32)
@@ -215,6 +222,37 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
         Text(
             "Ключи и OAuth Authorization Key не сохраняются в Room и не включаются в диагностические экспорты. Для внешних API используется HTTPS.",
             style = MaterialTheme.typography.bodySmall
+        )
+    }
+
+    recoveryId?.let { id ->
+        AlertDialog(
+            onDismissRequest = { recoveryId = null; recoveryKey = "" },
+            title = { Text("Восстановить подключение") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Конфигурация и модели провайдера останутся без изменений. Введите новый API-ключ или Authorization Key.")
+                    OutlinedTextField(
+                        value = recoveryKey,
+                        onValueChange = { recoveryKey = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Новый ключ") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = recoveryKey.isNotBlank() && !saving,
+                    onClick = {
+                        viewModel.recoverProvider(id, recoveryKey) { success ->
+                            if (success) { recoveryId = null; recoveryKey = "" }
+                        }
+                    }
+                ) { Text("Сохранить ключ") }
+            },
+            dismissButton = { TextButton(onClick = { recoveryId = null; recoveryKey = "" }) { Text("Отмена") } }
         )
     }
 
