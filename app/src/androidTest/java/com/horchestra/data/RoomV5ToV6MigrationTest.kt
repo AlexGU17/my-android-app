@@ -61,13 +61,7 @@ class RoomV5ToV6MigrationTest {
         }
 
         val migrated = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(
-                DatabaseModule.MIGRATION_1_2,
-                DatabaseModule.MIGRATION_2_3,
-                DatabaseModule.MIGRATION_3_4,
-                DatabaseModule.MIGRATION_4_5,
-                DatabaseModule.MIGRATION_5_6
-            )
+            .addMigrations(DatabaseModule.MIGRATION_5_6)
             .allowMainThreadQueries()
             .build()
 
