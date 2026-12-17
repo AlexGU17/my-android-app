@@ -7,6 +7,7 @@ import androidx.work.WorkerParameters
 import com.horchestra.data.AppDatabase
 import com.horchestra.di.DatabaseModule
 import com.horchestra.domain.LogLevel
+import com.horchestra.logging.mechanisms.LogRetentionCoordinator
 
 /** Daily maintenance; defaults are 30 days and 10 MiB. */
 class ErrorLogRetentionWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
