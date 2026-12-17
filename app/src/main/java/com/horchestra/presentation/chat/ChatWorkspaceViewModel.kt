@@ -134,16 +134,17 @@ class ChatWorkspaceViewModel @Inject constructor(
             // Restore the last selected conversation after Activity/process recreation.
             // Previously the first active chat was selected on every process start,
             // making the app appear to lose the user's current chat.
-            var preferredConversationId = appContext.getSharedPreferences(
+            val selectedConversationPrefs = appContext.getSharedPreferences(
                 "chat_workspace_state", Context.MODE_PRIVATE
-            ).getString("selected_conversation_id", null)
+            )
             conversations.observeActive().collect { list ->
                 _conversationList.value = list
+                val persistedSelection = selectedConversationPrefs.getString("selected_conversation_id", null)
                 if (_selectedId.value == null && list.isNotEmpty()) {
-                    val preferred = preferredConversationId?.let { id -> list.firstOrNull { it.id == id }?.id }
+                    val preferred = persistedSelection?.let { id -> list.firstOrNull { it.id == id }?.id }
                     selectConversation(preferred ?: list.first().id)
                 } else if (_selectedId.value != null && list.none { it.id == _selectedId.value }) {
-                    val fallback = preferredConversationId?.let { id -> list.firstOrNull { it.id == id }?.id }
+                    val fallback = persistedSelection?.let { id -> list.firstOrNull { it.id == id }?.id }
                         ?: list.firstOrNull()?.id
                     if (fallback != null) selectConversation(fallback) else {
                         _selectedId.value = null
@@ -151,10 +152,6 @@ class ChatWorkspaceViewModel @Inject constructor(
                         _attachments.value = emptyList()
                     }
                 }
-                // Follow selection writes made after startup, not only the initial preference.
-                preferredConversationId = appContext.getSharedPreferences(
-                    "chat_workspace_state", Context.MODE_PRIVATE
-                ).getString("selected_conversation_id", preferredConversationId)
             }
         }
     }
