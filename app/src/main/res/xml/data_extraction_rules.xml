@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- Keep provider metadata, encrypted credential records, user settings,
+             chat attachments and the optional public GigaChat CA certificate. -->
+        <include domain="database" path="h-orchestra.db" />
+        <include domain="sharedpref" path="horchestra_secrets.xml" />
+        <include domain="file" path="datastore/" />
+        <include domain="file" path="chat-library/" />
+        <include domain="file" path="gigachat-root-ca.cer" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="database" path="h-orchestra.db" />
+        <include domain="sharedpref" path="horchestra_secrets.xml" />
+        <include domain="file" path="datastore/" />
+        <include domain="file" path="chat-library/" />
+        <include domain="file" path="gigachat-root-ca.cer" />
+    </device-transfer>
+</data-extraction-rules>
