@@ -44,10 +44,23 @@ class ParallelExecutorLoggingTest : BoundedTest() {
         assertEquals("attempt-1", result.single().requestId)
         assertEquals(operationId.value, result.single().operationId)
         assertEquals(operationId.value, ready.single().operationId)
-        assertEquals(3, central.events.size)
+        assertEquals(5, central.events.size)
         assertTrue(central.events.all { it.operationId == operationId })
-        assertEquals(listOf("provider.stream.started", "provider.stream.completed", "provider.request.success"), central.events.map { it.eventName })
-        assertEquals("1", central.events[1].attributes["fragment_count"])
+        assertEquals(
+            listOf(
+                "performance.provider.queue_wait",
+                "provider.stream.started",
+                "performance.provider.execution",
+                "provider.stream.completed",
+                "provider.request.success"
+            ),
+            central.events.map { it.eventName }
+        )
+        assertEquals("1", central.events[3].attributes["fragment_count"])
+        assertTrue(central.events[0].durationMs!! >= 0L)
+        assertTrue(central.events[2].durationMs!! >= 0L)
+        assertEquals("1", central.events[0].attributes["active_requests"])
+        assertEquals("1", central.events[0].attributes["max_concurrent"])
     }
 
     @Test fun requestWithoutOperationIdIsRejectedBeforeProviderExecution() = runBlocking {

@@ -23,6 +23,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * ParallelExecutor — параллельное выполнение запросов к моделям (§12).
@@ -63,6 +64,8 @@ class DefaultParallelExecutor(
     private val maxConcurrent: Int = Thresholds.Execution.MAX_CONCURRENT_MODELS,
     private val centralLoggingManager: CentralLoggingManager? = null
 ) : ParallelExecutor {
+    private val queuedRequests = AtomicInteger(0)
+    private val activeRequests = AtomicInteger(0)
 
     override suspend fun executeStreaming(
         requests: List<LLMRequest>,
@@ -75,7 +78,7 @@ class DefaultParallelExecutor(
         val jobs = requests.mapIndexed { index, request ->
             launch {
                 var fragmentCount = 0L
-                val response = semaphore.withPermit {
+                val response = executeWithPerformanceMetrics(request, semaphore) {
                     emitStreamEvent(request, "provider.stream.started", LogEventStatus.STARTED, 0L)
                     val provider = providerManager.get(request.providerId)
                     if (provider == null) {
@@ -148,7 +151,7 @@ class DefaultParallelExecutor(
                 // Semaphore.withPermit НЕ входит в latencyMs: latencyMs измеряется
                 // внутри sendRequest от начала HTTP-отправки (§22) — ожидание слота
                 // параллелизма сюда не попадает, что соответствует требованию §22.
-                val response = semaphore.withPermit {
+                val response = executeWithPerformanceMetrics(request, semaphore) {
                     emitRequestStarted(request)
                     executeOne(request)
                 }
@@ -187,6 +190,87 @@ class DefaultParallelExecutor(
 
         @Suppress("UNCHECKED_CAST")
         results.toList() as List<LLMResponse>
+    }
+
+
+    /**
+     * Measures scheduler pressure separately from provider latency. Queue wait is
+     * measured before acquiring the permit; execution time is measured while the
+     * permit is held. Metrics contain identifiers and counts only, never payloads.
+     */
+    private suspend fun executeWithPerformanceMetrics(
+        request: LLMRequest,
+        semaphore: Semaphore,
+        block: suspend () -> LLMResponse
+    ): LLMResponse {
+        val queuedAt = System.nanoTime()
+        queuedRequests.incrementAndGet()
+        var acquired = false
+        try {
+            return semaphore.withPermit {
+                acquired = true
+                queuedRequests.decrementAndGet()
+                val active = activeRequests.incrementAndGet()
+                val queueWaitMs = ((System.nanoTime() - queuedAt) / 1_000_000L).coerceAtLeast(0L)
+                emitPerformanceEvent(
+                    request, "performance.provider.queue_wait", queueWaitMs,
+                    mapOf(
+                        "queue_wait_ms" to queueWaitMs.toString(),
+                        "active_requests" to active.toString(),
+                        "queued_requests" to queuedRequests.get().coerceAtLeast(0).toString(),
+                        "max_concurrent" to maxConcurrent.toString()
+                    )
+                )
+                val executionStarted = System.nanoTime()
+                try {
+                    block()
+                } finally {
+                    val executionMs = ((System.nanoTime() - executionStarted) / 1_000_000L).coerceAtLeast(0L)
+                    val activeAfter = activeRequests.decrementAndGet().coerceAtLeast(0)
+                    emitPerformanceEvent(
+                        request, "performance.provider.execution", executionMs,
+                        mapOf(
+                            "execution_ms" to executionMs.toString(),
+                            "queue_wait_ms" to queueWaitMs.toString(),
+                            "active_requests" to activeAfter.toString(),
+                            "queued_requests" to queuedRequests.get().coerceAtLeast(0).toString(),
+                            "max_concurrent" to maxConcurrent.toString()
+                        )
+                    )
+                }
+            }
+        } finally {
+            if (!acquired) queuedRequests.decrementAndGet()
+        }
+    }
+
+    private suspend fun emitPerformanceEvent(
+        request: LLMRequest,
+        eventName: String,
+        durationMs: Long,
+        attributes: Map<String, String>
+    ) {
+        val operationId = OperationId.parse(requireNotNull(request.operationId) {
+            "Performance event requires the originating operation_id"
+        })
+        try {
+            centralLoggingManager?.emit(LogEvent(
+                operationId = operationId,
+                requestId = request.requestId,
+                level = LogLevel.INFO,
+                category = LogEventCategory.PERFORMANCE,
+                component = "PerformanceLogger",
+                eventName = eventName,
+                message = "Provider execution performance measurement",
+                status = LogEventStatus.SUCCESS,
+                providerId = request.providerId,
+                modelId = request.modelId,
+                durationMs = durationMs,
+                operationStage = "provider_execution",
+                attributes = attributes
+            ))
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { /* Telemetry must not block provider execution. */ }
     }
 
     private fun requireCorrelatedRequests(requests: List<LLMRequest>) {
