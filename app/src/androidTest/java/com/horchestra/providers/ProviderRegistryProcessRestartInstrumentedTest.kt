@@ -77,6 +77,26 @@ class ProviderRegistryProcessRestartRestoreInstrumentedTest {
         assertEquals(5, result.storedProviders)
         assertEquals(5, result.restored)
         assertEquals(5, result.storedModels)
+
+        // Assert exact provider configuration values after the actual process restart.
+        val expected = mapOf(
+            "openai" to ("https://api.openai.com" to "gpt-ci-restart"),
+            "deepseek" to ("https://api.deepseek.com" to "deepseek-ci-restart"),
+            "qwen" to ("https://dashscope.aliyuncs.com" to "qwen-ci-restart"),
+            "gigachat" to ("https://api.giga.chat" to "GigaChat-CI-Restart"),
+            "yandexgpt" to ("https://ai.api.cloud.yandex.net" to "yandexgpt-ci-restart")
+        )
+        expected.forEach { (id, config) ->
+            val entity = entry.providerDao().getById(id)
+            assertNotNull("Missing provider row: $id", entity)
+            assertEquals("Endpoint mismatch for $id", config.first, entity!!.endpoint)
+            assertEquals("Model ID mismatch for $id", config.second,
+                entry.modelDao().getForProvider(id).single().modelId)
+        }
+        val gigaChatMetadata = org.json.JSONObject(entry.providerDao().getById("gigachat")!!.metadataJson)
+        assertEquals("GIGACHAT_API_PERS", gigaChatMetadata.getString("scope"))
+        val yandexMetadata = org.json.JSONObject(entry.providerDao().getById("yandexgpt")!!.metadataJson)
+        assertEquals("cifolder12345", yandexMetadata.getString("folderId"))
         assertEquals(0, result.missingCredentials)
         assertEquals(0, result.credentialsUnreadable)
         assertEquals(0, result.invalidEntries)
