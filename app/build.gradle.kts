@@ -1,5 +1,13 @@
 import org.gradle.api.tasks.testing.Test
 
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp")
+    id("com.google.dagger.hilt.android")
+}
+
 val stableKeystorePath = System.getenv("HORCHESTRA_KEYSTORE_PATH")
 val stableKeystorePassword = System.getenv("HORCHESTRA_KEYSTORE_PASSWORD")
 val stableKeyAlias = System.getenv("HORCHESTRA_KEY_ALIAS")
@@ -10,14 +18,6 @@ val hasStableSigning = listOf(
     stableKeyAlias,
     stableKeyPassword
 ).all { !it.isNullOrBlank() }
-
-plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose")
-    id("com.google.devtools.ksp")
-    id("com.google.dagger.hilt.android")
-}
 
 android {
     // Namespace остаётся прежним: он соответствует пакетам Kotlin и компонентам Manifest.
