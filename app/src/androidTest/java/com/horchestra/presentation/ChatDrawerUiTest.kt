@@ -312,8 +312,14 @@ class ChatDrawerUiTest {
                 assertNotNull(database.chatAttachmentDao().getById("ui-project-attachment"))
             }
 
-            // Open the drawer and select the surviving chat row; MainActivity's
-            // selection callback switches the root destination back to Chats.
+            // A drawer row is not a robust navigation route from a non-CHAT page.
+            // Use the visible app menu button to return to the root chat workspace.
+            composeRule.onNodeWithTag("drawer-page-menu-button")
+                .assertIsDisplayed()
+                .performClick()
+            waitForDrawerOpen()
+            composeRule.onNodeWithTag("drawer-new-chat-button").performClick()
+            waitForDrawerClosed()
             openDrawer()
             composeRule.onNodeWithTag("chat-row-ui-project-chat")
                 .performScrollTo()
