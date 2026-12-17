@@ -174,6 +174,11 @@ fun ProviderSetupScreen(viewModel: ProviderSetupViewModel = hiltViewModel()) {
         if (providers.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
             Text("Сохранённые подключения", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Подключения с пометкой «Требуется API-ключ» или «Ключ недоступен» не удалены. Выберите соответствующий тип провайдера выше, введите новый ключ и сохраните подключение — конфигурация и список моделей будут сохранены.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
             providers.forEach { item ->
                 val parts = item.split("|", limit = 2)
                 val id = parts.first()
