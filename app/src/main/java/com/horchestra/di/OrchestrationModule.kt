@@ -82,11 +82,12 @@ object OrchestrationModule {
         judgeValidator: JudgeValidator,
         repository: OrchestrationRepository,
         errorLogManager: ErrorLogManager,
-        appVersion: String
+        appVersion: String,
+        centralLoggingManager: CentralLoggingManager
     ): AnalysisPipeline = DefaultAnalysisPipeline(
         responseNormalizer, claimExtractor, similarityAnalyzer, consensusAnalyzer,
         numericConsistencyChecker, conflictDetector, judgeValidator, repository,
-        errorLogManager, appVersion
+        errorLogManager, appVersion, centralLoggingManager
     )
 
     @Provides
