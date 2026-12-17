@@ -6,6 +6,8 @@ import com.horchestra.hods.data.repository.HodsAuditLogger
 import com.horchestra.logging.OperationId
 import com.horchestra.logging.OperationContext
 import com.horchestra.logging.LogEventStatus
+import com.horchestra.logging.mechanisms.SecurityAuditLogger
+import com.horchestra.logging.mechanisms.SecurityOutcome
 import java.util.UUID
 
 interface HodsWriteAuthorizer {
