@@ -84,7 +84,7 @@ class ParallelExecutorLoggingTest : BoundedTest() {
 
     private fun request(providerId: String) = LLMRequest(
         requestId = "request-1", providerId = providerId, modelId = "model-1",
-        prompt = "test", timeoutMs = 5_000L
+        prompt = "test", timeoutMs = 5_000L, operationId = OperationId.create().value
     )
 }
 
