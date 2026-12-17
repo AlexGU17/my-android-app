@@ -312,16 +312,16 @@ class ChatDrawerUiTest {
                 assertNotNull(database.chatAttachmentDao().getById("ui-project-attachment"))
             }
 
-            // Return to the root chat workspace using the same menu control
-            // that is rendered by DrawerPage.
+            // Return to the root chat workspace using the page menu control.
             composeRule.onNodeWithTag("main-menu-button")
                 .assertIsDisplayed()
                 .performClick()
             waitForDrawerOpen()
             composeRule.onNodeWithTag("drawer-new-chat-button").performClick()
             waitForDrawerClosed()
-            openDrawer()
-            composeRule.onNodeWithTag("chat-row-ui-project-chat")
+            composeRule.onNodeWithTag("selected-chat-title")
+                .assertIsDisplayed()
+                .assertTextEquals("Новый диалог")
                 .performScrollTo()
                 .assertIsDisplayed()
                 .performClick()
