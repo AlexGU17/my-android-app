@@ -75,6 +75,7 @@ fun ChatWorkspaceScreen(
     var projectDeleteTarget by remember { mutableStateOf<ChatProjectEntity?>(null) }
     var projectMenuTarget by remember { mutableStateOf<String?>(null) }
     var previewFile by remember { mutableStateOf<ChatAttachmentEntity?>(null) }
+    var deleteAttachmentTarget by remember { mutableStateOf<ChatAttachmentEntity?>(null) }
     var exportMenuOpen by remember { mutableStateOf(false) }
     var handoffDialogOpen by remember { mutableStateOf(false) }
     var handoffProjectMenuOpen by remember { mutableStateOf(false) }
@@ -328,6 +329,20 @@ fun ChatWorkspaceScreen(
             dismissButton = { TextButton(onClick = { projectDeleteTarget = null }) { Text("Отмена") } }
         )
     }
+    deleteAttachmentTarget?.let { file ->
+        AlertDialog(
+            onDismissRequest = { deleteAttachmentTarget = null },
+            title = { Text("Удалить вложение?") },
+            text = { Text("Файл «${file.displayName}» будет удалён из этого чата и из библиотеки. Это действие нельзя отменить.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteAttachmentFromSelectedChat(file)
+                    deleteAttachmentTarget = null
+                }) { Text("Удалить") }
+            },
+            dismissButton = { TextButton(onClick = { deleteAttachmentTarget = null }) { Text("Отмена") } }
+        )
+    }
     previewFile?.let { file -> AlertDialog(
         onDismissRequest = { previewFile = null }, title = { Text(file.displayName) },
         text = { Column {
@@ -469,6 +484,10 @@ fun ChatWorkspaceScreen(
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = { previewFile = file }, modifier = Modifier.weight(1f)) { Text("📎 ${file.displayName}", maxLines = 1) }
                             Text(if (file.extractedText.isNullOrBlank()) "Нет текста" else "Текст готов", style = MaterialTheme.typography.labelSmall)
+                            TextButton(
+                                onClick = { deleteAttachmentTarget = file },
+                                modifier = Modifier.testTag("delete-chat-attachment-${file.id}")
+                            ) { Text("×") }
                         }
                     }
                 }
