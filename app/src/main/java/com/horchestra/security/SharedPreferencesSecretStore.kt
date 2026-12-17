@@ -27,16 +27,18 @@ class SharedPreferencesSecretStore(context: Context) : SecretStore {
     }
 
     override fun write(secretId: String, secret: EncryptedSecret) {
-        check(prefs.edit()
-            .putInt(keyFor(secretId, FIELD_KEY_VERSION), secret.keyVersion)
-            .putString(keyFor(secretId, FIELD_IV), Base64.encodeToString(secret.iv, Base64.NO_WRAP))
-            .putString(keyFor(secretId, FIELD_CIPHERTEXT), Base64.encodeToString(secret.ciphertext, Base64.NO_WRAP))
-            .apply {
-                // поддерживаем реестр известных secretId для listIds()
-                val known = prefs.getStringSet(KNOWN_IDS_KEY, emptySet())!!.toMutableSet()
-                if (known.add(secretId)) putStringSet(KNOWN_IDS_KEY, known)
-            }
-            .commit()) { "Не удалось синхронно сохранить зашифрованный секрет." }
+        // Keep the secret payload and known-ID index in one synchronized read/modify/write.
+        // Concurrent saves/removals must not lose registry entries.
+        synchronized(prefs) {
+            val known = prefs.getStringSet(KNOWN_IDS_KEY, emptySet())!!.toMutableSet()
+            known.add(secretId)
+            check(prefs.edit()
+                .putInt(keyFor(secretId, FIELD_KEY_VERSION), secret.keyVersion)
+                .putString(keyFor(secretId, FIELD_IV), Base64.encodeToString(secret.iv, Base64.NO_WRAP))
+                .putString(keyFor(secretId, FIELD_CIPHERTEXT), Base64.encodeToString(secret.ciphertext, Base64.NO_WRAP))
+                .putStringSet(KNOWN_IDS_KEY, known)
+                .commit()) { "Не удалось синхронно сохранить зашифрованный секрет." }
+        }
     }
 
     override fun delete(secretId: String) {
