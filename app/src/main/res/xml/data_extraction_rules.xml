@@ -1,17 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
-        <!-- Keep provider metadata, encrypted credential records, user settings,
-             chat attachments and the optional public GigaChat CA certificate. -->
+        <!-- Explicit allow-list; never back up device-bound credentials or model binaries. -->
         <include domain="database" path="h-orchestra.db" />
         <include domain="file" path="datastore/" />
         <include domain="file" path="chat-library/" />
         <include domain="file" path="gigachat-root-ca.cer" />
+        <include domain="sharedpref" path="orchestration_settings.xml" />
+        <include domain="sharedpref" path="chat_workspace_state.xml" />
+        <include domain="sharedpref" path="embedding_model_settings.xml" />
     </cloud-backup>
     <device-transfer>
         <include domain="database" path="h-orchestra.db" />
         <include domain="file" path="datastore/" />
         <include domain="file" path="chat-library/" />
         <include domain="file" path="gigachat-root-ca.cer" />
+        <include domain="sharedpref" path="orchestration_settings.xml" />
+        <include domain="sharedpref" path="chat_workspace_state.xml" />
+        <include domain="sharedpref" path="embedding_model_settings.xml" />
     </device-transfer>
 </data-extraction-rules>
