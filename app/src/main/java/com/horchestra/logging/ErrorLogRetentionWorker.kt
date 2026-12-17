@@ -25,9 +25,15 @@ class ErrorLogRetentionWorker(context: Context, params: WorkerParameters) : Coro
             val dao = db.errorLogDao()
             dao.deleteOlderThan(System.currentTimeMillis() - days * 86_400_000L)
             val eventDao = db.logEventDao()
-            val cutoff = System.currentTimeMillis() - days * 86_400_000L
-            eventDao.deleteEventsBefore(cutoff)
-            eventDao.deleteOrphanOperationsBefore(cutoff)
+            val now = System.currentTimeMillis()
+            val retentionAgeMs = days * 86_400_000L
+            // The coordinator owns canonical log_events/log_operations age retention;
+            // this worker continues to enforce the combined byte budget for both stores.
+            LogRetentionCoordinator(eventDao).prune(
+                nowMillis = now,
+                maxAgeMillis = retentionAgeMs,
+                maxEvents = Long.MAX_VALUE
+            )
             var eventSize = eventDao.estimatedBytes()
             var errorSize = dao.estimatedTotalBytes()
             val priority = listOf(LogLevel.DEBUG, LogLevel.INFO, LogLevel.WARNING, LogLevel.ERROR).map { it.name }
