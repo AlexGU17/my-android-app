@@ -18,13 +18,14 @@ class LoggingMechanismsTest {
     private class RecordingManager : CentralLoggingManager {
         val ordinary = mutableListOf<LogEvent>()
         val critical = mutableListOf<LogEvent>()
+        var searchRows: List<LogEventEntity> = emptyList()
         override suspend fun emit(event: LogEvent) { ordinary += event }
         override suspend fun emitCritical(event: LogEvent) { critical += event }
         override suspend fun eventsForOperation(operationId: OperationId): List<LogEventEntity> = emptyList()
         override suspend fun recentOperations(limit: Int): List<LogOperationEntity> = emptyList()
         override suspend fun distinctComponents(): List<String> = emptyList()
         override suspend fun distinctProviders(): List<String> = emptyList()
-        override suspend fun search(from: Long, to: Long, operationId: OperationId?, component: String?, category: LogEventCategory?, level: LogLevel?, providerId: String?, limit: Int): List<LogEventEntity> = emptyList()
+        override suspend fun search(from: Long, to: Long, operationId: OperationId?, component: String?, category: LogEventCategory?, level: LogLevel?, providerId: String?, limit: Int): List<LogEventEntity> = searchRows.take(limit)
     }
 
     @Test
