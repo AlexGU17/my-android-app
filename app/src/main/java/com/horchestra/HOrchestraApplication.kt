@@ -34,15 +34,15 @@ class HOrchestraApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         applicationScope.launch {
+            val startupOperation = OperationContext.newSystemOperation()
             runCatching {
                 val entryPoint = EntryPointAccessors.fromApplication(
                     applicationContext, LoggingEntryPoint::class.java
                 )
                 val logging = entryPoint.centralLoggingManager()
-                val operation = OperationContext.newSystemOperation()
-                SystemEventLogger(logging).started(operation)
+                SystemEventLogger(logging).started(startupOperation)
                 val schemaVersion = entryPoint.appDatabase().openHelper.readableDatabase.version
-                DatabaseEventLogger(logging).opened(operation, "h-orchestra.db", schemaVersion)
+                DatabaseEventLogger(logging).opened(startupOperation, "h-orchestra.db", schemaVersion)
             }.onFailure {
                 Log.e(TAG, "Unable to record application startup", it)
             }
@@ -64,7 +64,7 @@ class HOrchestraApplication : Application() {
                         applicationContext, LoggingEntryPoint::class.java
                     )
                     SystemEventLogger(loggingEntryPoint.centralLoggingManager()).failure(
-                        OperationContext.newSystemOperation(),
+                        startupOperation,
                         "EmbeddingModelBootstrapper",
                         error,
                         "MODEL_RESTORE_FAILED"
