@@ -69,6 +69,7 @@ class DefaultParallelExecutor(
         onDelta: suspend (LLMRequest, String) -> Unit,
         onResponseReady: suspend (LLMResponse) -> Unit
     ): List<LLMResponse> = coroutineScope {
+        requireCorrelatedRequests(requests)
         val semaphore = Semaphore(maxConcurrent)
         val results = arrayOfNulls<LLMResponse>(requests.size)
         val jobs = requests.mapIndexed { index, request ->
@@ -119,6 +120,7 @@ class DefaultParallelExecutor(
         requests: List<LLMRequest>,
         onResponseReady: suspend (LLMResponse) -> Unit
     ): List<LLMResponse> = coroutineScope {
+        requireCorrelatedRequests(requests)
         val semaphore = Semaphore(maxConcurrent)
         // null, пока задача не завершена — используется и для финальной агрегации,
         // и чтобы при внешней отмене понять, какие задачи остались незавершёнными.
@@ -167,6 +169,16 @@ class DefaultParallelExecutor(
         results.toList() as List<LLMResponse>
     }
 
+    private fun requireCorrelatedRequests(requests: List<LLMRequest>) {
+        requests.forEach { request ->
+            require(request.requestId.isNotBlank()) { "LLM request_id must not be blank" }
+            require(request.operationId != null) {
+                "LLM request ${request.requestId} has no operation_id; refusing uncorrelated execution"
+            }
+            OperationId.parse(request.operationId)
+        }
+    }
+
     private suspend fun executeOne(request: LLMRequest): LLMResponse {
         val provider = providerManager.get(request.providerId)
         if (provider == null) {
@@ -200,9 +212,9 @@ class DefaultParallelExecutor(
     }
 
     private suspend fun emitProviderResult(request: LLMRequest, response: LLMResponse) {
-        val operationId = request.operationId
-            ?.let { raw -> runCatching { OperationId.parse(raw) }.getOrNull() }
-            ?: OperationId.create()
+        val operationId = OperationId.parse(
+            requireNotNull(request.operationId) { "LLM event cannot be emitted without the originating operation_id" }
+        )
         val status = when (response.status) {
             ResponseStatus.SUCCESS -> LogEventStatus.SUCCESS
             ResponseStatus.CANCELLED -> LogEventStatus.CANCELLED
