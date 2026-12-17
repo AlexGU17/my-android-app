@@ -48,6 +48,19 @@ class ParallelExecutorLoggingTest : BoundedTest() {
         assertEquals("provider.request.success", central.events.single().eventName)
     }
 
+    @Test fun requestWithoutOperationIdIsRejectedBeforeProviderExecution() = runBlocking {
+        val provider = CorrelatedProvider()
+        val executor = DefaultParallelExecutor(
+            SingleProviderManager(provider), RecordingErrorLogManager(), DefaultExceptionSanitizer(), "test"
+        )
+        try {
+            executor.execute(listOf(request(provider.providerId).copy(operationId = null)))
+            throw AssertionError("Expected missing operation_id to be rejected")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("operation_id"))
+        }
+    }
+
     @Test fun missingProviderIsReturnedAsErrorAndLogged() = runBlocking {
         val logs = RecordingErrorLogManager()
         val central = RecordingCentralLoggingManager()
