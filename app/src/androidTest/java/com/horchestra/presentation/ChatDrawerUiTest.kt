@@ -197,6 +197,8 @@ class ChatDrawerUiTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val chatId = "ui-database-reopen-chat"
         val messageId = "ui-database-reopen-message"
+        val preferences = context.getSharedPreferences("chat_workspace_state", Context.MODE_PRIVATE)
+        val previousSelectedId = preferences.getString("selected_conversation_id", null)
         val database = Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db").build()
         try {
             database.conversationDao().insert(
@@ -210,8 +212,7 @@ class ChatDrawerUiTest {
             )
             assertTrue(
                 "Selected conversation preference must be committed",
-                context.getSharedPreferences("chat_workspace_state", Context.MODE_PRIVATE)
-                    .edit().putString("selected_conversation_id", chatId).commit()
+                preferences.edit().putString("selected_conversation_id", chatId).commit()
             )
         } finally {
             database.close()
@@ -241,6 +242,10 @@ class ChatDrawerUiTest {
                 cleanup.conversationDao().delete(chatId)
             } finally {
                 cleanup.close()
+                val editor = preferences.edit()
+                if (previousSelectedId == null) editor.remove("selected_conversation_id")
+                else editor.putString("selected_conversation_id", previousSelectedId)
+                editor.commit()
             }
         }
     }
