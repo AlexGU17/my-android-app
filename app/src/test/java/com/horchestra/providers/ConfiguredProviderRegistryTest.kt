@@ -228,6 +228,25 @@ class ConfiguredProviderRegistryTest : BoundedTest() {
         assertTrue(manager.listConfigs().isEmpty())
     }
 
+    @Test fun unreadableCredentialKeepsProviderVisibleAndCanBeReplaced() = runBlocking {
+        val registry = registry()
+        registry.addOpenAiCompatible("recover-provider", "Recover provider", "https://api.example.test/v1", "model-v1", "oldTestKey")
+        val secretId = ProviderSecrets.openAiCompatibleSecretId("recover-provider")
+        security.markUnreadable(secretId)
+
+        manager.unregister("recover-provider")
+        val restore = registry.restoreSavedProviders()
+        assertEquals(1, restore.storedProviders)
+        assertEquals(0, restore.restored)
+        assertEquals(1, restore.credentialsUnreadable)
+        assertNotNull(db.providerDao().getById("recover-provider"))
+        assertEquals("Ключ недоступен — повторно введите", registry.getSavedProviderSummaries().single().status)
+
+        registry.addOpenAiCompatible("recover-provider", "Recover provider", "https://api.example.test/v1", "model-v1", "replacementTestKey")
+        assertEquals("replacementTestKey", security.getSecret(secretId))
+        assertNotNull(manager.get("recover-provider"))
+        assertEquals("Восстановлен", registry.getSavedProviderSummaries().single().status)
+    }
     @Test fun invalidExternalHttpEndpointIsRejectedBeforePersisting() = runBlocking {
         val error = runCatching {
             registry().addOpenAiCompatible("bad-provider", "Bad", "http://example.test", "model", "key")
@@ -239,8 +258,13 @@ class ConfiguredProviderRegistryTest : BoundedTest() {
 
 private class FakeSecurityManager : SecurityManager {
     private val values = mutableMapOf<String, String>()
-    override suspend fun storeSecret(secretId: String, plainText: String) { values[secretId] = plainText }
-    override suspend fun getSecret(secretId: String): String? = values[secretId]
+    private val unreadable = mutableSetOf<String>()
+    fun markUnreadable(secretId: String) { unreadable += secretId }
+    override suspend fun storeSecret(secretId: String, plainText: String) {
+        values[secretId] = plainText
+        unreadable -= secretId
+    }
+    override suspend fun getSecret(secretId: String): String? = if (secretId in unreadable) null else values[secretId]
     override suspend fun deleteSecret(secretId: String) { values.remove(secretId) }
     override suspend fun hasSecret(secretId: String): Boolean = values.containsKey(secretId)
     override suspend fun rotateKey(): KeyRotationResult = KeyRotationResult.Success(values.size)
