@@ -100,6 +100,7 @@ object DatabaseModule {
     @Singleton
     fun provideAppDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db")
+            .enableMultiInstanceInvalidation()
             .addMigrations(
                 MIGRATION_1_2,
                 MIGRATION_2_3,
