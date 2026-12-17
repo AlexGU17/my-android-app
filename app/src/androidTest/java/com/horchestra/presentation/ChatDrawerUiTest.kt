@@ -192,13 +192,14 @@ class ChatDrawerUiTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val database = Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db").build()
         val attachmentFile = File(context.filesDir, "ui-project-attachment.txt").apply { writeText("attachment content") }
+        val otherAttachmentFile = File(context.filesDir, "ui-other-attachment.txt").apply { writeText("other content") }
         runBlocking {
             database.chatProjectDao().insert(ChatProjectEntity("ui-project-lifecycle", "Original project", System.currentTimeMillis()))
             database.conversationDao().insert(ConversationEntity("ui-project-chat", System.currentTimeMillis(), "Project lifecycle chat", projectId = "ui-project-lifecycle"))
             database.conversationMessageDao().insert(ConversationMessageEntity("ui-project-message", "ui-project-chat", null, "user", "History must survive project deletion", System.currentTimeMillis()))
             database.chatAttachmentDao().insert(ChatAttachmentEntity("ui-project-attachment", "ui-project-chat", "ui-project-attachment.txt", "text/plain", attachmentFile.absolutePath, attachmentFile.length(), "attachment content", System.currentTimeMillis()))
             database.conversationDao().insert(ConversationEntity("ui-other-chat", System.currentTimeMillis(), "Other chat"))
-            database.chatAttachmentDao().insert(ChatAttachmentEntity("ui-other-attachment", "ui-other-chat", "other.txt", "text/plain", attachmentFile.absolutePath, attachmentFile.length(), "other attachment", System.currentTimeMillis()))
+            database.chatAttachmentDao().insert(ChatAttachmentEntity("ui-other-attachment", "ui-other-chat", "other.txt", "text/plain", otherAttachmentFile.absolutePath, otherAttachmentFile.length(), "other attachment", System.currentTimeMillis()))
         }
         try {
             composeRule.onNodeWithTag("workspace-section-Проекты").performClick()
@@ -232,6 +233,7 @@ class ChatDrawerUiTest {
             }
             assertEquals(false, attachmentFile.exists())
             runBlocking { assertNotNull(database.chatAttachmentDao().getById("ui-other-attachment")) }
+            assertEquals(true, otherAttachmentFile.exists())
         } finally {
             database.close()
         }
