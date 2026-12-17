@@ -27,7 +27,7 @@ class SharedPreferencesSecretStore(context: Context) : SecretStore {
     }
 
     override fun write(secretId: String, secret: EncryptedSecret) {
-        prefs.edit()
+        check(prefs.edit()
             .putInt(keyFor(secretId, FIELD_KEY_VERSION), secret.keyVersion)
             .putString(keyFor(secretId, FIELD_IV), Base64.encodeToString(secret.iv, Base64.NO_WRAP))
             .putString(keyFor(secretId, FIELD_CIPHERTEXT), Base64.encodeToString(secret.ciphertext, Base64.NO_WRAP))
@@ -36,11 +36,11 @@ class SharedPreferencesSecretStore(context: Context) : SecretStore {
                 val known = prefs.getStringSet(KNOWN_IDS_KEY, emptySet())!!.toMutableSet()
                 if (known.add(secretId)) putStringSet(KNOWN_IDS_KEY, known)
             }
-            .apply()
+            .commit()) { "Не удалось синхронно сохранить зашифрованный секрет." }
     }
 
     override fun delete(secretId: String) {
-        prefs.edit()
+        check(prefs.edit()
             .remove(keyFor(secretId, FIELD_KEY_VERSION))
             .remove(keyFor(secretId, FIELD_IV))
             .remove(keyFor(secretId, FIELD_CIPHERTEXT))
@@ -48,7 +48,7 @@ class SharedPreferencesSecretStore(context: Context) : SecretStore {
                 val known = prefs.getStringSet(KNOWN_IDS_KEY, emptySet())!!.toMutableSet()
                 if (known.remove(secretId)) putStringSet(KNOWN_IDS_KEY, known)
             }
-            .apply()
+            .commit()) { "Не удалось синхронно удалить зашифрованный секрет." }
     }
 
     override fun listIds(): List<String> = prefs.getStringSet(KNOWN_IDS_KEY, emptySet())!!.toList()
@@ -57,7 +57,9 @@ class SharedPreferencesSecretStore(context: Context) : SecretStore {
         prefs.getInt(CURRENT_KEY_VERSION_KEY, -1).takeIf { it >= 0 }
 
     override fun setCurrentKeyVersion(version: Int) {
-        prefs.edit().putInt(CURRENT_KEY_VERSION_KEY, version).apply()
+        check(prefs.edit().putInt(CURRENT_KEY_VERSION_KEY, version).commit()) {
+            "Не удалось синхронно сохранить версию ключа."
+        }
     }
 
     private fun keyFor(secretId: String, field: String) = "secret.$secretId.$field"
