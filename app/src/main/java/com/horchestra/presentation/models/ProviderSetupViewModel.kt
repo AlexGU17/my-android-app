@@ -135,7 +135,7 @@ class ProviderSetupViewModel @Inject constructor(
             .onFailure { _certificateStatus.value = "Не удалось удалить сертификат." }
     }
 
-    fun recoverProvider(providerId: String, replacementKey: String) {
+    fun recoverProvider(providerId: String, replacementKey: String, onComplete: (Boolean) -> Unit = {}) {
         if (_saving.value) return
         viewModelScope.launch {
             _saving.value = true
@@ -143,9 +143,11 @@ class ProviderSetupViewModel @Inject constructor(
                 registry.replaceCredential(providerId, replacementKey)
                 refresh()
                 _status.value = "Ключ обновлён. Сохранённая конфигурация и список моделей провайдера сохранены."
+                onComplete(true)
             } catch (error: Exception) {
                 logFailure(error)
                 _status.value = "Не удалось восстановить подключение: ${error.message ?: error::class.simpleName}"
+                onComplete(false)
             } finally {
                 _saving.value = false
             }
