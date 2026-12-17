@@ -16,6 +16,8 @@ import com.horchestra.logging.OperationContext
 import com.horchestra.logging.mechanisms.OrchestratorDecisionLogger
 import com.horchestra.logging.mechanisms.StreamingLifecycleLogger
 import com.horchestra.logging.mechanisms.StreamTerminalState
+import com.horchestra.logging.mechanisms.PerformanceMetricsCollector
+import com.horchestra.logging.mechanisms.PerformanceSnapshot
 import com.horchestra.providers.LLMRequest
 import com.horchestra.providers.LLMResponse
 import com.horchestra.providers.ModelInfo
