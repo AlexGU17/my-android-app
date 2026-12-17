@@ -134,7 +134,7 @@ class ChatWorkspaceViewModel @Inject constructor(
             // Restore the last selected conversation after Activity/process recreation.
             // Previously the first active chat was selected on every process start,
             // making the app appear to lose the user's current chat.
-            val preferredConversationId = appContext.getSharedPreferences(
+            var preferredConversationId = appContext.getSharedPreferences(
                 "chat_workspace_state", Context.MODE_PRIVATE
             ).getString("selected_conversation_id", null)
             conversations.observeActive().collect { list ->
@@ -151,6 +151,10 @@ class ChatWorkspaceViewModel @Inject constructor(
                         _attachments.value = emptyList()
                     }
                 }
+                // Follow selection writes made after startup, not only the initial preference.
+                preferredConversationId = appContext.getSharedPreferences(
+                    "chat_workspace_state", Context.MODE_PRIVATE
+                ).getString("selected_conversation_id", preferredConversationId)
             }
         }
     }
