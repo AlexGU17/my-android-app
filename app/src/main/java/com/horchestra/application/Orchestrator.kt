@@ -197,6 +197,20 @@ class Orchestrator(
             throw e
         }
 
+        safelyRecordMechanism {
+            centralLoggingManager?.let { manager ->
+                val decisionLogger = OrchestratorDecisionLogger(manager)
+                responses.filter { it.status != com.horchestra.providers.ResponseStatus.SUCCESS }
+                    .forEach { response ->
+                        decisionLogger.providerUnavailable(
+                            operationContext,
+                            response.providerId,
+                            response.errorCode?.name ?: response.status.name
+                        )
+                    }
+            }
+        }
+
         // 7) Анализ и арбитраж (§6: ResponseNormalizer...QualityReportGenerator) —
         // вынесены за интерфейс AnalysisPipeline (см. DefaultAnalysisPipeline).
         // Ошибка одного провайдера/анализа не должна останавливать всю систему
