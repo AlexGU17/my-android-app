@@ -10,6 +10,7 @@ import com.horchestra.embedding.local.RuntimeFactory
 import com.horchestra.embedding.model.DefaultEmbeddingModelManager
 import com.horchestra.embedding.model.EmbeddingModelManager
 import com.horchestra.logging.ErrorLogManager
+import com.horchestra.logging.CentralLoggingManager
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -22,8 +23,8 @@ import javax.inject.Singleton
 @InstallIn(SingletonComponent::class)
 object EmbeddingRuntimeModule {
     @Provides @Singleton
-    fun provideLocalEmbeddingProvider(logs: ErrorLogManager, appVersion: String) =
-        LocalEmbeddingProvider(initialRuntime = null, errorLogManager = logs, appVersion = appVersion)
+    fun provideLocalEmbeddingProvider(logs: ErrorLogManager, appVersion: String, centralLoggingManager: CentralLoggingManager) =
+        LocalEmbeddingProvider(initialRuntime = null, errorLogManager = logs, appVersion = appVersion, centralLoggingManager = centralLoggingManager)
 
     @Provides @Singleton
     fun provideEmbeddingProvider(provider: LocalEmbeddingProvider): EmbeddingProvider = provider
