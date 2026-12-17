@@ -264,6 +264,24 @@ class ConfiguredProviderRegistry @Inject constructor(
         return secretIdFor(type, entity.providerId)
     }
 
+    /** Replaces only the credential for a persisted provider; Room metadata and models are untouched. */
+    suspend fun replaceCredential(providerId: String, newSecret: String) {
+        require(newSecret.isNotBlank()) { "Введите новый API-ключ." }
+        val entity = providerDao.getById(providerId) ?: error("Сохранённый провайдер не найден.")
+        val metadata = entity.metadataJson?.let { Json.parseToJsonElement(it).jsonObject }
+        val storedType = metadata?.get("type")?.jsonPrimitive?.content
+        val type = if (storedType == null) ManagedProviderType.OPENAI_COMPATIBLE
+            else ManagedProviderType.valueOf(storedType)
+        val secretId = secretIdFor(type, providerId)
+        securityManager.storeSecret(secretId, newSecret.trim())
+
+        val models = modelDao.getForProvider(providerId).map { it.modelId }
+        if (models.isEmpty()) return
+        val folder = metadata?.get("folderId")?.jsonPrimitive?.content
+        val providerConfig = config(providerId, entity.displayName, entity.endpoint, models, type)
+        register(providerConfig, secretId, type, entity.metadataJson, folder)
+    }
+
     suspend fun testConnection(providerId: String): ConnectionResult? = providerManager.testConnection(providerId)
 
     suspend fun removeProvider(providerId: String) {
