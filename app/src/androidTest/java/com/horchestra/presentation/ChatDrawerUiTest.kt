@@ -255,10 +255,8 @@ class ChatDrawerUiTest {
                 assertNotNull(database.chatAttachmentDao().getById("ui-project-attachment"))
             }
 
-            // Return to the Chats workspace using the drawer's built-in create-chat action.
-            openDrawer()
-            composeRule.onNodeWithTag("drawer-new-chat-button").performClick()
-            waitForDrawerClosed()
+            // Open the chat drawer from the projects page. Selecting an existing
+            // chat switches the root destination back to Chats in MainActivity.
             openDrawer()
             composeRule.onNodeWithTag("chat-row-ui-project-chat")
                 .performScrollTo()
