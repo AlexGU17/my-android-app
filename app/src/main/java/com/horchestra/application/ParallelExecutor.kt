@@ -75,6 +75,8 @@ class DefaultParallelExecutor(
         val jobs = requests.mapIndexed { index, request ->
             launch {
                 val response = semaphore.withPermit {
+                    emitStreamEvent(request, "provider.stream.started", LogEventStatus.STARTED, 0L)
+                    var fragmentCount = 0L
                     val provider = providerManager.get(request.providerId)
                     if (provider == null) {
                         log(request, ErrorCode.PROVIDER_UNAVAILABLE, "Провайдер ${request.providerId} не зарегистрирован")
@@ -82,7 +84,10 @@ class DefaultParallelExecutor(
                             ResponseStatus.ERROR, errorCode = ErrorCode.PROVIDER_UNAVAILABLE, operationId = request.operationId)
                     } else {
                         try {
-                            provider.sendRequestStreaming(request) { delta -> onDelta(request, delta) }
+                            provider.sendRequestStreaming(request) { delta ->
+                                fragmentCount += 1
+                                onDelta(request, delta)
+                            }
                         } catch (e: CancellationException) { throw e }
                         catch (e: Exception) {
                             log(request, ErrorCode.UNKNOWN_ERROR, e.message)
@@ -91,6 +96,17 @@ class DefaultParallelExecutor(
                         }
                     }
                 }
+                emitStreamEvent(request,
+                    when (response.status) {
+                        ResponseStatus.SUCCESS -> "provider.stream.completed"
+                        ResponseStatus.CANCELLED -> "provider.stream.cancelled"
+                        else -> "provider.stream.failed"
+                    },
+                    when (response.status) {
+                        ResponseStatus.SUCCESS -> LogEventStatus.SUCCESS
+                        ResponseStatus.CANCELLED -> LogEventStatus.CANCELLED
+                        else -> LogEventStatus.FAILED
+                    }, response.latencyMs ?: 0L, fragmentCount)
                 emitProviderResult(request, response)
                 val correlated = response.copy(operationId = request.operationId)
                 results[index] = correlated
@@ -104,6 +120,7 @@ class DefaultParallelExecutor(
                     if (results[index] == null) {
                         val cancelled = LLMResponse(request.requestId, request.providerId, request.modelId,
                             ResponseStatus.CANCELLED, errorCode = ErrorCode.CANCELLED, operationId = request.operationId)
+                        emitStreamEvent(request, "provider.stream.cancelled", LogEventStatus.CANCELLED, 0L)
                         emitProviderResult(request, cancelled)
                         results[index] = cancelled
                         onResponseReady(cancelled)
@@ -211,6 +228,26 @@ class DefaultParallelExecutor(
         }
     }
 
+    private suspend fun emitStreamEvent(
+        request: LLMRequest, eventName: String, status: LogEventStatus, durationMs: Long,
+        fragmentCount: Long? = null
+    ) {
+        val operationId = OperationId.parse(requireNotNull(request.operationId) {
+            "Streaming event cannot be emitted without the originating operation_id"
+        })
+        try {
+            centralLoggingManager?.emit(LogEvent(
+                operationId = operationId, requestId = request.requestId,
+                level = if (status == LogEventStatus.FAILED) LogLevel.ERROR else LogLevel.INFO,
+                category = LogEventCategory.PROVIDER, component = "StreamingLogger",
+                eventName = eventName, message = "Provider stream status: " + status.name.lowercase(),
+                status = status, providerId = request.providerId, modelId = request.modelId,
+                durationMs = durationMs, operationStage = "stream",
+                attributes = fragmentCount?.let { mapOf("fragment_count" to it.toString()) } ?: emptyMap()
+            ))
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { /* Streaming must not fail because diagnostics are unavailable. */ }
+    }
     private suspend fun emitProviderResult(request: LLMRequest, response: LLMResponse) {
         val operationId = OperationId.parse(
             requireNotNull(request.operationId) { "LLM event cannot be emitted without the originating operation_id" }
