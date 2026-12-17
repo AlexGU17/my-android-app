@@ -74,8 +74,7 @@ class ChatProjectLifecycleTest {
         assertEquals("Important conversation", preservedChat?.title)
     }
     @Test
-    fun deletingProjectPreservesMessagesAndAttachmentsAfterDatabaseReopen() {
-        runBlocking {
+    fun deletingProjectPreservesMessagesAndAttachmentsAfterDatabaseReopen() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         database.close()
         context.deleteDatabase("project-lifecycle-persistent.db")
@@ -111,6 +110,5 @@ class ChatProjectLifecycleTest {
         assertEquals("Keep this attachment", attachments.getForConversation("chat-persist").single().extractedText)
         database.close()
         context.deleteDatabase("project-lifecycle-persistent.db")
-        }
     }
 }
