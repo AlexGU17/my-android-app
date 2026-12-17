@@ -11,6 +11,11 @@ import com.horchestra.embedding.processing.EmbeddingPreprocessor
 import com.horchestra.embedding.processing.VectorSimilarity
 import com.horchestra.logging.ErrorLogManager
 import com.horchestra.logging.LogEntry
+import com.horchestra.logging.CentralLoggingManager
+import com.horchestra.logging.LogEvent
+import com.horchestra.logging.LogEventCategory
+import com.horchestra.logging.LogEventStatus
+import com.horchestra.logging.OperationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -29,7 +34,8 @@ import java.util.UUID
 class LocalEmbeddingProvider(
     initialRuntime: EmbeddingRuntime? = null,
     private val errorLogManager: ErrorLogManager? = null,
-    private val appVersion: String = "unknown"
+    private val appVersion: String = "unknown",
+    private val centralLoggingManager: CentralLoggingManager? = null
 ) : EmbeddingProvider {
 
     private val mutex = Mutex() // защищает runtime от гонки switchRuntime() vs generateEmbedding()
@@ -65,6 +71,42 @@ class LocalEmbeddingProvider(
         } finally {
             mutex.unlock()
         }
+    }
+    override suspend fun generateEmbedding(text: String, operationContext: OperationContext): EmbeddingResult {
+        val startedAt = System.currentTimeMillis()
+        emitEmbeddingEvent(operationContext, "embedding.inference.started", LogEventStatus.STARTED)
+        val result = try { generateEmbedding(text) } catch (cancelled: CancellationException) {
+            emitEmbeddingEvent(operationContext, "embedding.inference.cancelled", LogEventStatus.CANCELLED,
+                System.currentTimeMillis() - startedAt)
+            throw cancelled
+        }
+        emitEmbeddingEvent(
+            operationContext,
+            if (result.status == SemanticStatus.OK) "embedding.inference.completed" else "embedding.inference.failed",
+            if (result.status == SemanticStatus.OK) LogEventStatus.SUCCESS else LogEventStatus.FAILED,
+            System.currentTimeMillis() - startedAt,
+            mapOf("model_id" to result.modelId.take(96), "model_version" to result.modelVersion.take(96),
+                "dimensions" to result.dimensions.toString(), "result_status" to result.status.name)
+        )
+        return result
+    }
+
+    private suspend fun emitEmbeddingEvent(
+        context: OperationContext, eventName: String, status: LogEventStatus, durationMs: Long? = null,
+        attributes: Map<String, String> = emptyMap()
+    ) {
+        try {
+            centralLoggingManager?.emit(LogEvent(
+                operationId = context.operationId, parentOperationId = context.parentOperationId,
+                traceId = context.traceId, requestId = context.requestId, conversationId = context.conversationId,
+                projectId = context.projectId, taskId = context.taskId,
+                level = if (status == LogEventStatus.FAILED) LogLevel.WARNING else LogLevel.INFO,
+                category = LogEventCategory.EMBEDDING, component = "LocalEmbeddingProvider",
+                eventName = eventName, message = "Local embedding inference: ${status.name.lowercase()}",
+                status = status, durationMs = durationMs, attributes = attributes
+            ))
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { /* Logging failure must not change inference outcome. */ }
     }
     private fun log(code: ErrorCode, message: String) {
         errorLogManager?.log(
