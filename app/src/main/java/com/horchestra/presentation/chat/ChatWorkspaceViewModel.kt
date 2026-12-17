@@ -265,20 +265,21 @@ class ChatWorkspaceViewModel @Inject constructor(
         val clean = name.trim()
         if (clean.isBlank()) return
         viewModelScope.launch {
-            runCatching { projectDao.rename(id, clean) }
+            runCatching {
+                check(projectDao.rename(id, clean) == 1) { "Проект не найден или уже удалён." }
+            }
                 .onSuccess { logEvent("project_renamed", "Проект переименован", requestId = id); _status.value = "Проект переименован." }
-                .onFailure { logFailure("ChatProjectDao", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось переименовать проект." }
+                .onFailure { logFailure("ChatProjectDao", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось переименовать проект: ${it.message ?: "ошибка хранилища"}" }
         }
     }
 
     fun deleteProject(id: String) {
         viewModelScope.launch {
             runCatching {
-                val detached = projectDao.detachConversations(id)
-                projectDao.delete(id)
-                logEvent("project_deleted", "Проект удалён; чатов без проекта: $detached", requestId = id)
-            }.onSuccess { _status.value = "Проект удалён. Чаты сохранены." }
-                .onFailure { logFailure("ChatProjectDao", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось удалить проект." }
+                check(projectDao.deleteAndDetachConversations(id) == 1) { "Проект не найден или уже удалён." }
+                logEvent("project_deleted", "Проект удалён; чаты отвязаны и сохранены", requestId = id)
+            }.onSuccess { _status.value = "Проект удалён. Чаты, сообщения и вложения сохранены." }
+                .onFailure { logFailure("ChatProjectDao", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось удалить проект: ${it.message ?: "ошибка хранилища"}" }
         }
     }
 
@@ -325,12 +326,38 @@ class ChatWorkspaceViewModel @Inject constructor(
     }
 
     fun deleteAttachment(attachment: ChatAttachmentEntity) {
+        deleteAttachmentInternal(attachment, expectedConversationId = null)
+    }
+
+    /** Delete only an attachment that still belongs to the currently selected chat. */
+    fun deleteAttachmentFromSelectedChat(attachment: ChatAttachmentEntity) {
+        val selected = _selectedId.value ?: return
+        deleteAttachmentInternal(attachment, expectedConversationId = selected)
+    }
+
+    private fun deleteAttachmentInternal(attachment: ChatAttachmentEntity, expectedConversationId: String?) {
         viewModelScope.launch {
             runCatching {
-                attachmentDao.delete(attachment.id)
-                File(attachment.storedPath).delete()
-                logEvent("file_deleted", "Файл удалён из библиотеки: " + attachment.displayName, requestId = attachment.id)
-            }.onFailure { logFailure("ChatAttachmentDao", ErrorCode.STORAGE_ERROR, it); _status.value = "Не удалось удалить файл из библиотеки." }
+                val current = attachmentDao.getForConversation(attachment.conversationId.orEmpty())
+                    .firstOrNull { it.id == attachment.id }
+                check(current != null) { "Вложение уже удалено." }
+                if (expectedConversationId != null) {
+                    check(current.conversationId == expectedConversationId && _selectedId.value == expectedConversationId) {
+                        "Вложение не относится к выбранному чату."
+                    }
+                }
+                attachmentDao.delete(current.id)
+                val file = File(current.storedPath)
+                if (file.exists() && !file.delete()) {
+                    _status.value = "Запись вложения удалена, но физический файл не удалось удалить: ${current.displayName}"
+                } else {
+                    _status.value = "Вложение удалено: ${current.displayName}"
+                }
+                logEvent("file_deleted", "Вложение удалено: " + current.displayName, requestId = current.id)
+            }.onFailure {
+                logFailure("ChatAttachmentDao", ErrorCode.STORAGE_ERROR, it)
+                _status.value = "Не удалось удалить вложение: ${it.message ?: "ошибка хранилища"}"
+            }
         }
     }
 
