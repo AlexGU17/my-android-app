@@ -242,9 +242,12 @@ class ConfiguredProviderRegistryTest : BoundedTest() {
         assertNotNull(db.providerDao().getById("recover-provider"))
         assertEquals("Ключ недоступен — повторно введите", registry.getSavedProviderSummaries().single().status)
 
-        registry.addOpenAiCompatible("recover-provider", "Recover provider", "https://api.example.test/v1", "model-v1", "replacementTestKey")
+        registry.replaceCredential("recover-provider", "replacementTestKey")
         assertEquals("replacementTestKey", security.getSecret(secretId))
         assertNotNull(manager.get("recover-provider"))
+        assertEquals("Recover provider", db.providerDao().getById("recover-provider")?.displayName)
+        assertEquals("https://api.example.test/v1", db.providerDao().getById("recover-provider")?.endpoint)
+        assertEquals(listOf("model-v1"), db.modelDao().getForProvider("recover-provider").map { it.modelId })
         assertEquals("Восстановлен", registry.getSavedProviderSummaries().single().status)
     }
     @Test fun invalidExternalHttpEndpointIsRejectedBeforePersisting() = runBlocking {
