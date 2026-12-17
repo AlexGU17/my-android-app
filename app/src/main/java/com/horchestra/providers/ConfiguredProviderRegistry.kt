@@ -134,16 +134,19 @@ class ConfiguredProviderRegistry @Inject constructor(
         securityManager.storeSecret(secretId, secret)
         try {
             val config = config(id, name, endpoint, models, type)
-            providerDao.upsert(ProviderEntity(id, name, endpoint, config.authType.name, config.connectionState.name, metadata))
-            modelDao.deleteForProvider(id)
-            modelDao.upsertAll(models.distinct().map { ModelEntity("$id:$it", id, it, it) })
+            providerDao.replaceConfiguration(
+                ProviderEntity(id, name, endpoint, config.authType.name, config.connectionState.name, metadata),
+                models.distinct().map { ModelEntity("$id:$it", id, it, it) }
+            )
             register(config, secretId, type, metadata, folderId)
         } catch (error: Exception) {
             providerManager.unregister(id)
             runCatching {
-                modelDao.deleteForProvider(id)
-                if (previousProvider != null) providerDao.upsert(previousProvider) else providerDao.delete(id)
-                if (previousModels.isNotEmpty()) modelDao.upsertAll(previousModels)
+                if (previousProvider != null) {
+                    providerDao.replaceConfiguration(previousProvider, previousModels)
+                } else {
+                    providerDao.deleteConfiguration(id)
+                }
                 if (previousHadSecret && previousSecret != null) securityManager.storeSecret(secretId, previousSecret)
                 else if (!previousHadSecret) securityManager.deleteSecret(secretId)
                 if (previousProvider != null && previousSecret != null) {
@@ -234,8 +237,7 @@ class ConfiguredProviderRegistry @Inject constructor(
         } ?: ManagedProviderType.OPENAI_COMPATIBLE
         val secretId = secretIdFor(type, providerId)
         // Keep runtime registration until persistent cleanup succeeds.
-        modelDao.deleteForProvider(providerId)
-        providerDao.delete(providerId)
+        providerDao.deleteConfiguration(providerId)
         securityManager.deleteSecret(secretId)
         providerManager.unregister(providerId)
     }
