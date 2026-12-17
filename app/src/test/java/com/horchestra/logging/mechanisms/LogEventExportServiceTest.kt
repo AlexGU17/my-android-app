@@ -28,21 +28,21 @@ class LogEventExportServiceTest {
         val row = LogEventEntity(
             eventId = "e1", operationId = OperationId.create().value, timestamp = 10,
             level = "INFO", category = "OTHER", component = "Test", eventName = "EXPORTED",
-            message = "line 1\\n\\"line 2\\"", status = "SUCCESS",
+            message = "line 1" + '\n' + "\"line 2\"", status = "SUCCESS",
             parentEventId = null, parentOperationId = null, traceId = "trace",
             spanId = null, requestId = null, conversationId = null, projectId = null,
             taskId = null, agentId = null, providerId = null, modelId = null, buildId = null,
             testExecutionId = null, gitOperationId = null, durationMs = null, errorCode = null,
             exceptionClass = null, operationStage = null,
-            attributesJson = "{\\"safe\\":\\"yes\\"}", schemaVersion = 1
+            attributesJson = """{"safe":"yes"}""", schemaVersion = 1
         )
         val result = LogEventExportService(FakeLogging(listOf(row)))
             .export(1, 100, LogExportFormat.JSON)
         val json = result.content.toString(Charsets.UTF_8)
         assertEquals(1, result.recordCount)
         assertTrue(json.startsWith("[{"))
-        assertTrue(json.contains("\\\\n"))
+        assertTrue(json.contains("\\n"))
         assertTrue(json.contains("line 2"))
-        assertTrue(json.contains("\\"attributes\\":{\\"safe\\":\\"yes\\"}"))
+        assertTrue(json.contains("\"attributes\":{\"safe\":\"yes\"}"))
     }
 }
