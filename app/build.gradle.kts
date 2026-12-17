@@ -48,8 +48,8 @@ android {
 
     buildTypes {
         debug {
-            // CI uses a persistent project signing key so APK updates do not require
-            // uninstalling the previous build and wiping Room/SharedPreferences.
+            // Use the stable project key when configured. Without it, keep the
+            // standard debug signature so CI can still compile, lint and run tests.
             if (hasStableSigning) {
                 signingConfig = signingConfigs.getByName("stableDebug")
             }
