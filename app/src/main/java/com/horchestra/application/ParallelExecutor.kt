@@ -74,9 +74,9 @@ class DefaultParallelExecutor(
         val results = arrayOfNulls<LLMResponse>(requests.size)
         val jobs = requests.mapIndexed { index, request ->
             launch {
+                var fragmentCount = 0L
                 val response = semaphore.withPermit {
                     emitStreamEvent(request, "provider.stream.started", LogEventStatus.STARTED, 0L)
-                    var fragmentCount = 0L
                     val provider = providerManager.get(request.providerId)
                     if (provider == null) {
                         log(request, ErrorCode.PROVIDER_UNAVAILABLE, "Провайдер ${request.providerId} не зарегистрирован")
