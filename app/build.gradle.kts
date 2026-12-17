@@ -1,5 +1,16 @@
 import org.gradle.api.tasks.testing.Test
 
+val stableKeystorePath = System.getenv("HORCHESTRA_KEYSTORE_PATH")
+val stableKeystorePassword = System.getenv("HORCHESTRA_KEYSTORE_PASSWORD")
+val stableKeyAlias = System.getenv("HORCHESTRA_KEY_ALIAS")
+val stableKeyPassword = System.getenv("HORCHESTRA_KEY_PASSWORD")
+val hasStableSigning = listOf(
+    stableKeystorePath,
+    stableKeystorePassword,
+    stableKeyAlias,
+    stableKeyPassword
+).all { !it.isNullOrBlank() }
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -24,7 +35,25 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (hasStableSigning) {
+            create("stableDebug") {
+                storeFile = file(stableKeystorePath!!)
+                storePassword = stableKeystorePassword
+                keyAlias = stableKeyAlias
+                keyPassword = stableKeyPassword
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            // CI uses a persistent project signing key so APK updates do not require
+            // uninstalling the previous build and wiping Room/SharedPreferences.
+            if (hasStableSigning) {
+                signingConfig = signingConfigs.getByName("stableDebug")
+            }
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(
