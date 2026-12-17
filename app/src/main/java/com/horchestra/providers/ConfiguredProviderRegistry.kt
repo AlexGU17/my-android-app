@@ -273,13 +273,26 @@ class ConfiguredProviderRegistry @Inject constructor(
         val type = if (storedType == null) ManagedProviderType.OPENAI_COMPATIBLE
             else ManagedProviderType.valueOf(storedType)
         val secretId = secretIdFor(type, providerId)
-        securityManager.storeSecret(secretId, newSecret.trim())
-
         val models = modelDao.getForProvider(providerId).map { it.modelId }
-        if (models.isEmpty()) return
+        require(models.isNotEmpty()) { "У сохранённого провайдера отсутствует список моделей; конфигурация не изменена." }
+
+        // Register with the replacement credential before committing it to persistent
+        // storage. If configuration/provider creation fails, keep the old ciphertext
+        // and Room metadata intact.
         val folder = metadata?.get("folderId")?.jsonPrimitive?.content
         val providerConfig = config(providerId, entity.displayName, entity.endpoint, models, type)
-        register(providerConfig, secretId, type, entity.metadataJson, folder)
+        val previousSecret = securityManager.getSecret(secretId)
+        securityManager.storeSecret(secretId, newSecret.trim())
+        try {
+            register(providerConfig, secretId, type, entity.metadataJson, folder)
+        } catch (error: Exception) {
+            if (previousSecret != null) {
+                runCatching { securityManager.storeSecret(secretId, previousSecret) }
+            } else {
+                runCatching { securityManager.deleteSecret(secretId) }
+            }
+            throw error
+        }
     }
 
     suspend fun testConnection(providerId: String): ConnectionResult? = providerManager.testConnection(providerId)
