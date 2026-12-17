@@ -192,9 +192,12 @@ class ChatDrawerUiTest {
     @Test
     fun projectRenameDeletePreservesChatAndChatAttachmentCanBeDeletedIndependently() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val database = Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db").enableMultiInstanceInvalidation().build()
+        val database = Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db")
+            .enableMultiInstanceInvalidation()
+            .build()
         val attachmentFile = File(context.filesDir, "ui-project-attachment.txt").apply { writeText("attachment content") }
         val otherAttachmentFile = File(context.filesDir, "ui-other-attachment.txt").apply { writeText("other content") }
+
         runBlocking {
             database.chatProjectDao().insert(ChatProjectEntity("ui-project-lifecycle", "Original project", System.currentTimeMillis()))
             database.conversationDao().insert(ConversationEntity("ui-project-chat", System.currentTimeMillis(), "Project lifecycle chat", projectId = "ui-project-lifecycle"))
@@ -203,33 +206,69 @@ class ChatDrawerUiTest {
             database.conversationDao().insert(ConversationEntity("ui-other-chat", System.currentTimeMillis(), "Other chat"))
             database.chatAttachmentDao().insert(ChatAttachmentEntity("ui-other-attachment", "ui-other-chat", "other.txt", "text/plain", otherAttachmentFile.absolutePath, otherAttachmentFile.length(), "other attachment", System.currentTimeMillis()))
         }
+
         try {
-            composeRule.onNodeWithTag("workspace-section-Проекты").performClick()
-            composeRule.onNodeWithTag("project-menu-ui-project-lifecycle").performClick()
-            composeRule.onNodeWithText("Переименовать").performClick()
-            composeRule.onNodeWithTag("project-rename-field").performTextClearance()
-            composeRule.onNodeWithTag("project-rename-field").performTextInput("Renamed project")
-            composeRule.onNodeWithText("Сохранить").performClick()
+            // Projects are a top-level destination in MainActivity. The old test
+            // incorrectly searched for the hidden ChatWorkspace sidebar controls.
+            openDrawer()
+            composeRule.onNodeWithTag("drawer-destination-Проекты")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .performClick()
+            waitForDrawerClosed()
+            composeRule.onNodeWithTag("projects-workspace").assertIsDisplayed()
             composeRule.waitUntil(10_000) {
-                runBlocking { database.chatProjectDao().observeAll().first().any { it.id == "ui-project-lifecycle" && it.name == "Renamed project" } }
+                runCatching {
+                    composeRule.onNodeWithTag("projects-project-row-ui-project-lifecycle").assertIsDisplayed()
+                }.isSuccess
             }
 
-            composeRule.onNodeWithTag("project-menu-ui-project-lifecycle").performClick()
+            composeRule.onNodeWithTag("projects-project-menu-ui-project-lifecycle")
+                .performClick()
+            composeRule.onNodeWithText("Переименовать").performClick()
+            composeRule.onNodeWithTag("projects-rename-field")
+                .performTextClearance()
+                .performTextInput("Renamed project")
+            composeRule.onNodeWithText("Сохранить").performClick()
+            composeRule.waitUntil(10_000) {
+                runBlocking {
+                    database.chatProjectDao().observeAll().first()
+                        .any { it.id == "ui-project-lifecycle" && it.name == "Renamed project" }
+                }
+            }
+
+            composeRule.onNodeWithTag("projects-project-menu-ui-project-lifecycle").performClick()
             composeRule.onNodeWithText("Удалить проект").performClick()
             composeRule.onNodeWithText("Удалить проект").performClick()
             composeRule.waitUntil(10_000) {
-                runBlocking { database.chatProjectDao().observeAll().first().none { it.id == "ui-project-lifecycle" } }
+                runBlocking {
+                    database.chatProjectDao().observeAll().first()
+                        .none { it.id == "ui-project-lifecycle" }
+                }
             }
             runBlocking {
                 assertEquals(null, database.conversationDao().getById("ui-project-chat")?.projectId)
-                assertEquals("History must survive project deletion", database.conversationMessageDao().getForConversation("ui-project-chat").single().content)
+                assertEquals(
+                    "History must survive project deletion",
+                    database.conversationMessageDao().getForConversation("ui-project-chat").single().content
+                )
                 assertNotNull(database.chatAttachmentDao().getById("ui-project-attachment"))
             }
 
-            composeRule.onNodeWithTag("workspace-section-Чаты").performClick()
-            composeRule.onNodeWithText("Project lifecycle chat").performClick()
-            composeRule.onNodeWithTag("delete-chat-attachment-ui-project-attachment").assertIsDisplayed().performClick()
-            composeRule.onNodeWithText("Удалить").performClick()
+            // Select the preserved conversation from the actual application drawer.
+            openDrawer()
+            composeRule.onNodeWithTag("chat-row-ui-project-chat")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .performClick()
+            waitForDrawerClosed()
+            composeRule.waitUntil(10_000) {
+                runCatching {
+                    composeRule.onNodeWithTag("delete-chat-attachment-ui-project-attachment").assertIsDisplayed()
+                }.isSuccess
+            }
+            composeRule.onNodeWithTag("delete-chat-attachment-ui-project-attachment").performClick()
+            composeRule.onNodeWithText("Удалить", substring = false).performClick()
             composeRule.waitUntil(10_000) {
                 runBlocking { database.chatAttachmentDao().getById("ui-project-attachment") == null }
             }
@@ -237,6 +276,22 @@ class ChatDrawerUiTest {
             runBlocking { assertNotNull(database.chatAttachmentDao().getById("ui-other-attachment")) }
             assertEquals(true, otherAttachmentFile.exists())
         } finally {
+            runCatching {
+                database.openHelper.writableDatabase.execSQL(
+                    "DELETE FROM chat_attachments WHERE id IN (?, ?)",
+                    arrayOf("ui-project-attachment", "ui-other-attachment")
+                )
+                database.openHelper.writableDatabase.execSQL(
+                    "DELETE FROM conversation_messages WHERE conversation_id IN (?, ?)",
+                    arrayOf("ui-project-chat", "ui-other-chat")
+                )
+                database.openHelper.writableDatabase.execSQL(
+                    "DELETE FROM conversations WHERE id IN (?, ?)",
+                    arrayOf("ui-project-chat", "ui-other-chat")
+                )
+            }
+            attachmentFile.delete()
+            otherAttachmentFile.delete()
             database.close()
         }
     }
