@@ -19,8 +19,14 @@ import org.junit.Test
 class LoggingGitProviderTest {
     private class RecordingCentral : CentralLoggingManager {
         val events = mutableListOf<LogEvent>()
+        var criticalCalls = 0
+        var failCriticalCall: Int? = null
         override suspend fun emit(event: LogEvent) { events += event }
-        override suspend fun emitCritical(event: LogEvent) { events += event }
+        override suspend fun emitCritical(event: LogEvent) {
+            criticalCalls++
+            if (criticalCalls == failCriticalCall) throw IllegalStateException("critical audit unavailable")
+            events += event
+        }
         override suspend fun eventsForOperation(operationId: OperationId) = emptyList<LogEventEntity>()
         override suspend fun recentOperations(limit: Int) = emptyList<LogOperationEntity>()
         override suspend fun distinctComponents() = emptyList<String>()
@@ -51,6 +57,7 @@ class LoggingGitProviderTest {
 
     private class FakeGitProvider : GitProvider {
         var commitCalls = 0
+        var beforeCommit: (() -> Unit)? = null
         override val platformType = GitPlatformType.GITHUB
         override suspend fun testConnection(connection: GitConnectionConfig) = GitConnectionTestResult(true)
         override suspend fun listRepositories(connection: GitConnectionConfig) =
@@ -67,6 +74,7 @@ class LoggingGitProviderTest {
             connection: GitConnectionConfig, repo: GitRepositoryRef, branch: String,
             changes: List<FileChange>, commitMessage: String
         ): GitOperationResult<String> {
+            beforeCommit?.invoke()
             commitCalls += 1
             return GitOperationResult.Success("commit-sha")
         }
@@ -136,6 +144,7 @@ class LoggingGitProviderTest {
         val delegate = FakeGitProvider()
         val authorizer = FakeWriteAuthorizer(allowed = true)
         val provider = LoggingGitProvider(delegate, HodsActivityLogger(central), authorizer)
+        delegate.beforeCommit = { assertEquals(LogEventStatus.STARTED, central.events.single().status) }
 
         val result = provider.commitChanges(
             connection(authorizedWriteAction = "git.commit_changes"),
@@ -153,6 +162,31 @@ class LoggingGitProviderTest {
         assertEquals(LogEventCategory.GIT, central.events.last().category)
         assertEquals(LogEventStatus.SUCCESS, central.events.last().status)
         assertEquals(central.events.first().gitOperationId, central.events.last().gitOperationId)
+    }
+
+    @Test
+    fun resultAuditFailurePropagatesAndLeavesTheDurableIntentForReconciliation() = runTest {
+        val central = RecordingCentral().apply { failCriticalCall = 2 }
+        val delegate = FakeGitProvider()
+        val provider = LoggingGitProvider(delegate, HodsActivityLogger(central),
+            FakeWriteAuthorizer(allowed = true))
+
+        var failed = false
+        try {
+            provider.commitChanges(
+                connection(authorizedWriteAction = "git.commit_changes"),
+                GitRepositoryRef("owner", "repo"), "main",
+                listOf(FileChange("README.md", "safe content", FileChangeType.MODIFY)),
+                "update README"
+            )
+        } catch (expected: IllegalStateException) {
+            failed = expected.message == "critical audit unavailable"
+        }
+
+        assertTrue(failed)
+        assertEquals(1, delegate.commitCalls)
+        assertEquals(1, central.events.size)
+        assertEquals(LogEventStatus.STARTED, central.events.single().status)
     }
 
     @Test

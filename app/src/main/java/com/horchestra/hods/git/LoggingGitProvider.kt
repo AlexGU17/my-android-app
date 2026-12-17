@@ -16,9 +16,19 @@ class LoggingGitProvider(
 ) : GitProvider {
     override val platformType: GitPlatformType get() = delegate.platformType
     override suspend fun testConnection(connection: GitConnectionConfig): GitConnectionTestResult {
-        val result = delegate.testConnection(connection)
-        activityLogger.git(OperationId.parse(connection.operationId), connection.taskId,
-            "${connection.connectionId}:test_connection:${UUID.randomUUID()}",
+        val opId = OperationId.parse(connection.operationId)
+        val eventId = "${connection.connectionId}:test_connection:${UUID.randomUUID()}"
+        val result = try {
+            delegate.testConnection(connection)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            try { activityLogger.git(opId, connection.taskId, eventId, "test_connection", false,
+                "Проверка соединения завершилась исключением", connection.operationContext) }
+            catch (auditFailure: Exception) { error.addSuppressed(auditFailure) }
+            throw error
+        }
+        activityLogger.git(opId, connection.taskId, eventId,
             "test_connection", result.success, "Проверка соединения завершена", connection.operationContext)
         return result
     }
@@ -101,7 +111,20 @@ class LoggingGitProvider(
         connection: GitConnectionConfig, action: String, summary: String,
         call: suspend () -> GitOperationResult<T>
     ): GitOperationResult<T> {
-        val result = try { call() } catch (cancelled: CancellationException) { throw cancelled }
+        val result = try {
+            call()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            try {
+                activityLogger.git(OperationId.parse(connection.operationId), connection.taskId,
+                    "${connection.connectionId}:$action:${UUID.randomUUID()}", action, false,
+                    "Git-операция завершилась исключением", connection.operationContext)
+            } catch (auditFailure: Exception) {
+                error.addSuppressed(auditFailure)
+            }
+            throw error
+        }
         val success = result is GitOperationResult.Success
         val safeSummary = when (result) {
             is GitOperationResult.Success -> summary

@@ -141,9 +141,10 @@ tasks.register("verifyRoomSchemaExport") {
         check(snapshot.contains("\"version\": 5") || snapshot.contains("\"version\":5")) {
             "Generated Room schema does not declare version 5"
         }
-        check(snapshot.contains("com.horchestra.data.AppDatabase")) {
-            "Generated Room schema does not identify AppDatabase"
+        val relativePath = snapshots.single().relativeTo(projectDir).invariantSeparatorsPath
+        check(relativePath.contains("com.horchestra.data.AppDatabase")) {
+            "Generated Room schema is not under the AppDatabase package directory: $relativePath"
         }
-        println("Verified generated Room schema: ${snapshots.single().relativeTo(projectDir)}")
+        println("Verified generated Room schema: $relativePath")
     }
 }
