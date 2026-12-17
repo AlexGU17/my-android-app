@@ -52,8 +52,24 @@ class HOrchestraApplication : Application() {
                     EmbeddingRuntimeEntryPoint::class.java
                 )
                 entryPoint.embeddingModelBootstrapper().restoreLastModel()
-            }.onFailure {
-                Log.e(TAG, "Startup embedding model restoration failed", it)
+                val loggingEntryPoint = EntryPointAccessors.fromApplication(
+                    applicationContext, LoggingEntryPoint::class.java
+                )
+                SystemEventLogger(loggingEntryPoint.centralLoggingManager())
+                    .restored(OperationContext.newSystemOperation(), "EmbeddingModelBootstrapper")
+            }.onFailure { error ->
+                Log.e(TAG, "Startup embedding model restoration failed", error)
+                runCatching {
+                    val loggingEntryPoint = EntryPointAccessors.fromApplication(
+                        applicationContext, LoggingEntryPoint::class.java
+                    )
+                    SystemEventLogger(loggingEntryPoint.centralLoggingManager()).failure(
+                        OperationContext.newSystemOperation(),
+                        "EmbeddingModelBootstrapper",
+                        error,
+                        "MODEL_RESTORE_FAILED"
+                    )
+                }
             }
             runCatching {
                 val request = PeriodicWorkRequestBuilder<ErrorLogRetentionWorker>(
