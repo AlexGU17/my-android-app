@@ -13,6 +13,8 @@ import com.horchestra.logging.LogEvent
 import com.horchestra.logging.LogEventCategory
 import com.horchestra.logging.LogEventStatus
 import com.horchestra.logging.OperationContext
+import com.horchestra.logging.mechanisms.SystemEventLogger
+import com.horchestra.logging.mechanisms.DatabaseEventLogger
 import com.horchestra.domain.LogLevel
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
