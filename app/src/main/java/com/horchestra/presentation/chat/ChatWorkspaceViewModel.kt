@@ -142,6 +142,14 @@ class ChatWorkspaceViewModel @Inject constructor(
                 if (_selectedId.value == null && list.isNotEmpty()) {
                     val preferred = preferredConversationId?.let { id -> list.firstOrNull { it.id == id }?.id }
                     selectConversation(preferred ?: list.first().id)
+                } else if (_selectedId.value != null && list.none { it.id == _selectedId.value }) {
+                    val fallback = preferredConversationId?.let { id -> list.firstOrNull { it.id == id }?.id }
+                        ?: list.firstOrNull()?.id
+                    if (fallback != null) selectConversation(fallback) else {
+                        _selectedId.value = null
+                        _messages.value = emptyList()
+                        _attachments.value = emptyList()
+                    }
                 }
             }
         }
