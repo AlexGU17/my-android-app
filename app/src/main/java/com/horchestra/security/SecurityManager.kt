@@ -1,5 +1,6 @@
 package com.horchestra.security
 
+import javax.crypto.AEADBadTagException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -80,9 +81,12 @@ class AndroidKeystoreSecurityManager(
             val plainBytes = KeystoreCipher.decrypt(aliasFor(stored.keyVersion), stored.iv, stored.ciphertext)
             String(plainBytes, Charsets.UTF_8)
         } catch (e: SecretKeyLostException) {
-            // §25: ключ потерян/инвалидирован — вызывающий код (UI, экран "Безопасность", §27)
-            // должен запросить у пользователя повторный ввод соответствующего API-ключа;
-            // остальная история (диалоги, настройки) не затрагивается.
+            // Ключ отсутствует/инвалидирован. Не создаём новый ключ при чтении:
+            // он не сможет расшифровать старый ciphertext.
+            null
+        } catch (e: AEADBadTagException) {
+            // AES-GCM authentication failed: ciphertext повреждён либо сохранён
+            // с другим ключом. Считаем credential недоступным и просим повторный ввод.
             null
         }
     }
