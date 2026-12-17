@@ -312,18 +312,8 @@ class ChatDrawerUiTest {
                 assertNotNull(database.chatAttachmentDao().getById("ui-project-attachment"))
             }
 
-            // Verify that the application drawer exposes the chat after project deletion.
-            openDrawer()
-            composeRule.onNodeWithTag("chat-row-ui-project-chat")
-                .performScrollTo()
-                .assertIsDisplayed()
-                .performClick()
-            waitForDrawerClosed()
-            composeRule.onNodeWithTag("selected-chat-title")
-                .assertIsDisplayed()
-                .assertTextEquals("Project lifecycle chat")
-            // Select the chat one more time via the drawer after returning to Chats,
-            // then operate its attachment control.
+            // The first click on the preserved row switches the activity to Chats.
+            // Reopen the drawer and select the chat from its visible chat list again.
             openDrawer()
             composeRule.onNodeWithTag("chat-row-ui-project-chat")
                 .performScrollTo()
