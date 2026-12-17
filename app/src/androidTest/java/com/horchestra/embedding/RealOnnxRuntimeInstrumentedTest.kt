@@ -150,6 +150,22 @@ class ProcessRestartRestoreInstrumentedTest {
         assertEquals("cointegrated/rubert-tiny2", modelInfo!!.embeddingModelId)
         assertEquals(312, modelInfo!!.dimensions)
 
+        // The restored preference file may point to a package path that was not
+        // transferred with app-private files. Do not silently report the model as usable.
+        val activePackagePath = appContext.getSharedPreferences(
+            EmbeddingModelImportViewModel.PREFS, Context.MODE_PRIVATE
+        ).getString(EmbeddingModelImportViewModel.KEY_ACTIVE_PACKAGE, null)
+        assertNotNull("Active model package path was not persisted", activePackagePath)
+        val activePackage = File(activePackagePath!!)
+        assertTrue("Restored package is incomplete or missing", activePackage.isDirectory)
+        listOf("manifest.json", "model.onnx", "vocab.txt").forEach { name ->
+            val file = File(activePackage, name)
+            assertTrue("Restored package is missing $name", file.isFile && file.length() > 0L)
+        }
+        val validated = com.horchestra.embedding.local.DefaultLocalModelLoader().validate(activePackage)
+        assertTrue("Restored ONNX package failed manifest/hash validation: $validated",
+            validated is com.horchestra.embedding.local.LocalModelValidationResult.Valid)
+
         val result = provider.generateEmbedding("Проверка восстановления после настоящего перезапуска процесса Android.")
         assertEquals(com.horchestra.domain.SemanticStatus.OK, result.status)
         assertEquals(312, result.vector!!.size)
