@@ -335,26 +335,24 @@ class Orchestrator(
         val runtime = Runtime.getRuntime()
         val usedHeap = runtime.totalMemory() - runtime.freeMemory()
         try {
-            centralLoggingManager?.emit(LogEvent(
-                operationId = context.operationContext.operationId,
-                parentOperationId = context.operationContext.parentOperationId,
-                traceId = context.operationContext.traceId, requestId = context.requestId,
-                conversationId = context.conversationId, level = LogLevel.INFO,
-                category = LogEventCategory.PERFORMANCE, component = "PerformanceLogger",
-                eventName = "performance.orchestration.completed",
-                message = "Orchestration performance snapshot", status = LogEventStatus.SUCCESS,
-                durationMs = durationMs,
-                attributes = mapOf(
-                    "heap_used_bytes" to usedHeap.toString(),
-                    "heap_free_committed_bytes" to runtime.freeMemory().toString(),
-                    "heap_committed_bytes" to runtime.totalMemory().toString(),
-                    "heap_max_bytes" to runtime.maxMemory().toString(),
-                    "process_cpu_time_ms" to android.os.Process.getElapsedCpuTime().toString(),
-                    "process_id" to android.os.Process.myPid().toString()
+            centralLoggingManager?.let { manager ->
+                PerformanceMetricsCollector(manager).record(
+                    context.operationContext,
+                    component = "Orchestrator",
+                    snapshot = PerformanceSnapshot(
+                        memoryBytes = usedHeap,
+                        durationMs = durationMs,
+                        cpuTimeMs = android.os.Process.getElapsedCpuTime(),
+                        freeMemoryBytes = runtime.freeMemory(),
+                        maxMemoryBytes = runtime.maxMemory()
+                    )
                 )
-            ))
-        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-        catch (_: Exception) { /* Metrics must not affect the user operation. */ }
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Metrics must not affect the user operation.
+        }
     }
     private suspend fun emitCentralEvent(
         context: OrchestrationContext,
