@@ -255,8 +255,11 @@ class ChatDrawerUiTest {
                 assertNotNull(database.chatAttachmentDao().getById("ui-project-attachment"))
             }
 
-            // Projects workspace is nested within the Chat workspace. Select
-            // the chat row from the drawer after closing the project screen.
+            // Return to the Chat screen using the app's primary "new chat"
+            // destination action, then select the preserved chat from the drawer.
+            openDrawer()
+            composeRule.onNodeWithTag("drawer-new-chat-button").performClick()
+            waitForDrawerClosed()
             openDrawer()
             composeRule.onNodeWithTag("chat-row-ui-project-chat")
                 .performScrollTo()
