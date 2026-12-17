@@ -637,8 +637,8 @@ jobs:
 
           echo "Seeding chat workspace state for the real process-restart check."
           set +e
-          adb -s emulator-5554 shell am instrument -w -r \\
-            -e class com.horchestra.embedding.ProcessRestartSeedInstrumentedTest \\
+          adb -s emulator-5554 shell am instrument -w -r \
+            -e class com.horchestra.embedding.ProcessRestartSeedInstrumentedTest \
             app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/chat-process-restart-seed-instrumentation.log"
           chat_seed_rc=${PIPESTATUS[0]}
           set -e
