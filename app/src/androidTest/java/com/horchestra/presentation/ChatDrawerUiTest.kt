@@ -224,7 +224,6 @@ class ChatDrawerUiTest {
     @Test
     fun selectedConversationAndMessageAreRestoredInNewProcess() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val entry = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val database = Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db").build()
         try {
             val chatId = "ui-process-restart-chat"
