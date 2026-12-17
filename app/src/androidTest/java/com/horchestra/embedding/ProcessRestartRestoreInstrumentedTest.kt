@@ -57,15 +57,15 @@ class ProcessRestartSeedInstrumentedTest {
 }
 
 @RunWith(AndroidJUnit4::class)
-class ProcessRestartRestoreInstrumentedTest {
+class ChatWorkspaceProcessRestartRestoreInstrumentedTest {
     @get:Rule
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun selectedConversationAndMessageRestoreInNewAppProcess() {
+    fun selectedConversationAndMessageRestoreInNewAppProcess() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val previousPid = instrumentation.arguments.getString("previousPid")?.toIntOrNull()
+        val previousPid = InstrumentationRegistry.getArguments().getString("previousPid")?.toIntOrNull()
         assertNotNull("CI must pass the PID captured before force-stop", previousPid)
         assertTrue(
             "Restore instrumentation is not running in a new app process: previousPid=$previousPid currentPid=${android.os.Process.myPid()}",
