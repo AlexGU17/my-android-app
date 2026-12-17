@@ -63,6 +63,32 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Configure stable signing key for installable APK updates
+        env:
+          KEYSTORE_BASE64: ${{ secrets.HORCHESTRA_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.HORCHESTRA_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.HORCHESTRA_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.HORCHESTRA_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing GitHub Actions secret HORCHESTRA_${name}. Stable signing is required to update an installed APK without uninstalling and losing app data."
+              exit 1
+            fi
+          done
+          KEYSTORE_PATH="$RUNNER_TEMP/horchestra-stable-signing.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          {
+            echo "HORCHESTRA_KEYSTORE_PATH=$KEYSTORE_PATH"
+            echo "HORCHESTRA_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+            echo "HORCHESTRA_KEY_ALIAS=$KEY_ALIAS"
+            echo "HORCHESTRA_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
