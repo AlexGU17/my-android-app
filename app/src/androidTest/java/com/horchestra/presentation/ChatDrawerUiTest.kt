@@ -312,9 +312,9 @@ class ChatDrawerUiTest {
                 assertNotNull(database.chatAttachmentDao().getById("ui-project-attachment"))
             }
 
-            // A drawer row is not a robust navigation route from a non-CHAT page.
-            // Use the visible app menu button to return to the root chat workspace.
-            composeRule.onNodeWithTag("drawer-page-menu-button")
+            // Return to the root chat workspace using the same menu control
+            // that is rendered by DrawerPage.
+            composeRule.onNodeWithTag("main-menu-button")
                 .assertIsDisplayed()
                 .performClick()
             waitForDrawerOpen()
