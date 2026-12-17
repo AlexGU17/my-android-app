@@ -84,11 +84,29 @@ object DatabaseModule {
         }
     }
 
+    /**
+     * v6 adds only indexes for existing DAO access patterns. It performs no
+     * table rebuilds, column changes, row updates, or deletes.
+     */
+    internal val MIGRATION_5_6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_models_provider_id ON models(provider_id)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_requests_conversation_id_created_at ON requests(conversation_id, created_at)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS index_chat_attachments_conversation_id_added_at ON chat_attachments(conversation_id, added_at)")
+        }
+    }
+
     @Provides
     @Singleton
     fun provideAppDatabase(@ApplicationContext context: Context): AppDatabase =
         Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            .addMigrations(
+                MIGRATION_1_2,
+                MIGRATION_2_3,
+                MIGRATION_3_4,
+                MIGRATION_4_5,
+                MIGRATION_5_6
+            )
             .build()
 
     @Provides fun provideConversationDao(db: AppDatabase): ConversationDao = db.conversationDao()
