@@ -164,6 +164,8 @@ class ProviderSetupViewModel @Inject constructor(
             _status.value = when {
                 result == null -> "Провайдер не зарегистрирован или ключ не восстановлен."
                 result.success -> "Проверка подключения успешна: $providerId"
+                providerId == "gigachat" && result.errorCode == ErrorCode.PROVIDER_UNAVAILABLE ->
+                    "GigaChat не прошёл проверку. Откройте «Диагностика»: если stage=oauth_tls_trust, проверьте дату/время устройства и импортируйте официальный корневой CA-сертификат в настройках GigaChat."
                 else -> "Проверка не пройдена: ${result.errorCode?.name ?: "ошибка провайдера"}"
             }
         } catch (error: Exception) {
