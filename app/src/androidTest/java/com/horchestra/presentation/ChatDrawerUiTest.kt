@@ -193,58 +193,55 @@ class ChatDrawerUiTest {
         }
     }
     @Test
-    fun selectedConversationAndMessageSurviveTargetAppProcessRestart() = runBlocking {
+    fun selectedConversationAndMessageSurviveDatabaseReopen() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val chatId = "ui-database-reopen-chat"
+        val messageId = "ui-database-reopen-message"
         val database = Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db").build()
         try {
-            val chatId = "ui-process-restart-chat"
             database.conversationDao().insert(
-                ConversationEntity(chatId, System.currentTimeMillis(), "Restart persistence chat")
+                ConversationEntity(chatId, System.currentTimeMillis(), "Database reopen persistence chat")
             )
             database.conversationMessageDao().insert(
                 ConversationMessageEntity(
-                    "ui-process-restart-message", chatId, null, "user",
-                    "Message must remain after app process restart", System.currentTimeMillis()
+                    messageId, chatId, null, "user",
+                    "Message must remain after database reopen", System.currentTimeMillis()
                 )
             )
-            context.getSharedPreferences("chat_workspace_state", Context.MODE_PRIVATE)
-                .edit().putString("selected_conversation_id", chatId).commit()
-            database.close()
-
-            // This instrumentation process is separate from the target app process.
-            // Kill and relaunch the target package before reopening Room and validating data.
-            val instrumentation = InstrumentationRegistry.getInstrumentation()
-            val device = androidx.test.uiautomator.UiDevice.getInstance(instrumentation)
-            device.executeShellCommand("am force-stop ${context.packageName}")
-            device.executeShellCommand("monkey -p ${context.packageName} 1")
-            val deadline = System.currentTimeMillis() + 15_000L
-            var relaunched = false
-            while (System.currentTimeMillis() < deadline) {
-                val pid = device.executeShellCommand("pidof ${context.packageName}").trim()
-                if (pid.isNotEmpty()) {
-                    relaunched = true
-                    break
-                }
-                Thread.sleep(250)
-            }
-            assertTrue("Target application did not relaunch after force-stop", relaunched)
-            val restoredDb = Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db").build()
-            try {
-                assertNotNull(restoredDb.conversationDao().getById(chatId))
-                assertEquals(
-                    "Message must remain after app process restart",
-                    restoredDb.conversationMessageDao().getForConversation(chatId).single().content
-                )
-                assertEquals(
-                    chatId,
-                    context.getSharedPreferences("chat_workspace_state", Context.MODE_PRIVATE)
-                        .getString("selected_conversation_id", null)
-                )
-            } finally {
-                restoredDb.close()
-            }
+            assertTrue(
+                "Selected conversation preference must be committed",
+                context.getSharedPreferences("chat_workspace_state", Context.MODE_PRIVATE)
+                    .edit().putString("selected_conversation_id", chatId).commit()
+            )
         } finally {
-            if (database.isOpen) database.close()
+            database.close()
+        }
+
+        // Reopen Room in the same instrumentation process. A real app-process
+        // restart is exercised separately by ProcessRestartRestoreInstrumentedTest;
+        // force-stopping the target package from this test would kill its runner.
+        val reopenedDatabase = Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db").build()
+        try {
+            assertNotNull(reopenedDatabase.conversationDao().getById(chatId))
+            assertEquals(
+                "Message must remain after database reopen",
+                reopenedDatabase.conversationMessageDao().getForConversation(chatId)
+                    .single { it.id == messageId }.content
+            )
+            assertEquals(
+                chatId,
+                context.getSharedPreferences("chat_workspace_state", Context.MODE_PRIVATE)
+                    .getString("selected_conversation_id", null)
+            )
+        } finally {
+            reopenedDatabase.close()
+            val cleanup = Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db").build()
+            try {
+                cleanup.conversationMessageDao().deleteForConversation(chatId)
+                cleanup.conversationDao().delete(chatId)
+            } finally {
+                cleanup.close()
+            }
         }
     }
 
