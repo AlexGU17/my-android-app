@@ -35,9 +35,6 @@ class EmbeddingModelImportViewModel @Inject constructor(
         val restoredPath = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_ACTIVE_PACKAGE, null)
         if (restoredPath != null && !isCompleteModelPackage(File(restoredPath))) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .remove(KEY_ACTIVE_PACKAGE)
-                .apply()
             mutableState.value = EmbeddingModelImportState(
                 message = "Локальная embedding-модель не найдена после восстановления данных. Импортируйте пакет заново: manifest.json, model.onnx, vocab.txt."
             )
