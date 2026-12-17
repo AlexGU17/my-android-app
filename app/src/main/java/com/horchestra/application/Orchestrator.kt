@@ -13,6 +13,9 @@ import com.horchestra.logging.LogEvent
 import com.horchestra.logging.LogEventCategory
 import com.horchestra.logging.LogEventStatus
 import com.horchestra.logging.OperationContext
+import com.horchestra.logging.mechanisms.OrchestratorDecisionLogger
+import com.horchestra.logging.mechanisms.StreamingLifecycleLogger
+import com.horchestra.logging.mechanisms.StreamTerminalState
 import com.horchestra.providers.LLMRequest
 import com.horchestra.providers.LLMResponse
 import com.horchestra.providers.ModelInfo
@@ -141,6 +144,7 @@ class Orchestrator(
             )
         }
 
+        centralLoggingManager?.let { StreamingLifecycleLogger(it).started(operationContext) }
         val responses = try {
             parallelExecutor.executeStreaming(
                 requests = llmRequests,
@@ -154,11 +158,31 @@ class Orchestrator(
                     // Persist each model as soon as its stream completes.
                     repository.saveModelResponse(requestId, response)
                 }
-            )
+            ).also {
+                centralLoggingManager?.let { manager ->
+                    StreamingLifecycleLogger(manager).terminal(
+                        operationContext, StreamTerminalState.COMPLETED
+                    )
+                }
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
+            centralLoggingManager?.let { manager ->
+                StreamingLifecycleLogger(manager).terminal(
+                    operationContext, StreamTerminalState.CANCELLED,
+                    reasonCode = "OPERATION_CANCELLED", error = e
+                )
+            }
             log(requestId, ErrorCode.CANCELLED, LogLevel.WARNING, "Операция отменена пользователем")
             emitCentralEvent(context, "orchestration.cancelled", "Операция отменена", LogEventStatus.CANCELLED)
             throw e // внешняя отмена передаётся дальше (§12)
+        } catch (e: Exception) {
+            centralLoggingManager?.let { manager ->
+                StreamingLifecycleLogger(manager).terminal(
+                    operationContext, StreamTerminalState.FAILED,
+                    reasonCode = "STREAM_EXECUTION_FAILED", error = e
+                )
+            }
+            throw e
         }
 
         // 7) Анализ и арбитраж (§6: ResponseNormalizer...QualityReportGenerator) —
@@ -269,6 +293,17 @@ class Orchestrator(
                     "judge_enabled" to (route.judgeModel != null).toString()
                 )
             ))
+            centralLoggingManager?.let { manager ->
+                val decisionLogger = OrchestratorDecisionLogger(manager)
+                route.selectedModels.forEach { model ->
+                    decisionLogger.providerSelected(
+                        context.operationContext,
+                        providerId = model.providerId,
+                        modelId = model.modelId,
+                        reasonCode = "ROUTE_SELECTED"
+                    )
+                }
+            }
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (_: Exception) { /* Routing must remain independent from diagnostics. */ }
     }
