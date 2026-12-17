@@ -254,7 +254,7 @@ class ConfiguredProviderRegistry @Inject constructor(
         val type = entity.metadataJson?.let { raw ->
             runCatching {
                 Json.parseToJsonElement(raw).jsonObject["type"]?.jsonPrimitive?.content
-                    ?.let(ManagedProviderType::valueOf)
+                    ?.let { ManagedProviderType.valueOf(it) }
             }.getOrNull()
         } ?: ManagedProviderType.OPENAI_COMPATIBLE
         return secretIdFor(type, entity.providerId)
