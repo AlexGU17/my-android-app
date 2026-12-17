@@ -35,7 +35,8 @@ interface HodsWriteAuthorizer {
  * решение не считается зафиксированным и вызывающая операция должна остановиться.
  */
 class HodsAuthorizationGate(
-    private val auditLogger: HodsAuditLogger
+    private val auditLogger: HodsAuditLogger,
+    private val securityAuditLogger: SecurityAuditLogger
 ) : HodsWriteAuthorizer {
     enum class Decision { ALLOWED, DENIED, REQUIRES_CONFIRMATION, CONFIRMED_BY_USER }
 
@@ -50,27 +51,24 @@ class HodsAuthorizationGate(
         context: OperationContext? = null
     ): String {
         require(action.isNotBlank())
-        val audit = AgentAuditEntity(
-            id = UUID.randomUUID().toString(),
-            taskId = taskId,
-            agentId = agentId,
-            operation = action.take(128),
-            parametersSummary = safeParametersSummary?.take(512),
-            authorizationDecision = decision.name,
-            executionResult = safeReason.take(512),
-            timestamp = System.currentTimeMillis()
-        )
-        return auditLogger.record(
-            entry = audit,
-            operationId = operationId,
-            eventName = "hods.authorization.${decision.name.lowercase()}",
-            safeMessage = "Решение авторизации HODS: ${decision.name}",
-            context = context,
-            level = when (decision) {
-                Decision.DENIED -> LogLevel.WARNING
-                Decision.REQUIRES_CONFIRMATION -> LogLevel.WARNING
-                else -> LogLevel.INFO
-            }
+        val auditContext = context ?: OperationContext(operationId = operationId, taskId = taskId)
+        val outcome = when (decision) {
+            Decision.ALLOWED -> SecurityOutcome.ALLOWED
+            Decision.DENIED -> SecurityOutcome.DENIED
+            Decision.REQUIRES_CONFIRMATION -> SecurityOutcome.REQUIRES_CONFIRMATION
+            Decision.CONFIRMED_BY_USER -> SecurityOutcome.CONFIRMED_BY_USER
+        }
+        // SecurityAuditLogger delegates to HodsAuditLogger so the canonical SECURITY
+        // event and the compatibility agent_audit row commit in the same Room transaction.
+        return securityAuditLogger.record(
+            context = auditContext,
+            actorId = agentId ?: "system",
+            action = action,
+            resourceType = "HODS_TASK",
+            resourceId = taskId,
+            outcome = outcome,
+            reasonCode = decision.name,
+            safeReason = safeReason + (safeParametersSummary?.let { "; $it" } ?: "")
         )
     }
 
