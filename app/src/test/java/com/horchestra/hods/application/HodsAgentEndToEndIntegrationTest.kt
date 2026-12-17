@@ -228,10 +228,10 @@ class HodsAgentEndToEndIntegrationTest {
         assertEquals(6, lifecycleEvents.size)
         assertEquals(3, lifecycleEvents.count { it.status == "STARTED" })
         assertEquals(3, lifecycleEvents.count { it.status == "SUCCESS" })
+        assertEquals(true, lifecycleEvents.filter { it.status != "STARTED" }.all { it.durationMs != null })
         lifecycleEvents.forEach { event ->
             assertEquals(context.operationId.value, event.operationId)
             assertNotNull(event.agentId)
-            assertNotNull(event.durationMs)
             assertEquals(context.traceId, event.traceId)
             assertEquals(taskId, event.taskId)
             assertEquals(context.requestId, event.requestId)

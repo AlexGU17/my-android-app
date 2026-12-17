@@ -15,6 +15,7 @@ import com.horchestra.logging.OperationContext
 import com.horchestra.data.AppDatabase
 import com.horchestra.logging.OperationId
 import com.horchestra.logging.LogEventStatus
+import kotlinx.coroutines.CancellationException
 import com.horchestra.security.SecurityManager
 import org.json.JSONArray
 import org.json.JSONObject
@@ -194,6 +195,18 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
             ).also {
                 agents.updateHeartbeat(agent.id, "ONLINE", System.currentTimeMillis())
             }
+        } catch (cancelled: CancellationException) {
+            agents.updateHeartbeat(agent.id, "OFFLINE", System.currentTimeMillis())
+            runCatching {
+                recorder.recordAgentExecutionLifecycle(
+                    taskId = task.id, agentId = agent.id, executionId = executionId,
+                    action = action, phase = "cancelled", status = LogEventStatus.CANCELLED,
+                    durationMs = (System.currentTimeMillis() - executionStartedAt).coerceAtLeast(0L),
+                    failureType = "CancellationException",
+                    context = fullContext
+                )
+            }
+            throw cancelled
         } catch (error: Exception) {
             agents.updateHeartbeat(agent.id, "OFFLINE", System.currentTimeMillis())
             runCatching {
