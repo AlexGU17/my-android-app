@@ -17,7 +17,8 @@ class ErrorLogRetentionWorker(context: Context, params: WorkerParameters) : Coro
         val db = Room.databaseBuilder(applicationContext, AppDatabase::class.java, "h-orchestra.db")
             .addMigrations(
                 DatabaseModule.MIGRATION_1_2, DatabaseModule.MIGRATION_2_3,
-                DatabaseModule.MIGRATION_3_4, DatabaseModule.MIGRATION_4_5
+                DatabaseModule.MIGRATION_3_4, DatabaseModule.MIGRATION_4_5,
+                DatabaseModule.MIGRATION_5_6
             )
             .build()
         try {
