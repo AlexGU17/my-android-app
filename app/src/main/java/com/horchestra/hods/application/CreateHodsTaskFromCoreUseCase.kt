@@ -5,6 +5,11 @@ import com.horchestra.hods.data.repository.DevelopmentProjectRepository
 import com.horchestra.hods.data.repository.DevelopmentTaskRepository
 import com.horchestra.logging.OperationContext
 import com.horchestra.logging.OperationId
+import com.horchestra.logging.mechanisms.OperationCorrelationLogger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import java.util.UUID
 import javax.inject.Inject
 
 /**
@@ -16,7 +21,8 @@ import javax.inject.Inject
  */
 class CreateHodsTaskFromCoreUseCase @Inject constructor(
     private val projects: DevelopmentProjectRepository,
-    private val tasks: DevelopmentTaskRepository
+    private val tasks: DevelopmentTaskRepository,
+    private val correlationLogger: OperationCorrelationLogger
 ) {
     suspend operator fun invoke(
         operationContext: OperationContext,
@@ -50,14 +56,35 @@ class CreateHodsTaskFromCoreUseCase @Inject constructor(
             }
         }
 
-        return tasks.createTaskFromOperation(
-            operationContext.copy(projectId = projectId),
-            projectId,
-            parentTaskId,
-            title.trim(),
-            description.trim(),
-            priority,
-            executionMode
-        )
+        val correlatedContext = operationContext.copy(projectId = projectId)
+        val handoffId = UUID.randomUUID().toString()
+        // Persist the handoff marker before the HODS task is created. If the
+        // canonical logging sink is unavailable, do not create an untraceable task.
+        correlationLogger.handoff(correlatedContext, "HODS", handoffId)
+        return try {
+            tasks.createTaskFromOperation(
+                correlatedContext,
+                projectId,
+                parentTaskId,
+                title.trim(),
+                description.trim(),
+                priority,
+                executionMode
+            ).also {
+                correlationLogger.returned(correlatedContext, "HODS", true, handoffId)
+            }
+        } catch (cancelled: CancellationException) {
+            withContext(NonCancellable) {
+                correlationLogger.returned(correlatedContext, "HODS", false, handoffId)
+            }
+            throw cancelled
+        } catch (error: Exception) {
+            try {
+                correlationLogger.returned(correlatedContext, "HODS", false, handoffId)
+            } catch (auditFailure: Exception) {
+                error.addSuppressed(auditFailure)
+            }
+            throw error
+        }
     }
 }
