@@ -10,6 +10,7 @@ import com.horchestra.logging.DefaultExceptionSanitizer
 import com.horchestra.logging.OperationId
 import com.horchestra.logging.OperationContext
 import com.horchestra.logging.RoomCentralLoggingManager
+import com.horchestra.logging.mechanisms.SecurityAuditLogger
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -34,7 +35,8 @@ class HodsAuthorizationGateTest {
             .build()
         val sanitizer = DefaultExceptionSanitizer()
         val central = RoomCentralLoggingManager(database.logEventDao(), sanitizer)
-        gate = HodsAuthorizationGate(HodsAuditLogger(database, central, sanitizer))
+        val audit = HodsAuditLogger(database, central, sanitizer)
+        gate = HodsAuthorizationGate(audit, SecurityAuditLogger(audit))
         operationId = OperationId.create()
     }
 
@@ -58,7 +60,7 @@ class HodsAuthorizationGateTest {
         assertEquals("DENIED", audit.authorizationDecision)
         assertEquals(operationId.value, audit.operationId)
         assertEquals("REJECTED", events.single().status)
-        assertEquals("AUTHORIZATION", events.single().category)
+        assertEquals("SECURITY", events.single().category)
     }
 
     @Test
