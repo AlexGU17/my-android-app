@@ -144,9 +144,12 @@ class Orchestrator(
             )
         }
 
-        centralLoggingManager?.let { StreamingLifecycleLogger(it).started(operationContext) }
+        val streamStartedAt = System.currentTimeMillis()
+        safelyRecordMechanism {
+            centralLoggingManager?.let { StreamingLifecycleLogger(it).started(operationContext) }
+        }
         val responses = try {
-            parallelExecutor.executeStreaming(
+            val streamResponses = parallelExecutor.executeStreaming(
                 requests = llmRequests,
                 onDelta = { request, delta ->
                     val model = route.selectedModels.firstOrNull {
@@ -158,29 +161,38 @@ class Orchestrator(
                     // Persist each model as soon as its stream completes.
                     repository.saveModelResponse(requestId, response)
                 }
-            ).also {
+            )
+            safelyRecordMechanism {
                 centralLoggingManager?.let { manager ->
                     StreamingLifecycleLogger(manager).terminal(
-                        operationContext, StreamTerminalState.COMPLETED
+                        operationContext, StreamTerminalState.COMPLETED,
+                        durationMs = System.currentTimeMillis() - streamStartedAt
                     )
                 }
             }
+            streamResponses
         } catch (e: kotlinx.coroutines.CancellationException) {
-            centralLoggingManager?.let { manager ->
-                StreamingLifecycleLogger(manager).terminal(
-                    operationContext, StreamTerminalState.CANCELLED,
-                    reasonCode = "OPERATION_CANCELLED", error = e
-                )
+            safelyRecordMechanism {
+                centralLoggingManager?.let { manager ->
+                    StreamingLifecycleLogger(manager).terminal(
+                        operationContext, StreamTerminalState.CANCELLED,
+                        durationMs = System.currentTimeMillis() - streamStartedAt,
+                        reasonCode = "OPERATION_CANCELLED", error = e
+                    )
+                }
             }
             log(requestId, ErrorCode.CANCELLED, LogLevel.WARNING, "Операция отменена пользователем")
             emitCentralEvent(context, "orchestration.cancelled", "Операция отменена", LogEventStatus.CANCELLED)
             throw e // внешняя отмена передаётся дальше (§12)
         } catch (e: Exception) {
-            centralLoggingManager?.let { manager ->
-                StreamingLifecycleLogger(manager).terminal(
-                    operationContext, StreamTerminalState.FAILED,
-                    reasonCode = "STREAM_EXECUTION_FAILED", error = e
-                )
+            safelyRecordMechanism {
+                centralLoggingManager?.let { manager ->
+                    StreamingLifecycleLogger(manager).terminal(
+                        operationContext, StreamTerminalState.FAILED,
+                        durationMs = System.currentTimeMillis() - streamStartedAt,
+                        reasonCode = "STREAM_EXECUTION_FAILED", error = e
+                    )
+                }
             }
             throw e
         }
@@ -276,7 +288,18 @@ class Orchestrator(
         }
     }
 
-        private suspend fun emitRoutingEvent(context: OrchestrationContext, route: RouteSelection) {
+        /** Diagnostic persistence must not fail the user's orchestration; cancellation still propagates. */
+    private suspend fun safelyRecordMechanism(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // The primary operation remains authoritative when the diagnostics store is unavailable.
+        }
+    }
+
+    private suspend fun emitRoutingEvent(context: OrchestrationContext, route: RouteSelection) {
         try {
             centralLoggingManager?.emit(LogEvent(
                 operationId = context.operationContext.operationId,
