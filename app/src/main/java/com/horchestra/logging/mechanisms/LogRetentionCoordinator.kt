@@ -21,9 +21,10 @@ class LogRetentionCoordinator @Inject constructor(private val dao: LogEventDao) 
             val excess = (count - maxEvents).coerceAtMost(500L).toInt()
             val ids = dao.oldestEventIds(excess)
             if (ids.isEmpty()) break // all remaining records are protected
-            byCapacity += dao.deleteEventsByIds(ids)
+            val removed = dao.deleteEventsByIds(ids)
+            byCapacity += removed
             count = dao.eventCount()
-            if (ids.isEmpty()) break
+            if (removed == 0) break
         }
         dao.recalculateOperationEventCounts()
         val deletedOperations = dao.deleteOrphanOperationsBefore(cutoff)
