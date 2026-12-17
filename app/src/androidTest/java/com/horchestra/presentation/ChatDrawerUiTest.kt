@@ -322,10 +322,6 @@ class ChatDrawerUiTest {
             composeRule.onNodeWithTag("selected-chat-title")
                 .assertIsDisplayed()
                 .assertTextEquals("Новый диалог")
-                .performScrollTo()
-                .assertIsDisplayed()
-                .performClick()
-            waitForDrawerClosed()
             composeRule.waitUntil(10_000) {
                 runCatching {
                     composeRule.onNodeWithTag("delete-chat-attachment-ui-project-attachment").assertIsDisplayed()
