@@ -34,7 +34,7 @@ class ParallelExecutorLoggingTest : BoundedTest() {
         val operationId = OperationId.create()
         val executor = DefaultParallelExecutor(
             SingleProviderManager(provider), RecordingErrorLogManager(), DefaultExceptionSanitizer(),
-            "test", centralLoggingManager = central
+            "test", maxConcurrent = 1, centralLoggingManager = central
         )
         val request = request(provider.providerId).copy(requestId = "attempt-1", operationId = operationId.value)
         val ready = mutableListOf<LLMResponse>()

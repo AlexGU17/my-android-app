@@ -44,8 +44,8 @@ class SecurityAuditLogger(private val central: CentralLoggingManager) {
             errorCode = errorCode,
             attributes = buildMap {
                 put("security_operation", safeOperation)
-                put("secret_kind", safeKind)
-                migratedCount?.let { put("migrated_secret_count", it.coerceAtLeast(0).toString()) }
+                put("credential_provider", safeKind)
+                migratedCount?.let { put("migrated_credential_count", it.coerceAtLeast(0).toString()) }
             }
         ))
     }

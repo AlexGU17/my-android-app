@@ -80,7 +80,7 @@ class AuditedSecurityManagerTest {
         )
         assertEquals(2, events.size)
         assertTrue(events.all { it.eventName == "security.keystore.rotate" })
-        assertTrue(events.last().attributesJson.contains("migrated_secret_count"))
+        assertTrue(events.last().attributesJson.contains("migrated_credential_count"))
     }
 
     private class InMemorySecurityManager : SecurityManager {
