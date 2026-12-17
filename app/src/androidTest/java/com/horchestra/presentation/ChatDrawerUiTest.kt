@@ -220,6 +220,27 @@ class ChatDrawerUiTest {
         }
     }
 
+    /** Runs in the relaunched target app process after the workflow force-stops it. */
+    @Test
+    fun selectedConversationAndMessageAreRestoredInNewProcess() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val entry = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val database = Room.databaseBuilder(context, AppDatabase::class.java, "h-orchestra.db").build()
+        try {
+            val chatId = "ui-process-restart-chat"
+            val savedSelection = context.getSharedPreferences("chat_workspace_state", Context.MODE_PRIVATE)
+                .getString("selected_conversation_id", null)
+            assertEquals(chatId, savedSelection)
+            assertNotNull(database.conversationDao().getById(chatId))
+            assertEquals(
+                "Message must remain after app process restart",
+                database.conversationMessageDao().getForConversation(chatId).single().content
+            )
+        } finally {
+            database.close()
+        }
+    }
+
     @Test
     fun projectRenameDeletePreservesChatAndChatAttachmentCanBeDeletedIndependently() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
