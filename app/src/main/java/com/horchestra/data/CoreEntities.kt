@@ -2,6 +2,7 @@ package com.horchestra.data
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 // Полный список таблиц Room (§23):
@@ -24,7 +25,10 @@ data class ConversationEntity(
     @ColumnInfo(name = "project_id") val projectId: String? = null
 )
 
-@Entity(tableName = "requests")
+@Entity(
+    tableName = "requests",
+    indices = [Index(value = ["conversation_id", "created_at"])]
+)
 data class RequestEntity(
     @PrimaryKey val id: String,
     @ColumnInfo(name = "conversation_id") val conversationId: String,
@@ -46,7 +50,10 @@ data class ProviderEntity(
     // API-ключи хранятся отдельно через SecurityManager/Keystore, не в этой таблице (§25).
 )
 
-@Entity(tableName = "models")
+@Entity(
+    tableName = "models",
+    indices = [Index(value = ["provider_id"])]
+)
 data class ModelEntity(
     @PrimaryKey @ColumnInfo(name = "model_key") val modelKey: String, // providerId:modelId
     @ColumnInfo(name = "provider_id") val providerId: String,
