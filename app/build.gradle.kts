@@ -52,6 +52,11 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
+
+    // MigrationTestHelper loads the checked-in Room v5 schema from androidTest assets.
+    sourceSets {
+        getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    }
 }
 
 // Keep Room schema snapshots under version control for reproducible migrations.
