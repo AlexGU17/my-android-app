@@ -111,7 +111,7 @@ class Orchestrator(
 
         // 3) SemanticRouter — только если эмбеддинги включены и доступны (§6: "если
         // эмбеддинги отключены или недоступны, семантические этапы пропускаются").
-        val semantic = tryClassifySemantic(requestId, effectivePrompt, embeddingConfig)
+        val semantic = tryClassifySemantic(operationContext, effectivePrompt, embeddingConfig)
 
         // 4) HybridRouter — объединяет лексику и семантику; если семантика
         // недоступна, H_c = L_c (§9.6).
@@ -204,10 +204,11 @@ class Orchestrator(
      * HybridRouter сам трактует null как H_c=L_c с fallback_reason (§9.6).
      */
     private suspend fun tryClassifySemantic(
-        requestId: String,
+        operationContext: OperationContext,
         query: String,
         embeddingConfig: EmbeddingConfig
     ): SemanticClassificationResult? {
+        val requestId = requireNotNull(operationContext.requestId) { "Embedding operation context requires request_id" }
         if (!embeddingConfig.enabled || embeddingConfig.mode != com.horchestra.domain.EmbeddingMode.LOCAL) {
             return null
         }
@@ -224,7 +225,7 @@ class Orchestrator(
             if (protoRepo.loadCalibration(modelInfo.embeddingModelId, modelInfo.modelVersion, prototypeSetVersion) == null) {
                 return null
             }
-            val embeddingResult = provider.generateEmbedding(query)
+            val embeddingResult = provider.generateEmbedding(query, operationContext)
             if (embeddingResult.status != com.horchestra.domain.SemanticStatus.OK) {
                 log(requestId, ErrorCode.MODEL_LOAD_ERROR, LogLevel.WARNING, embeddingResult.status.name)
                 return null
