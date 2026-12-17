@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 /**
- * Synthetic migration-chain regression test. The repository archive does not
+ * Synthetic legacy migration-chain regression test. The repository archive does not
  * contain an exported historical Room v1 schema or a v1 database fixture, so this
  * test deliberately does NOT claim to represent a production v1 database. It
  * starts from a Room v5 database and rewinds the migration-managed tables to the
@@ -122,7 +122,8 @@ class LoggingRoomMigrationTest {
                 DatabaseModule.MIGRATION_1_2,
                 DatabaseModule.MIGRATION_2_3,
                 DatabaseModule.MIGRATION_3_4,
-                DatabaseModule.MIGRATION_4_5
+                DatabaseModule.MIGRATION_4_5,
+                DatabaseModule.MIGRATION_5_6
             )
             .allowMainThreadQueries()
             .build()
@@ -241,8 +242,8 @@ class LoggingRoomMigrationTest {
     }
 
     @Test
-    fun syntheticVersionOneToFiveMigrationPreservesRowsAndValidatesRoomSchema() = runBlocking {
-        assertEquals(5, database.openHelper.writableDatabase.version)
+    fun syntheticVersionOneToSixMigrationPreservesRowsAndValidatesRoomSchema() = runBlocking {
+        assertEquals(6, database.openHelper.writableDatabase.version)
 
         assertEquals("Legacy conversation", database.conversationDao().getById("legacy-chat")?.title)
         assertEquals("DeepSeek", database.providerDao().getById("deepseek")?.displayName)
