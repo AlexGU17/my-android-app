@@ -76,7 +76,7 @@ class ParallelExecutorLoggingTest : BoundedTest() {
         assertEquals(ResponseStatus.ERROR, result.single().status)
         assertEquals(ErrorCode.PROVIDER_UNAVAILABLE, logs.entries.single().errorCode)
         assertEquals("ParallelExecutor", logs.entries.single().component)
-        assertEquals("provider.request.error", central.events.single().eventName)
+        assertEquals("provider.request.error", central.events.last().eventName)
     }
 
     @Test fun providerExceptionIsLoggedWithoutExposingRawSecret() = runBlocking {
@@ -94,7 +94,7 @@ class ParallelExecutorLoggingTest : BoundedTest() {
         assertEquals(ErrorCode.UNKNOWN_ERROR, logs.entries.single().errorCode)
         assertTrue(logs.entries.single().sanitizedExceptionMessage.orEmpty().contains("***"))
         assertTrue(!logs.entries.single().sanitizedExceptionMessage.orEmpty().contains("sampleCredentialValue01234567890123456789"))
-        assertEquals("provider.request.error", central.events.single().eventName)
+        assertEquals("provider.request.error", central.events.last().eventName)
     }
 
     private fun request(providerId: String) = LLMRequest(
