@@ -38,37 +38,9 @@ class HOrchestraApplication : Application() {
                 )
                 val logging = entryPoint.centralLoggingManager()
                 val operation = OperationContext.newSystemOperation()
-                logging.emit(LogEvent(
-                    operationId = operation.operationId,
-                    traceId = operation.traceId,
-                    level = LogLevel.INFO,
-                    category = LogEventCategory.LIFECYCLE,
-                    component = "SystemLogger",
-                    eventName = "system.application.started",
-                    message = "H-Orchestra application process started",
-                    status = LogEventStatus.SUCCESS,
-                    attributes = mapOf(
-                        "process_id" to android.os.Process.myPid().toString(),
-                        "android_sdk" to android.os.Build.VERSION.SDK_INT.toString(),
-                        "process_cpu_ms" to android.os.Process.getElapsedCpuTime().toString()
-                    )
-                ))
+                SystemEventLogger(logging).started(operation)
                 val schemaVersion = entryPoint.appDatabase().openHelper.readableDatabase.version
-                logging.emit(LogEvent(
-                    operationId = operation.operationId,
-                    traceId = operation.traceId,
-                    level = LogLevel.INFO,
-                    category = LogEventCategory.STORAGE,
-                    component = "DatabaseLogger",
-                    eventName = "database.opened",
-                    message = "H-Orchestra Room database opened",
-                    status = LogEventStatus.SUCCESS,
-                    attributes = mapOf(
-                        "schema_version" to schemaVersion.toString(),
-                        "database_name" to "h-orchestra.db",
-                        "process_id" to android.os.Process.myPid().toString()
-                    )
-                ))
+                DatabaseEventLogger(logging).opened(operation, "h-orchestra.db", schemaVersion)
             }.onFailure {
                 Log.e(TAG, "Unable to record application startup", it)
             }
