@@ -194,7 +194,7 @@ jobs:
           test -x "$APK_ANALYZER"
           test -x "$APKSIGNER"
           APPLICATION_ID="$("$APK_ANALYZER" manifest application-id "$APK")"
-          test "$APPLICATION_ID" = "app.horchestra" || { echo "Unexpected applicationId: $APPLICATION_ID" >&2; exit 1; }
+          test "$APPLICATION_ID" = "com.horchestra" || { echo "Unexpected applicationId: $APPLICATION_ID" >&2; exit 1; }
           "$APKSIGNER" verify --verbose --print-certs "$APK"
           APK_SHA256="$(sha256sum "$APK" | awk '{print $1}')"
           echo "sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
