@@ -94,8 +94,8 @@ class HodsAuditLoggerTest {
         val events = database.logEventDao().eventsForOperation(operationId.value)
         assertEquals("DENIED", audit.authorizationDecision)
         assertEquals(operationId.value, audit.operationId)
-        assertEquals("AUTHORIZATION", events.single().category)
-        assertEquals("hods.authorization.denied", events.single().eventName)
+        assertEquals("SECURITY", events.single().category)
+        assertEquals("security.git.push.denied", events.single().eventName)
         assertEquals("DENIED", org.json.JSONObject(events.single().attributesJson).getString("authorization_decision"))
         val operation = database.logEventDao().operation(operationId.value)
         assertEquals("STARTED", operation?.status)
@@ -137,7 +137,7 @@ class HodsAuditLoggerTest {
         val audit = database.agentAuditDao().getForTask("task-confirmation").single()
         assertEquals("REQUIRES_CONFIRMATION", audit.authorizationDecision)
         val event = database.logEventDao().eventsForOperation(operationId.value).single()
-        assertEquals("hods.authorization.requires_confirmation", event.eventName)
+        assertEquals("security.git.commit_changes.requires_confirmation", event.eventName)
     }
 
 }

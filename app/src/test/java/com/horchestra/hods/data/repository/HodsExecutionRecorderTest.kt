@@ -96,8 +96,16 @@ class HodsExecutionRecorderTest {
         )
 
         val events = database.logEventDao().eventsForOperation(operationId.value)
-        assertEquals(3, events.size)
-        assertEquals(setOf("CODE_CHANGE", "BUILD", "TEST"), events.map { it.category }.toSet())
+        val businessEvents = events.filter { it.category in setOf("CODE_CHANGE", "BUILD", "TEST") }
+        val storageEvents = events.filter { it.category == "STORAGE" }
+
+        // Successful business writes emit canonical activity events and post-commit DB_* diagnostics.
+        // Both classes must preserve the exact parent OperationContext.
+        assertEquals(6, events.size)
+        assertEquals(3, businessEvents.size)
+        assertEquals(3, storageEvents.size)
+        assertEquals(setOf("CODE_CHANGE", "BUILD", "TEST"), businessEvents.map { it.category }.toSet())
+        assertEquals(setOf("DB_INSERT_BATCH", "DB_UPSERT", "DB_INSERT"), storageEvents.map { it.eventName }.toSet())
         assertEquals(setOf(task.id), events.map { it.taskId }.toSet())
         assertEquals(setOf(context.traceId), events.map { it.traceId }.toSet())
         assertEquals(setOf(context.parentOperationId?.value), events.map { it.parentOperationId }.toSet())
@@ -146,7 +154,8 @@ class HodsExecutionRecorderTest {
         )
 
         assertEquals(coreContext.operationId.value, task.operationId)
-        val event = database.logEventDao().eventsForOperation(coreContext.operationId.value).single()
+        val event = database.logEventDao().eventsForOperation(coreContext.operationId.value)
+            .single { it.eventName == "CORE_HODS_HANDOFF" }
         assertEquals(task.id, event.taskId)
         assertEquals(project.id, event.projectId)
         assertEquals(coreContext.traceId, event.traceId)
@@ -347,7 +356,11 @@ class HodsExecutionRecorderTest {
 
         assertEquals(true, failed)
         assertEquals(0, database.buildExecutionDao().getForTask(task.id).size)
-        assertEquals(0, database.logEventDao().eventCount())
+        assertEquals(1L, database.logEventDao().eventCount())
+        val failureEvent = database.logEventDao().eventsForOperation(operationId.value).single()
+        assertEquals("STORAGE", failureEvent.category)
+        assertEquals("DB_UPSERT", failureEvent.eventName)
+        assertEquals("FAILED", failureEvent.status)
     }
 
     @Test
@@ -383,7 +396,11 @@ class HodsExecutionRecorderTest {
 
         assertEquals(true, failed)
         assertEquals(0, database.testExecutionDao().getForBuild("build-test-rollback").size)
-        assertEquals(0, database.logEventDao().eventCount())
+        assertEquals(1L, database.logEventDao().eventCount())
+        val failureEvent = database.logEventDao().eventsForOperation(operationId.value).single()
+        assertEquals("STORAGE", failureEvent.category)
+        assertEquals("DB_INSERT", failureEvent.eventName)
+        assertEquals("FAILED", failureEvent.status)
     }
 
     @Test
@@ -414,7 +431,11 @@ class HodsExecutionRecorderTest {
 
         assertEquals(true, failed)
         assertEquals(0, database.codeChangeDao().getForTask(task.id).size)
-        assertEquals(0, database.logEventDao().eventCount())
+        assertEquals(1L, database.logEventDao().eventCount())
+        val failureEvent = database.logEventDao().eventsForOperation(operationId.value).single()
+        assertEquals("STORAGE", failureEvent.category)
+        assertEquals("DB_INSERT_BATCH", failureEvent.eventName)
+        assertEquals("FAILED", failureEvent.status)
     }
 
 }
