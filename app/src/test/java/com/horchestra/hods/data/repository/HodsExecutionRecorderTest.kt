@@ -154,13 +154,27 @@ class HodsExecutionRecorderTest {
         )
 
         assertEquals(coreContext.operationId.value, task.operationId)
-        val event = database.logEventDao().eventsForOperation(coreContext.operationId.value)
-            .single { it.eventName == "CORE_HODS_HANDOFF" }
-        assertEquals(task.id, event.taskId)
-        assertEquals(project.id, event.projectId)
-        assertEquals(coreContext.traceId, event.traceId)
-        assertEquals("conversation-core", event.conversationId)
-        assertEquals("request-core", event.requestId)
+        val events = database.logEventDao().eventsForOperation(coreContext.operationId.value)
+        val handoff = events.single { it.eventName == "CORE_HODS_HANDOFF" }
+        val returned = events.single {
+            it.eventName == "HODS_RETURNED" && it.status == "SUCCESS"
+        }
+
+        // Handoff is recorded before task creation, so it must not claim a task ID.
+        assertEquals(null, handoff.taskId)
+        assertEquals(project.id, handoff.projectId)
+        assertEquals(coreContext.traceId, handoff.traceId)
+        assertEquals("conversation-core", handoff.conversationId)
+        assertEquals("request-core", handoff.requestId)
+
+        // The return event is emitted after creation and carries the created task ID.
+        assertEquals(task.id, returned.taskId)
+        assertEquals(task.id, returned.attributes["task_id"])
+        assertEquals(project.id, returned.projectId)
+        assertEquals(coreContext.traceId, returned.traceId)
+        assertEquals("conversation-core", returned.conversationId)
+        assertEquals("request-core", returned.requestId)
+        assertEquals(coreContext.operationId.value, returned.operationId)
     }
 
     @Test

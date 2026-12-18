@@ -70,8 +70,16 @@ class CreateHodsTaskFromCoreUseCase @Inject constructor(
                 description.trim(),
                 priority,
                 executionMode
-            ).also {
-                correlationLogger.returned(correlatedContext, "HODS", true, handoffId)
+            ).also { task ->
+                // The handoff marker is intentionally written before task creation.
+                // Attach the created task identity to the return event so both sides
+                // of the Core -> HODS boundary can be correlated without rewriting history.
+                correlationLogger.returned(
+                    correlatedContext.copy(taskId = task.id),
+                    "HODS",
+                    true,
+                    handoffId
+                )
             }
         } catch (cancelled: CancellationException) {
             withContext(NonCancellable) {
