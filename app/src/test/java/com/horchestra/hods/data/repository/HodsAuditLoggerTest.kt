@@ -11,6 +11,7 @@ import com.horchestra.logging.CentralLoggingManager
 import com.horchestra.logging.LogEvent
 import com.horchestra.logging.OperationId
 import com.horchestra.logging.RoomCentralLoggingManager
+import com.horchestra.logging.mechanisms.SecurityAuditLogger
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -74,7 +75,7 @@ class HodsAuditLoggerTest {
     }
     @Test
     fun deniedAuthorizationIsDurablyAuditedBeforeGateThrows() = runTest {
-        val gate = HodsAuthorizationGate(logger)
+        val gate = HodsAuthorizationGate(logger, SecurityAuditLogger(logger))
         try {
             gate.requireAllowed(
                 operationId = operationId,
@@ -108,9 +109,8 @@ class HodsAuditLoggerTest {
                 throw IllegalStateException("audit storage unavailable")
             }
         }
-        val gate = HodsAuthorizationGate(
-            HodsAuditLogger(database, failingCentral, DefaultExceptionSanitizer())
-        )
+        val failingAuditLogger = HodsAuditLogger(database, failingCentral, DefaultExceptionSanitizer())
+        val gate = HodsAuthorizationGate(failingAuditLogger, SecurityAuditLogger(failingAuditLogger))
         try {
             gate.requireAllowed(
                 operationId, "task-audit-failure", "agent-1",
@@ -125,7 +125,7 @@ class HodsAuditLoggerTest {
 
     @Test
     fun gitWriteAuthorizationRecordsConfirmationRequirementBeforeBlocking() = runTest {
-        val gate = HodsAuthorizationGate(logger)
+        val gate = HodsAuthorizationGate(logger, SecurityAuditLogger(logger))
         val allowed = gate.authorizeGitWrite(
             operationId = operationId,
             taskId = "task-confirmation",

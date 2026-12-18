@@ -10,6 +10,7 @@ import com.horchestra.hods.data.DevelopmentTaskEntity
 import com.horchestra.hods.data.TestExecutionEntity
 import com.horchestra.hods.application.CreateHodsTaskFromCoreUseCase
 import com.horchestra.logging.DefaultExceptionSanitizer
+import com.horchestra.logging.CentralLoggingManager
 import com.horchestra.logging.OperationId
 import com.horchestra.logging.OperationContext
 import com.horchestra.logging.LogEvent
@@ -17,6 +18,10 @@ import com.horchestra.logging.LogEventCategory
 import com.horchestra.logging.LogEventStatus
 import com.horchestra.domain.LogLevel
 import com.horchestra.logging.RoomCentralLoggingManager
+import com.horchestra.logging.mechanisms.DatabaseEventLogger
+import com.horchestra.logging.mechanisms.ExecutionChangeLogger
+import com.horchestra.logging.mechanisms.HodsLifecycleLogger
+import com.horchestra.logging.mechanisms.OperationCorrelationLogger
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -33,6 +38,16 @@ class HodsExecutionRecorderTest {
     private lateinit var recorder: HodsExecutionRecorder
     private var operationId: OperationId = OperationId.create()
 
+    private fun newRecorder(logging: CentralLoggingManager): HodsExecutionRecorder =
+        HodsExecutionRecorder(
+            database,
+            database.developmentTaskDao(),
+            HodsActivityLogger(logging),
+            ExecutionChangeLogger(logging),
+            HodsLifecycleLogger(logging),
+            DatabaseEventLogger(logging)
+        )
+
     @Before
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -40,7 +55,7 @@ class HodsExecutionRecorderTest {
             .allowMainThreadQueries()
             .build()
         val central = RoomCentralLoggingManager(database.logEventDao(), DefaultExceptionSanitizer())
-        recorder = HodsExecutionRecorder(database, database.developmentTaskDao(), HodsActivityLogger(central))
+        recorder = newRecorder(central)
         operationId = OperationId.create()
     }
 
@@ -119,7 +134,7 @@ class HodsExecutionRecorderTest {
             workspacePath = "/workspace", defaultBranch = "main",
             repositoryId = null, executionPolicy = "{}"
         )
-        val useCase = CreateHodsTaskFromCoreUseCase(projects, tasks)
+        val useCase = CreateHodsTaskFromCoreUseCase(projects, tasks, OperationCorrelationLogger(central))
         val coreContext = OperationContext.newUserOperation("conversation-core")
             .forRequest("request-core")
 
@@ -154,7 +169,7 @@ class HodsExecutionRecorderTest {
             OperationId.create().value
         )
         val coreContext = OperationContext.newUserOperation()
-        val useCase = CreateHodsTaskFromCoreUseCase(projects, tasks)
+        val useCase = CreateHodsTaskFromCoreUseCase(projects, tasks, OperationCorrelationLogger(central))
 
         var rejected = false
         try {
@@ -191,7 +206,7 @@ class HodsExecutionRecorderTest {
         )
         database.developmentTaskDao().upsert(legacyParent)
         val coreContext = OperationContext.newUserOperation()
-        val useCase = CreateHodsTaskFromCoreUseCase(projects, tasks)
+        val useCase = CreateHodsTaskFromCoreUseCase(projects, tasks, OperationCorrelationLogger(central))
 
         val child = useCase(
             operationContext = coreContext,
@@ -264,6 +279,45 @@ class HodsExecutionRecorderTest {
         assertEquals(null, operation?.finishedAt)
     }
 
+
+    @Test
+    fun cancellationFromPostCommitDatabaseDiagnosticIsNotSwallowed() = runTest {
+        val task = DevelopmentTaskEntity(
+            id = "task-diagnostic-cancel", projectId = "project-1", parentTaskId = null,
+            title = "Diagnostic cancellation", description = "Post-commit log cancellation",
+            status = "IN_PROGRESS", priority = 1, assignedAgentId = null,
+            executionMode = "SEQUENTIAL", createdAt = 100L, updatedAt = 100L,
+            operationId = operationId.value
+        )
+        database.developmentTaskDao().upsert(task)
+        val base = RoomCentralLoggingManager(database.logEventDao(), DefaultExceptionSanitizer())
+        val cancellingCentral = object : CentralLoggingManager by base {
+            override suspend fun emit(event: LogEvent) {
+                if (event.component == "RoomDatabase" && event.eventName == "DB_INSERT_BATCH") {
+                    throw kotlinx.coroutines.CancellationException("diagnostic cancelled")
+                }
+                base.emit(event)
+            }
+        }
+        val cancellingRecorder = newRecorder(cancellingCentral)
+
+        var cancelled = false
+        try {
+            cancellingRecorder.recordCodeChange(
+                CodeChangeEntity(
+                    "change-diagnostic-cancel", task.id, "Main.kt", "MODIFY",
+                    "diff omitted", "VALIDATED", 110L
+                )
+            )
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            cancelled = true
+        }
+
+        assertEquals(true, cancelled)
+        // The business transaction already committed before the best-effort diagnostic event.
+        assertEquals(1, database.codeChangeDao().getForTask(task.id).size)
+    }
+
     @Test
     fun failedCentralEventRollsBackBuildBusinessRecord() = runTest {
         val task = DevelopmentTaskEntity(
@@ -279,9 +333,7 @@ class HodsExecutionRecorderTest {
                 throw IllegalStateException("event storage unavailable")
             }
         }
-        val failingRecorder = HodsExecutionRecorder(
-            database, database.developmentTaskDao(), HodsActivityLogger(failingCentral)
-        )
+        val failingRecorder = newRecorder(failingCentral)
 
         var failed = false
         try {
@@ -317,9 +369,7 @@ class HodsExecutionRecorderTest {
                 throw IllegalStateException("event storage unavailable")
             }
         }
-        val failingRecorder = HodsExecutionRecorder(
-            database, database.developmentTaskDao(), HodsActivityLogger(failingCentral)
-        )
+        val failingRecorder = newRecorder(failingCentral)
 
         var failed = false
         try {
@@ -351,9 +401,7 @@ class HodsExecutionRecorderTest {
                 throw IllegalStateException("event storage unavailable")
             }
         }
-        val failingRecorder = HodsExecutionRecorder(
-            database, database.developmentTaskDao(), HodsActivityLogger(failingCentral)
-        )
+        val failingRecorder = newRecorder(failingCentral)
 
         var failed = false
         try {

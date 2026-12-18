@@ -87,7 +87,7 @@ class ConfiguredProviderRegistry @Inject constructor(
             ProviderSecrets.QWEN_API_KEY, ManagedProviderType.QWEN)
     }
 
-    suspend fun addGigaChat(authorizationKey: String, modelIds: List<String>, scope: String = "GIGACHAT_API_PERS", endpoint: String = "https://api.giga.chat") {
+    suspend fun addGigaChat(authorizationKey: String, modelIds: List<String>, scope: String = "GIGACHAT_API_PERS", endpoint: String = GigaChatAuthenticationManager.DEFAULT_API_ENDPOINT) {
         require(scope in setOf("GIGACHAT_API_PERS", "GIGACHAT_API_B2B", "GIGACHAT_API_CORP")) { "Недопустимый scope GigaChat." }
         validateCommon("gigachat", endpoint, modelIds.firstOrNull().orEmpty(), authorizationKey)
         val metadata = buildJsonObject { put("type", ManagedProviderType.GIGACHAT.name); put("scope", scope) }.toString()
@@ -347,7 +347,7 @@ class ConfiguredProviderRegistry @Inject constructor(
                 val gigaClient = GigaChatHttpClientFactory.create(gigaChatCertificateStore.openInputStream())
                 val auth = GigaChatAuthenticationManager(
                     gigaClient,
-                    "https://ngw.devices.sberbank.ru:9443/api/v2/oauth", scope, secret
+                    GigaChatAuthenticationManager.DEFAULT_OAUTH_ENDPOINT, scope, secret
                 )
                 GigaChatProvider(config, gigaClient, auth, errorLogManager, exceptionSanitizer, appVersion)
             }

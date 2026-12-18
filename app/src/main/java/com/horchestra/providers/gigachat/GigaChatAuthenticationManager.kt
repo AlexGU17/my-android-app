@@ -229,8 +229,16 @@ class GigaChatAuthenticationManager(
         ).takeIf { it.isNotEmpty() }?.joinToString(";")
     }
 
-    private companion object {
-        const val DEFAULT_TOKEN_TTL_MS = 25 * 60 * 1000L
-        const val TOKEN_EXPIRY_SKEW_MS = 60 * 1000L
+    companion object {
+        /**
+         * GigaChat chat/model REST API uses api.giga.chat, while the OAuth token
+         * exchange remains on the documented ngw.devices.sberbank.ru host.
+         * These are intentionally different endpoints.
+         */
+        const val DEFAULT_API_ENDPOINT = "https://api.giga.chat"
+        const val DEFAULT_OAUTH_ENDPOINT = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
+
+        private const val DEFAULT_TOKEN_TTL_MS = 25 * 60 * 1000L
+        private const val TOKEN_EXPIRY_SKEW_MS = 60 * 1000L
     }
 }

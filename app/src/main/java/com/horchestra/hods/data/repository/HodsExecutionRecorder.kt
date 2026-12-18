@@ -137,11 +137,17 @@ class HodsExecutionRecorder @Inject constructor(
         val startedAt = System.currentTimeMillis()
         return try {
             val result = block()
-            runCatching {
+            try {
                 databaseEventLogger.operation(
                     context, table, action, succeeded = true,
                     durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
                 )
+            } catch (cancelled: CancellationException) {
+                // Never convert coroutine cancellation into a successful recorder return.
+                throw cancelled
+            } catch (_: Exception) {
+                // The business transaction has committed; a diagnostic failure must not
+                // pretend that the committed database write was rolled back.
             }
             result
         } catch (cancelled: CancellationException) {
@@ -153,6 +159,9 @@ class HodsExecutionRecorder @Inject constructor(
                     durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L),
                     error = error
                 )
+            } catch (auditCancelled: CancellationException) {
+                auditCancelled.addSuppressed(error)
+                throw auditCancelled
             } catch (auditFailure: Exception) {
                 error.addSuppressed(auditFailure)
             }
