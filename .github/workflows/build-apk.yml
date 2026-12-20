@@ -194,7 +194,7 @@ jobs:
           test -x "$APK_ANALYZER"
           test -x "$APKSIGNER"
           APPLICATION_ID="$("$APK_ANALYZER" manifest application-id "$APK")"
-          test "$APPLICATION_ID" = "com.horchestra" || { echo "Unexpected applicationId: $APPLICATION_ID" >&2; exit 1; }
+          test "$APPLICATION_ID" = "app.horchestra" || { echo "Unexpected applicationId: $APPLICATION_ID" >&2; exit 1; }
           "$APKSIGNER" verify --verbose --print-certs "$APK"
           APK_SHA256="$(sha256sum "$APK" | awk '{print $1}')"
           echo "sha256=${APK_SHA256}" >> "$GITHUB_OUTPUT"
@@ -584,10 +584,10 @@ jobs:
           adb -s emulator-5554 install -r "$TEST_APK"
 
           # Verify installed packages via package-manager paths, not text matching on a full list.
-          app_path="$(adb -s emulator-5554 shell pm path com.horchestra | tr -d '\r')"
+          app_path="$(adb -s emulator-5554 shell pm path app.horchestra | tr -d '\r')"
           test -n "$app_path"
           printf 'Target APK path: %s\n' "$app_path"
-          test_path="$(adb -s emulator-5554 shell pm path com.horchestra.test | tr -d '\r')"
+          test_path="$(adb -s emulator-5554 shell pm path app.horchestra.test | tr -d '\r')"
           test -n "$test_path"
           printf 'Instrumentation APK path: %s\n' "$test_path"
 
@@ -595,7 +595,7 @@ jobs:
           set +e
           adb -s emulator-5554 shell am instrument -w -r \
             -e class com.horchestra.embedding.RealOnnxRuntimeInstrumentedTest \
-            com.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/real-onnx-instrumentation.log"
+            app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/real-onnx-instrumentation.log"
           instrument_rc=${PIPESTATUS[0]}
           set -e
           echo "Real ONNX instrumentation exit code: $instrument_rc"
@@ -605,15 +605,15 @@ jobs:
           fi
 
           # Verify that model package and app preferences remain in app-private storage.
-          adb -s emulator-5554 shell run-as com.horchestra test -s files/embedding-models/valid-package/model.onnx
-          adb -s emulator-5554 shell pm path com.horchestra >/dev/null
-          adb -s emulator-5554 shell pm path com.horchestra.test >/dev/null
+          adb -s emulator-5554 shell run-as app.horchestra test -s files/embedding-models/valid-package/model.onnx
+          adb -s emulator-5554 shell pm path app.horchestra >/dev/null
+          adb -s emulator-5554 shell pm path app.horchestra.test >/dev/null
 
           echo "Verifying lost Android Keystore key recovery without deleting provider metadata."
           set +e
           adb -s emulator-5554 shell am instrument -w -r \
             -e class com.horchestra.providers.ProviderCredentialRecoveryInstrumentedTest \
-            com.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/provider-credential-recovery-instrumentation.log"
+            app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/provider-credential-recovery-instrumentation.log"
           recovery_rc=${PIPESTATUS[0]}
           set -e
           echo "Provider credential recovery instrumentation exit code: $recovery_rc"
@@ -626,7 +626,7 @@ jobs:
           set +e
           adb -s emulator-5554 shell am instrument -w -r \
             -e class com.horchestra.providers.ProviderRegistryProcessRestartSeedInstrumentedTest \
-            com.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/provider-registry-seed-instrumentation.log"
+            app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/provider-registry-seed-instrumentation.log"
           seed_rc=${PIPESTATUS[0]}
           set -e
           echo "Provider registry seed instrumentation exit code: $seed_rc"
@@ -639,7 +639,7 @@ jobs:
           set +e
           adb -s emulator-5554 shell am instrument -w -r \
             -e class com.horchestra.embedding.ProcessRestartSeedInstrumentedTest \
-            com.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/chat-process-restart-seed-instrumentation.log"
+            app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/chat-process-restart-seed-instrumentation.log"
           chat_seed_rc=${PIPESTATUS[0]}
           set -e
           echo "Chat process-restart seed instrumentation exit code: $chat_seed_rc"
@@ -649,18 +649,18 @@ jobs:
           fi
 
           echo "Launching the target app so a live process exists before force-stop."
-          adb -s emulator-5554 shell am start -W -n com.horchestra/com.horchestra.presentation.MainActivity
+          adb -s emulator-5554 shell am start -W -n app.horchestra/com.horchestra.presentation.MainActivity
           pid_before=""
           for attempt in $(seq 1 30); do
-            pid_before="$(adb -s emulator-5554 shell pidof com.horchestra | tr -d '\r' || true)"
+            pid_before="$(adb -s emulator-5554 shell pidof app.horchestra | tr -d '\r' || true)"
             [[ -n "$pid_before" ]] && break
             sleep 1
           done
           test -n "$pid_before"
           echo "Target process PID before force-stop: $pid_before"
-          adb -s emulator-5554 shell am force-stop com.horchestra
+          adb -s emulator-5554 shell am force-stop app.horchestra
           sleep 2
-          pid_after="$(adb -s emulator-5554 shell pidof com.horchestra | tr -d '\r' || true)"
+          pid_after="$(adb -s emulator-5554 shell pidof app.horchestra | tr -d '\r' || true)"
           test -z "$pid_after"
           echo "Verified target PID $pid_before is gone; launching restoration test in a new process."
 
@@ -668,7 +668,7 @@ jobs:
           adb -s emulator-5554 shell am instrument -w -r \
             -e class com.horchestra.embedding.ChatWorkspaceProcessRestartRestoreInstrumentedTest \
             -e previousPid "$pid_before" \
-            com.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/process-restart-instrumentation.log"
+            app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/process-restart-instrumentation.log"
           restart_rc=${PIPESTATUS[0]}
           set -e
           echo "Process-restart instrumentation exit code: $restart_rc"
@@ -682,7 +682,7 @@ jobs:
           adb -s emulator-5554 shell am instrument -w -r \
             -e class com.horchestra.providers.ProviderRegistryProcessRestartRestoreInstrumentedTest \
             -e previousPid "$pid_before" \
-            com.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/provider-registry-restart-instrumentation.log"
+            app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/provider-registry-restart-instrumentation.log"
           provider_restart_rc=${PIPESTATUS[0]}
           set -e
           echo "Provider registry process-restart instrumentation exit code: $provider_restart_rc"
@@ -695,7 +695,7 @@ jobs:
           set +e
           adb -s emulator-5554 shell am instrument -w -r \
             -e class com.horchestra.data.RoomV5ToV6MigrationTest \
-            com.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/room-v5-v6-migration-instrumentation.log"
+            app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/room-v5-v6-migration-instrumentation.log"
           migration_rc=${PIPESTATUS[0]}
           set -e
           echo "Room v5-to-v6 migration instrumentation exit code: $migration_rc"
@@ -708,7 +708,7 @@ jobs:
           set +e
           adb -s emulator-5554 shell am instrument -w -r \
             -e class com.horchestra.presentation.ChatDrawerUiTest \
-            com.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/chat-drawer-ui-instrumentation.log"
+            app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/chat-drawer-ui-instrumentation.log"
           ui_rc=${PIPESTATUS[0]}
           set -e
           echo "Chat drawer UI instrumentation exit code: $ui_rc"
@@ -721,7 +721,7 @@ jobs:
           set +e
           adb -s emulator-5554 shell am instrument -w -r \
             -e class com.horchestra.data.AppBackupPolicyInstrumentedTest \
-            com.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/app-backup-policy-instrumentation.log"
+            app.horchestra.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$RUNNER_TEMP/horchestra-emulator/app-backup-policy-instrumentation.log"
           backup_rc=${PIPESTATUS[0]}
           set -e
           echo "App backup policy instrumentation exit code: $backup_rc"
