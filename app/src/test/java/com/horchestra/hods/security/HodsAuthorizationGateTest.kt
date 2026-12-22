@@ -10,6 +10,7 @@ import com.horchestra.logging.DefaultExceptionSanitizer
 import com.horchestra.logging.OperationId
 import com.horchestra.logging.OperationContext
 import com.horchestra.logging.RoomCentralLoggingManager
+import java.util.UUID
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -63,13 +64,28 @@ class HodsAuthorizationGateTest {
 
     @Test
     fun explicitConfirmationIsPersistedAndAllowsWrite() = runTest {
-        val allowed = gate.authorizeGitWrite(operationId, "task-2", "git.create_branch", true)
+        val allowed = gate.authorizeGitWrite(
+            operationId, "task-2", "git.create_branch", true, UUID.randomUUID().toString(),
+            OperationContext(operationId = operationId, projectId = "project-2", taskId = "task-2")
+        )
         assertEquals(true, allowed)
         val audit = database.agentAuditDao().getForTask("task-2").single()
         assertEquals("CONFIRMED_BY_USER", audit.authorizationDecision)
         assertEquals(operationId.value, audit.operationId)
         assertEquals(LogLevel.INFO.name, database.logEventDao().eventsForOperation(operationId.value).single().level)
     }
+    @Test
+    fun gitWriteWithoutApprovalIdIsDeniedAndAudited() = runTest {
+        val allowed = gate.authorizeGitWrite(
+            operationId, "task-approval", "git.commit_changes", true, null,
+            OperationContext(operationId = operationId, taskId = "task-approval")
+        )
+        assertEquals(false, allowed)
+        val audit = database.agentAuditDao().getForTask("task-approval").single()
+        assertEquals("DENIED", audit.authorizationDecision)
+        assertEquals("git.commit_changes", audit.operation)
+    }
+
     @Test
     fun deniedDecisionPreservesFullOperationContext() = runTest {
         val parent = OperationId.create()
