@@ -40,7 +40,7 @@ class GigaChatProvider(
 
     override suspend fun buildHttpRequest(request: LLMRequest, accessToken: String?, streaming: Boolean): Request {
         val token = accessToken
-            ?: (authenticationManager as GigaChatAuthenticationManager).refreshAccessToken(providerId)
+            ?: (authenticationManager as GigaChatAuthenticationManager).getOrRefreshAccessToken()
 
         val bodyJson = buildJsonObject {
             put("stream", streaming)
