@@ -94,7 +94,25 @@ jobs:
 
           # PKCS12 is the format of the provisioned .p12 keystore. Check its
           # ASN.1 container header without exposing any contents.
-          if ! od -An -N1 -t x1 "$KEYSTORE_PATH" | grep -Eq '^[[:space:]]*30          {
+          FIRST_BYTE="$(od -An -N1 -t x1 "$KEYSTORE_PATH" | tr -d '[:space:]')"
+          if [[ "$FIRST_BYTE" != "30" ]]; then
+            echo "::error::Signing secret diagnostic: decoded file does not have a PKCS12/ASN.1 DER container header."
+            exit 1
+          fi
+          echo "Signing diagnostic: PKCS12 container header is present."
+
+          if ! keytool -list -storetype PKCS12 -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" >/dev/null 2>"$KEYSTORE_DIAG/store.stderr"; then
+            echo "::error::Signing secret diagnostic: PKCS12 container could not be opened. Check keystore format and HORCHESTRA_KEYSTORE_PASSWORD; secret values were not logged."
+            exit 1
+          fi
+          echo "Signing diagnostic: PKCS12 container opened successfully."
+
+          if ! keytool -list -storetype PKCS12 -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null 2>"$KEYSTORE_DIAG/alias.stderr"; then
+            echo "::error::Signing secret diagnostic: configured alias was not found or could not be read in the PKCS12 keystore. Check HORCHESTRA_KEY_ALIAS."
+            exit 1
+          fi
+          echo "Signing diagnostic: configured alias exists and is readable."
+          {
             echo "HORCHESTRA_KEYSTORE_PATH=$KEYSTORE_PATH"
             echo "HORCHESTRA_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
             echo "HORCHESTRA_KEY_ALIAS=$KEY_ALIAS"
