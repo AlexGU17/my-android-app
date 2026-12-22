@@ -76,7 +76,7 @@ object GigaChatHttpClientFactory {
             certificateFactory.generateCertificates(input).filterIsInstance<X509Certificate>()
         }
         require(additionalCas.isNotEmpty()) { "Дополнительный файл не содержит сертификатов X.509" }
-        additionalCas.forEach(X509Certificate::checkValidity)
+        additionalCas.forEach { it.checkValidity() }
 
         // Системные доверенные сертификаты — через TrustManagerFactory, инициализированный
         // с null KeyStore (по умолчанию загружает системное хранилище Android).
