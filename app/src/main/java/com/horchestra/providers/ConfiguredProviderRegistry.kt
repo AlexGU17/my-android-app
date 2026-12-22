@@ -57,6 +57,9 @@ class ConfiguredProviderRegistry @Inject constructor(
 ) {
     private val restoreMutex = Mutex()
 
+    @Volatile
+    private var restoredInThisProcess = false
+
     suspend fun addOpenAiCompatible(providerId: String, displayName: String, endpoint: String, modelId: String, apiKey: String) {
         validateCommon(providerId, endpoint, modelId, apiKey)
         saveAndRegister(providerId, displayName, endpoint.trim().trimEnd('/'), listOf(modelId.trim()),
@@ -117,7 +120,7 @@ class ConfiguredProviderRegistry @Inject constructor(
     private suspend fun saveAndRegister(
         id: String, name: String, endpoint: String, models: List<String>, secretId: String, secret: String,
         type: ManagedProviderType, metadata: String?, folderId: String? = null
-    ) {
+    ) = restoreMutex.withLock {
         require(models.isNotEmpty() && models.all { it.isNotBlank() }) { "Укажи корректные ID моделей." }
         // Snapshot the previous state so a failed edit cannot destroy a working provider.
         val previousProvider = providerDao.getById(id)
@@ -165,6 +168,16 @@ class ConfiguredProviderRegistry @Inject constructor(
      * credentials or secret identifiers are exposed.
      */
     suspend fun restoreSavedProviders(): ProviderRestoreResult = restoreMutex.withLock {
+        restoreLocked().also { restoredInThisProcess = true }
+    }
+
+    /** Performs startup restoration once per process; the check and restore share one mutex. */
+    suspend fun ensureRestored(): ProviderRestoreResult? = restoreMutex.withLock {
+        if (restoredInThisProcess) null
+        else restoreLocked().also { restoredInThisProcess = true }
+    }
+
+    private suspend fun restoreLocked(): ProviderRestoreResult {
         var restored = 0
         var missingCredentials = 0
         var invalidEntries = 0
@@ -225,7 +238,7 @@ class ConfiguredProviderRegistry @Inject constructor(
 
     suspend fun testConnection(providerId: String): ConnectionResult? = providerManager.testConnection(providerId)
 
-    suspend fun removeProvider(providerId: String) {
+    suspend fun removeProvider(providerId: String) = restoreMutex.withLock {
         val entity = providerDao.getById(providerId)
         val type = entity?.metadataJson?.let { raw ->
             runCatching { ManagedProviderType.valueOf(Json.parseToJsonElement(raw).jsonObject["type"]!!.jsonPrimitive.content) }.getOrNull()
