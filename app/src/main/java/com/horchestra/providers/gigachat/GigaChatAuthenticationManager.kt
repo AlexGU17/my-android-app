@@ -197,6 +197,7 @@ class GigaChatAuthenticationManager(
                         .coerceAtLeast(System.currentTimeMillis())
                     token
                 }
+            }
         } catch (e: AuthException) {
             throw e
         } catch (e: CancellationException) {
@@ -237,7 +238,7 @@ class GigaChatAuthenticationManager(
                 stage = "oauth_response"
             )
         }
-}
+    }
 
     private fun safeOAuthErrorDetail(body: String): String? {
         val fields = runCatching { Json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
