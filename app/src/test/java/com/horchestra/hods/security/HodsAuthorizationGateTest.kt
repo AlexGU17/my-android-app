@@ -64,11 +64,19 @@ class HodsAuthorizationGateTest {
 
     @Test
     fun explicitConfirmationIsPersistedAndAllowsWrite() = runTest {
+        val approvalId = UUID.randomUUID().toString()
+        val context = OperationContext(operationId = operationId, projectId = "project-2", taskId = "task-2")
         val allowed = gate.authorizeGitWrite(
-            operationId, "task-2", "git.create_branch", true, UUID.randomUUID().toString(),
-            OperationContext(operationId = operationId, projectId = "project-2", taskId = "task-2")
+            operationId, "task-2", "git.create_branch", true, approvalId, context
         )
         assertEquals(true, allowed)
+        var replayRejected = false
+        try {
+            gate.authorizeGitWrite(operationId, "task-2", "git.create_branch", true, approvalId, context)
+        } catch (expected: IllegalStateException) {
+            replayRejected = expected.message?.contains("already been consumed") == true
+        }
+        assertEquals(true, replayRejected)
         val audit = database.agentAuditDao().getForTask("task-2").single()
         assertEquals("CONFIRMED_BY_USER", audit.authorizationDecision)
         assertEquals(operationId.value, audit.operationId)
