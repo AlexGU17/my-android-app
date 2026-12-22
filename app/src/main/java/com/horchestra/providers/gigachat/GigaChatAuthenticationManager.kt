@@ -76,7 +76,7 @@ class GigaChatAuthenticationManager(
     }
 
     private suspend fun fetchTokenLocked(): String {
-        try {
+        return try {
             val authKey = try {
                 authorizationKeyProvider()
             } catch (e: ProviderSecrets.SecretNotConfiguredException) {
