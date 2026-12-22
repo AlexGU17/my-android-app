@@ -15,7 +15,7 @@ android {
 
     defaultConfig {
         // Зафиксированное решение проекта: идентификатор устанавливаемого приложения.
-        applicationId = "app.horchestra"
+        applicationId = "com.horchestra"
         minSdk = 35
         targetSdk = 35
         versionCode = 1
