@@ -130,6 +130,22 @@ class HodsAuthorizationGateTest {
     }
 
     @Test
+    fun gitWriteWithoutOperationContextIsDeniedAndAudited() = runTest {
+        val allowed = gate.authorizeGitWrite(
+            operationId,
+            "task-no-context",
+            "git.commit_changes",
+            confirmedByUser = true,
+            approvalId = UUID.randomUUID().toString(),
+            context = null
+        )
+        assertEquals(false, allowed)
+        val audit = database.agentAuditDao().getForTask("task-no-context").single()
+        assertEquals("DENIED", audit.authorizationDecision)
+        assertEquals(operationId.value, audit.operationId)
+    }
+
+    @Test
     fun deniedDecisionPreservesFullOperationContext() = runTest {
         val parent = OperationId.create()
         val context = OperationContext(
