@@ -10,6 +10,8 @@ import com.horchestra.logging.LogEvent
 import com.horchestra.logging.LogEventCategory
 import com.horchestra.logging.LogEventStatus
 import com.horchestra.logging.OperationId
+import com.horchestra.logging.OperationContext
+import java.util.UUID
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -36,13 +38,19 @@ class LoggingGitProviderTest {
         private val failAudit: Boolean = false
     ) : HodsWriteAuthorizer {
         val decisions = mutableListOf<Boolean>()
+        val approvals = mutableListOf<String?>()
+        val contexts = mutableListOf<OperationContext?>()
         override suspend fun authorizeGitWrite(
             operationId: OperationId,
             taskId: String?,
             action: String,
-            confirmedByUser: Boolean
+            confirmedByUser: Boolean,
+            approvalId: String?,
+            context: OperationContext?
         ): Boolean {
             decisions += confirmedByUser
+            approvals += approvalId
+            contexts += context
             if (failAudit) throw IllegalStateException("audit store unavailable")
             return allowed && confirmedByUser
         }
@@ -76,7 +84,9 @@ class LoggingGitProviderTest {
     private fun connection(
         operationId: OperationId = OperationId.create(),
         taskId: String = "task-1",
-        authorizedWriteAction: String? = null
+        authorizedWriteAction: String? = null,
+        operationContext: OperationContext? = null,
+        authorizationApprovalId: String? = null
     ) = GitConnectionConfig(
         connectionId = "connection-1",
         platformType = GitPlatformType.GITHUB,
@@ -84,7 +94,9 @@ class LoggingGitProviderTest {
         credentialSecretId = "secret-reference",
         operationId = operationId.value,
         taskId = taskId,
-        authorizedWriteAction = authorizedWriteAction
+        authorizedWriteAction = authorizedWriteAction,
+        operationContext = operationContext,
+        authorizationApprovalId = authorizationApprovalId
     )
 
     @Test
@@ -135,9 +147,25 @@ class LoggingGitProviderTest {
         val delegate = FakeGitProvider()
         val authorizer = FakeWriteAuthorizer(allowed = true)
         val provider = LoggingGitProvider(delegate, HodsActivityLogger(central), authorizer)
+        val operationId = OperationId.create()
+        val context = OperationContext(
+            operationId = operationId,
+            traceId = "trace-git-write",
+            parentOperationId = OperationId.create(),
+            conversationId = "conversation-git",
+            projectId = "project-1",
+            taskId = "task-1",
+            requestId = "request-git"
+        )
+        val approvalId = UUID.randomUUID().toString()
 
         val result = provider.commitChanges(
-            connection(authorizedWriteAction = "git.commit_changes"),
+            connection(
+                operationId = operationId,
+                authorizedWriteAction = "git.commit_changes",
+                operationContext = context,
+                authorizationApprovalId = approvalId
+            ),
             GitRepositoryRef("owner", "repo"),
             "main",
             listOf(FileChange("README.md", "safe content", FileChangeType.MODIFY)),
@@ -147,8 +175,14 @@ class LoggingGitProviderTest {
         assertTrue(result is GitOperationResult.Success)
         assertEquals(1, delegate.commitCalls)
         assertEquals(listOf(true), authorizer.decisions)
+        assertEquals(listOf(approvalId), authorizer.approvals)
+        assertEquals(listOf(context), authorizer.contexts)
         assertEquals(LogEventCategory.GIT, central.events.single().category)
         assertEquals(LogEventStatus.SUCCESS, central.events.single().status)
+        assertEquals("trace-git-write", central.events.single().traceId)
+        assertEquals("conversation-git", central.events.single().conversationId)
+        assertEquals("project-1", central.events.single().projectId)
+        assertEquals("request-git", central.events.single().requestId)
     }
 
     @Test
