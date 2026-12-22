@@ -75,24 +75,26 @@ class AndroidKeystoreSecurityManager(
     }
 
     override suspend fun getSecret(secretId: String): String? = withContext(Dispatchers.IO) {
-        val stored = secretStore.read(secretId) ?: return@withContext null
-        try {
-            val plainBytes = KeystoreCipher.decrypt(aliasFor(stored.keyVersion), stored.iv, stored.ciphertext)
-            String(plainBytes, Charsets.UTF_8)
-        } catch (e: SecretKeyLostException) {
-            // §25: ключ потерян/инвалидирован — вызывающий код (UI, экран "Безопасность", §27)
-            // должен запросить у пользователя повторный ввод соответствующего API-ключа;
-            // остальная история (диалоги, настройки) не затрагивается.
-            null
+        mutex.withLock {
+            val stored = secretStore.read(secretId) ?: return@withLock null
+            try {
+                val plainBytes = KeystoreCipher.decrypt(aliasFor(stored.keyVersion), stored.iv, stored.ciphertext)
+                String(plainBytes, Charsets.UTF_8)
+            } catch (e: SecretKeyLostException) {
+                // §25: ключ потерян/инвалидирован — вызывающий код (UI, экран "Безопасность", §27)
+                // должен запросить у пользователя повторный ввод соответствующего API-ключа;
+                // остальная история (диалоги, настройки) не затрагивается.
+                null
+            }
         }
     }
 
     override suspend fun deleteSecret(secretId: String) = withContext(Dispatchers.IO) {
-        secretStore.delete(secretId)
+        mutex.withLock { secretStore.delete(secretId) }
     }
 
     override suspend fun hasSecret(secretId: String): Boolean = withContext(Dispatchers.IO) {
-        secretStore.read(secretId) != null
+        mutex.withLock { secretStore.read(secretId) != null }
     }
 
     override suspend fun rotateKey(): KeyRotationResult = withContext(Dispatchers.IO) {
