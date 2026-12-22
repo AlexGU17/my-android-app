@@ -72,7 +72,7 @@ class HodsAuthorizationGateTest {
         assertEquals(true, allowed)
         var replayRejected = false
         try {
-            gate.authorizeGitWrite(operationId, "task-2", "git.create_branch", true, approvalId, context)
+            gate.authorizeGitWrite(operationId, "task-2", "git.create_pull_request", true, approvalId, context)
         } catch (expected: IllegalStateException) {
             replayRejected = expected.message?.contains("already been consumed") == true
         }
