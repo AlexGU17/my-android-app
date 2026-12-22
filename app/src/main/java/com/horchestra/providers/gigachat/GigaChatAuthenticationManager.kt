@@ -4,9 +4,8 @@ import com.horchestra.domain.ErrorCode
 import com.horchestra.providers.AuthException
 import com.horchestra.providers.AuthenticationManager
 import com.horchestra.security.ProviderSecrets
+import com.horchestra.providers.common.runCancellable
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -19,32 +18,63 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.util.UUID
 import java.util.Base64
+import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
 
 /**
  * OAuth2 client_credentials для GigaChat.
  * Секреты и тело ответа никогда не попадают в диагностический журнал.
- * OAuth использует тот же OkHttpClient, что и chat API, включая дополнительный CA.
+ * OAuth использует тот же TLS-набор доверия, что и chat API, но с конечными тайм-аутами.
  */
 class GigaChatAuthenticationManager(
-    private val httpClient: OkHttpClient,
+    httpClient: OkHttpClient,
     private val oauthEndpoint: String,
     private val scope: String,
     private val authorizationKeyProvider: suspend () -> String
 ) : AuthenticationManager {
 
+    private val httpClient = httpClient.newBuilder()
+        .connectTimeout(OAUTH_CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .readTimeout(OAUTH_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .writeTimeout(OAUTH_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .callTimeout(OAUTH_CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        .build()
+
     private val mutex = Mutex()
-    private var cachedToken: String? = null
-    private var expiresAtEpochMs: Long = 0L
+    @Volatile private var cachedToken: String? = null
+    @Volatile private var expiresAtEpochMs: Long = 0L
 
     override fun supports(providerId: String): Boolean = providerId == "gigachat"
 
-    override suspend fun getCachedAccessToken(providerId: String): String? = mutex.withLock {
+    private fun validCachedToken(): String? =
         cachedToken?.takeIf { it.isNotBlank() && System.currentTimeMillis() < expiresAtEpochMs }
+
+    override suspend fun getCachedAccessToken(providerId: String): String? = validCachedToken()
+
+    /** Single-flight initial token acquisition for parallel model requests. */
+    suspend fun getOrRefreshAccessToken(): String {
+        validCachedToken()?.let { return it }
+        return mutex.withLock { validCachedToken() ?: fetchTokenLocked() }
     }
 
-    override suspend fun refreshAccessToken(providerId: String): String = mutex.withLock {
+    /**
+     * Force refresh after 401. Concurrent callers that waited for this mutex
+     * reuse a token produced by the first waiter instead of issuing N OAuth calls.
+     */
+    override suspend fun refreshAccessToken(providerId: String): String {
+        val tokenBeforeWaiting = cachedToken
+        return mutex.withLock {
+            val current = validCachedToken()
+            if (current != null && cachedToken != tokenBeforeWaiting) current
+            else fetchTokenLocked()
+        }
+    }
+
+    private suspend fun fetchTokenLocked(): String {
         try {
             val authKey = try {
                 authorizationKeyProvider()
@@ -95,8 +125,8 @@ class GigaChatAuthenticationManager(
                 .post("scope=${scope.trim().uppercase()}".toRequestBody("application/x-www-form-urlencoded".toMediaType()))
                 .build()
 
-            withContext(Dispatchers.IO) {
-                httpClient.newCall(request).execute().use { response ->
+            httpClient.newCall(request).runCancellable { call ->
+                call.execute().use { response ->
                     if (!response.isSuccessful) {
                         val errorBody = response.body?.string().orEmpty()
                         val code = when (response.code) {
@@ -167,11 +197,31 @@ class GigaChatAuthenticationManager(
                         .coerceAtLeast(System.currentTimeMillis())
                     token
                 }
-            }
         } catch (e: AuthException) {
             throw e
         } catch (e: CancellationException) {
             throw e
+        } catch (e: SSLHandshakeException) {
+            throw AuthException(
+                ErrorCode.PROVIDER_UNAVAILABLE,
+                "GigaChat OAuth TLS trust failed",
+                e,
+                stage = "oauth_tls_trust"
+            )
+        } catch (e: SSLPeerUnverifiedException) {
+            throw AuthException(
+                ErrorCode.PROVIDER_UNAVAILABLE,
+                "GigaChat OAuth TLS peer verification failed",
+                e,
+                stage = "oauth_tls_trust"
+            )
+        } catch (e: InterruptedIOException) {
+            throw AuthException(
+                ErrorCode.TIMEOUT,
+                "GigaChat OAuth request timed out",
+                e,
+                stage = "oauth_timeout"
+            )
         } catch (e: IOException) {
             throw AuthException(
                 ErrorCode.NETWORK_ERROR,
@@ -187,7 +237,7 @@ class GigaChatAuthenticationManager(
                 stage = "oauth_response"
             )
         }
-    }
+}
 
     private fun safeOAuthErrorDetail(body: String): String? {
         val fields = runCatching { Json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
@@ -224,5 +274,8 @@ class GigaChatAuthenticationManager(
     private companion object {
         const val DEFAULT_TOKEN_TTL_MS = 25 * 60 * 1000L
         const val TOKEN_EXPIRY_SKEW_MS = 60 * 1000L
+        const val OAUTH_CONNECT_TIMEOUT_SECONDS = 10L
+        const val OAUTH_READ_TIMEOUT_SECONDS = 30L
+        const val OAUTH_CALL_TIMEOUT_SECONDS = 40L
     }
 }
