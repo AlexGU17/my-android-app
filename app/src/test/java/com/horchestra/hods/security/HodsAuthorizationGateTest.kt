@@ -95,6 +95,25 @@ class HodsAuthorizationGateTest {
     }
 
     @Test
+    fun mismatchedGitContextIsDeniedAndAuditedAgainstCanonicalOperation() = runTest {
+        val otherOperation = OperationId.create()
+        val allowed = gate.authorizeGitWrite(
+            operationId,
+            "task-context-mismatch",
+            "git.commit_changes",
+            confirmedByUser = true,
+            approvalId = UUID.randomUUID().toString(),
+            context = OperationContext(operationId = otherOperation, taskId = "task-context-mismatch")
+        )
+        assertEquals(false, allowed)
+        val audit = database.agentAuditDao().getForTask("task-context-mismatch").single()
+        assertEquals("DENIED", audit.authorizationDecision)
+        assertEquals(operationId.value, audit.operationId)
+        val event = database.logEventDao().eventsForOperation(operationId.value).single()
+        assertEquals(operationId.value, event.traceId)
+    }
+
+    @Test
     fun deniedDecisionPreservesFullOperationContext() = runTest {
         val parent = OperationId.create()
         val context = OperationContext(
