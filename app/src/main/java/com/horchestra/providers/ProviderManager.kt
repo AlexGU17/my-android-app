@@ -64,11 +64,13 @@ class DefaultModelManager(
     override suspend fun refreshModels(providerId: String): List<ModelInfo> {
         val provider = providerManager.get(providerId) ?: return emptyList()
         val models = provider.getModels()
-        cache[providerId] = models
+        synchronized(this) { cache[providerId] = models }
         return models
     }
 
+    @Synchronized
     override fun getCachedModels(providerId: String): List<ModelInfo> = cache[providerId].orEmpty()
 
+    @Synchronized
     override fun getAllCachedModels(): List<ModelInfo> = cache.values.flatten()
 }
