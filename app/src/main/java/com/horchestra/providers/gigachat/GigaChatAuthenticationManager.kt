@@ -45,13 +45,13 @@ class GigaChatAuthenticationManager(
         .build()
 
     private val mutex = Mutex()
-    @Volatile private var cachedToken: String? = null
-    @Volatile private var expiresAtEpochMs: Long = 0L
+    private data class CachedToken(val value: String, val expiresAtEpochMs: Long)
+    @Volatile private var cache: CachedToken? = null
 
     override fun supports(providerId: String): Boolean = providerId == "gigachat"
 
     private fun validCachedToken(): String? =
-        cachedToken?.takeIf { it.isNotBlank() && System.currentTimeMillis() < expiresAtEpochMs }
+        cache?.takeIf { it.value.isNotBlank() && System.currentTimeMillis() < it.expiresAtEpochMs }?.value
 
     override suspend fun getCachedAccessToken(providerId: String): String? = validCachedToken()
 
@@ -66,11 +66,12 @@ class GigaChatAuthenticationManager(
      * reuse a token produced by the first waiter instead of issuing N OAuth calls.
      */
     override suspend fun refreshAccessToken(providerId: String): String {
-        val tokenBeforeWaiting = cachedToken
+        val tokenBeforeWaiting = cache
         return mutex.withLock {
-            val current = validCachedToken()
-            if (current != null && cachedToken != tokenBeforeWaiting) current
-            else fetchTokenLocked()
+            val current = cache
+            if (current != null && current !== tokenBeforeWaiting &&
+                System.currentTimeMillis() < current.expiresAtEpochMs
+            ) current.value else fetchTokenLocked()
         }
     }
 
@@ -192,9 +193,11 @@ class GigaChatAuthenticationManager(
                         else -> expiresAtRaw
                     }
                     // Refresh one minute before expiry to avoid racing the provider's token clock.
-                    cachedToken = token
-                    expiresAtEpochMs = (expiresAt - TOKEN_EXPIRY_SKEW_MS)
-                        .coerceAtLeast(System.currentTimeMillis())
+                    cache = CachedToken(
+                        value = token,
+                        expiresAtEpochMs = (expiresAt - TOKEN_EXPIRY_SKEW_MS)
+                            .coerceAtLeast(System.currentTimeMillis())
+                    )
                     token
                 }
             }
