@@ -72,9 +72,11 @@ object GigaChatHttpClientFactory {
         additionalCaCertInputStream: InputStream
     ): Pair<SSLSocketFactory, X509TrustManager> {
         val certificateFactory = CertificateFactory.getInstance("X.509")
-        val additionalCa = additionalCaCertInputStream.use {
-            certificateFactory.generateCertificate(it) as X509Certificate
+        val additionalCas = additionalCaCertInputStream.use { input ->
+            certificateFactory.generateCertificates(input).filterIsInstance<X509Certificate>()
         }
+        require(additionalCas.isNotEmpty()) { "Дополнительный файл не содержит сертификатов X.509" }
+        additionalCas.forEach(X509Certificate::checkValidity)
 
         // Системные доверенные сертификаты — через TrustManagerFactory, инициализированный
         // с null KeyStore (по умолчанию загружает системное хранилище Android).
@@ -90,7 +92,9 @@ object GigaChatHttpClientFactory {
         systemTrustManager.acceptedIssuers.forEachIndexed { index, cert ->
             combinedKeyStore.setCertificateEntry("system_$index", cert)
         }
-        combinedKeyStore.setCertificateEntry("mincifry_russian_trusted_root_ca", additionalCa)
+        additionalCas.forEachIndexed { index, certificate ->
+            combinedKeyStore.setCertificateEntry("additional_ca_$index", certificate)
+        }
 
         val combinedTrustManagerFactory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
         combinedTrustManagerFactory.init(combinedKeyStore)
