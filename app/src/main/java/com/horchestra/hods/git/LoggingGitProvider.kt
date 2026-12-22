@@ -112,11 +112,7 @@ class LoggingGitProvider(
             action = action,
             confirmedByUser = connection.authorizedWriteAction == action,
             approvalId = connection.authorizationApprovalId,
-            context = connection.operationContext?.also {
-                require(it.operationId == OperationId.parse(connection.operationId)) {
-                    "Git OperationContext does not match connection operation_id"
-                }
-            }
+            context = connection.operationContext
         )
 
     private suspend fun <T> logged(
