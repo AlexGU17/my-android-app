@@ -10,6 +10,7 @@ import com.horchestra.logging.DefaultExceptionSanitizer
 import com.horchestra.logging.CentralLoggingManager
 import com.horchestra.logging.LogEvent
 import com.horchestra.logging.OperationId
+import com.horchestra.logging.OperationContext
 import com.horchestra.logging.RoomCentralLoggingManager
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -130,7 +131,12 @@ class HodsAuditLoggerTest {
             operationId = operationId,
             taskId = "task-confirmation",
             action = "git.commit_changes",
-            confirmedByUser = false
+            confirmedByUser = false,
+            approvalId = null,
+            context = OperationContext(
+                operationId = operationId,
+                taskId = "task-confirmation"
+            )
         )
 
         assertFalse(allowed)
