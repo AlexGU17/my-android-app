@@ -72,10 +72,12 @@ class HodsAuditLogger(
         database.withTransaction {
             // A Git approval identifier is a one-time capability. Check and
             // persist it in the same Room transaction to prevent replay races.
-            if (safeEntry.authorizationDecision == "CONFIRMED_BY_USER" &&
-                safeEntry.parametersSummary?.startsWith("approval_id=") == true
-            ) {
-                check(!database.agentAuditDao().hasConfirmedApproval(safeEntry.parametersSummary)) {
+            val approvalId = safeEntry.parametersSummary
+                ?.substringAfter("approval_id=", "")
+                ?.substringBefore(';')
+                ?.takeIf { it.isNotBlank() }
+            if (safeEntry.authorizationDecision == "CONFIRMED_BY_USER" && approvalId != null) {
+                check(!database.agentAuditDao().hasConfirmedApprovalId(approvalId)) {
                     "HODS approval identifier has already been consumed"
                 }
             }
