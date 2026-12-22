@@ -72,10 +72,8 @@ class HodsAuthorizationGate(
         context: OperationContext?
     ): Boolean {
         val validApproval = approvalId?.let { runCatching { UUID.fromString(it) }.isSuccess } == true
-        val approved = confirmedByUser && validApproval
-        require(context == null || context.operationId == operationId) {
-            "Git authorization OperationContext does not match operation_id"
-        }
+        val contextMatches = context == null || context.operationId == operationId
+        val approved = confirmedByUser && validApproval && contextMatches
         recordDecision(
             operationId = operationId,
             taskId = taskId,
@@ -84,15 +82,16 @@ class HodsAuthorizationGate(
             safeParametersSummary = approvalId?.let { "approval_id=$it" },
             decision = when {
                 approved -> Decision.CONFIRMED_BY_USER
-                confirmedByUser -> Decision.DENIED
+                confirmedByUser || !contextMatches -> Decision.DENIED
                 else -> Decision.REQUIRES_CONFIRMATION
             },
             safeReason = when {
+                !contextMatches -> "OperationContext не соответствует operation_id; запись Git запрещена"
                 approved -> "Пользователь подтвердил конкретную операцию записи Git"
                 confirmedByUser -> "Идентификатор подтверждения отсутствует или некорректен"
                 else -> "Операция записи Git заблокирована до подтверждения пользователя"
             },
-            context = context
+            context = context.takeIf { contextMatches }
         )
         return approved
     }
