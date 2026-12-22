@@ -110,7 +110,13 @@ class LoggingGitProvider(
             operationId = OperationId.parse(connection.operationId),
             taskId = connection.taskId,
             action = action,
-            confirmedByUser = connection.authorizedWriteAction == action
+            confirmedByUser = connection.authorizedWriteAction == action,
+            approvalId = connection.authorizationApprovalId,
+            context = connection.operationContext?.also {
+                require(it.operationId == OperationId.parse(connection.operationId)) {
+                    "Git OperationContext does not match connection operation_id"
+                }
+            }
         )
 
     private suspend fun <T> logged(
@@ -150,7 +156,12 @@ class LoggingGitProvider(
                 "${connection.connectionId}:${action}:${System.nanoTime()}",
                 action,
                 success,
-                summary
+                summary,
+                connection.operationContext?.also {
+                    require(it.operationId == OperationId.parse(connection.operationId)) {
+                        "Git OperationContext does not match connection operation_id"
+                    }
+                }
             )
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
