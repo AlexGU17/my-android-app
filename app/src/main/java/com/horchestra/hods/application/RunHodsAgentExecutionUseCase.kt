@@ -146,7 +146,10 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
             taskId = task.id,
             agentId = agent.id,
             action = "agent.execute.$action",
-            safeParametersSummary = buildString { append("typed_action=$action"); approvalId?.let { append("; approval_id=$it") } },
+            safeParametersSummary = buildString {
+                approvalId?.let { append("approval_id=$it; ") }
+                append("typed_action=$action")
+            },
             decision = decision,
             safeReason = when {
                 !policyAllowed -> "Действие отсутствует в execution policy проекта"
