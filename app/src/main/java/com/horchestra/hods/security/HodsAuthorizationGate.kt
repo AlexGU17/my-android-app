@@ -12,7 +12,9 @@ interface HodsWriteAuthorizer {
         operationId: OperationId,
         taskId: String?,
         action: String,
-        confirmedByUser: Boolean
+        confirmedByUser: Boolean,
+        approvalId: String?,
+        context: OperationContext?
     ): Boolean
 }
 
@@ -65,22 +67,34 @@ class HodsAuthorizationGate(
         operationId: OperationId,
         taskId: String?,
         action: String,
-        confirmedByUser: Boolean
+        confirmedByUser: Boolean,
+        approvalId: String?,
+        context: OperationContext?
     ): Boolean {
+        val validApproval = approvalId?.let { runCatching { UUID.fromString(it) }.isSuccess } == true
+        val approved = confirmedByUser && validApproval
+        require(context == null || context.operationId == operationId) {
+            "Git authorization OperationContext does not match operation_id"
+        }
         recordDecision(
             operationId = operationId,
             taskId = taskId,
             agentId = null,
             action = action,
-            safeParametersSummary = null,
-            decision = if (confirmedByUser) Decision.CONFIRMED_BY_USER else Decision.REQUIRES_CONFIRMATION,
-            safeReason = if (confirmedByUser) {
-                "Пользователь подтвердил конкретную операцию записи Git"
-            } else {
-                "Операция записи Git заблокирована до подтверждения пользователя"
-            }
+            safeParametersSummary = approvalId?.let { "approval_id=$it" },
+            decision = when {
+                approved -> Decision.CONFIRMED_BY_USER
+                confirmedByUser -> Decision.DENIED
+                else -> Decision.REQUIRES_CONFIRMATION
+            },
+            safeReason = when {
+                approved -> "Пользователь подтвердил конкретную операцию записи Git"
+                confirmedByUser -> "Идентификатор подтверждения отсутствует или некорректен"
+                else -> "Операция записи Git заблокирована до подтверждения пользователя"
+            },
+            context = context
         )
-        return confirmedByUser
+        return approved
     }
 
     suspend fun requireAllowed(
