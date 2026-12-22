@@ -224,7 +224,7 @@ class ConfiguredProviderRegistry @Inject constructor(
             }
         }
 
-        ProviderRestoreResult(
+        return ProviderRestoreResult(
             restored = restored,
             missingCredentials = missingCredentials,
             invalidEntries = invalidEntries,
