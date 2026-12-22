@@ -22,6 +22,7 @@ import kotlinx.coroutines.coroutineScope
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -67,6 +68,11 @@ class ConfiguredProviderRegistryTest : BoundedTest() {
         )
         assertNotNull(manager.get("test-provider"))
         assertTrue(security.hasSecret(ProviderSecrets.openAiCompatibleSecretId("test-provider")))
+        val persistedProvider = db.providerDao().getById("test-provider")
+        assertNotNull(persistedProvider)
+        assertFalse(persistedProvider.toString().contains("nonProductionTestKey"))
+        assertFalse(persistedProvider?.metadataJson.orEmpty().contains("nonProductionTestKey"))
+        assertFalse(db.modelDao().getForProvider("test-provider").toString().contains("nonProductionTestKey"))
 
         db.close()
         db = openDatabase()
