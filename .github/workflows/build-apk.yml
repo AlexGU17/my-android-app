@@ -125,15 +125,19 @@ jobs:
           if ! keytool -list -storetype PKCS12 -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" \
               >"$KEYSTORE_DIAG/store.stdout" 2>"$KEYSTORE_DIAG/store.stderr"; then
             CLASSIFICATION="other"
-            if grep -Eiq 'mac invalid|keystore password was incorrect|password is incorrect|integrity check failed|failed to decrypt|unrecoverablekeyexception' "$KEYSTORE_DIAG/store.stderr"; then
-              CLASSIFICATION="mac_or_password"
-            elif grep -Eiq 'eofexception|truncated|not enough data|derinputstream|getlength\(\)|tag number|corrupt|malformed|parse error' "$KEYSTORE_DIAG/store.stderr"; then
+            # Sun/Oracle keytool may print its failure message to stdout rather
+            # than stderr. Classify both streams; never echo either raw stream.
+            if grep -Eiq 'keystore password was incorrect|password is incorrect' "$KEYSTORE_DIAG/store.stdout" "$KEYSTORE_DIAG/store.stderr"; then
+              CLASSIFICATION="store_password_rejected"
+            elif grep -Eiq 'mac invalid|integrity check failed|failed to decrypt|unrecoverablekeyexception' "$KEYSTORE_DIAG/store.stdout" "$KEYSTORE_DIAG/store.stderr"; then
+              CLASSIFICATION="pkcs12_integrity_or_password_rejected"
+            elif grep -Eiq 'eofexception|truncated|not enough data|derinputstream|getlength\(\)|tag number|corrupt|malformed|parse error' "$KEYSTORE_DIAG/store.stdout" "$KEYSTORE_DIAG/store.stderr"; then
               CLASSIFICATION="damaged_container"
-            elif grep -Eiq 'nosuchalgorithm|unsupported.*(algorithm|pbe)|algorithm.*(not available|unsupported)|cannot find.*provider|parsealgparameters' "$KEYSTORE_DIAG/store.stderr"; then
+            elif grep -Eiq 'nosuchalgorithm|unsupported.*(algorithm|pbe)|algorithm.*(not available|unsupported)|cannot find.*provider|parsealgparameters' "$KEYSTORE_DIAG/store.stdout" "$KEYSTORE_DIAG/store.stderr"; then
               CLASSIFICATION="algorithm_incompatibility"
             fi
             echo "classification=$CLASSIFICATION" >> "$KEYSTORE_DIAG/summary.txt"
-            echo "::error::PKCS12 open failed; safe classification: $CLASSIFICATION. Detailed stderr is in the restricted-retention diagnostic artifact."
+            echo "::error::PKCS12 open failed; safe classification: $CLASSIFICATION. Details are retained in the short-lived diagnostic artifact."
             exit 1
           fi
           echo "PKCS12 open succeeded."
