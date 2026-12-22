@@ -72,10 +72,9 @@ class HodsAuthorizationGate(
         context: OperationContext?
     ): Boolean {
         val validApproval = approvalId?.let { runCatching { UUID.fromString(it) }.isSuccess } == true
-        val contextMatches = context == null || (
+        val contextMatches = context != null &&
             context.operationId == operationId &&
-                (taskId == null || context.taskId == null || context.taskId == taskId)
-        )
+            (taskId == null || context.taskId == null || context.taskId == taskId)
         val approved = confirmedByUser && validApproval && contextMatches
         recordDecision(
             operationId = operationId,
