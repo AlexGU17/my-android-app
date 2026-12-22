@@ -69,8 +69,9 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
             taskId = task.id,
             requestId = canonicalPersistedOperation?.requestId
         )
+        val taskContextMismatch = operationContext.taskId != null && operationContext.taskId != task.id
         if (task.operationId.isNullOrBlank() || suppliedOperationId != canonicalOperationId ||
-            runCatching { OperationId.parse(task.operationId.orEmpty()) }.isFailure) {
+            runCatching { OperationId.parse(task.operationId.orEmpty()) }.isFailure || taskContextMismatch) {
             authorization.recordDecision(
                 operationId = canonicalOperationId,
                 taskId = task.id,
@@ -78,10 +79,10 @@ class RunHodsAgentExecutionUseCase @Inject constructor(
                 action = "agent.execute.$action",
                 safeParametersSummary = "typed_action=$action",
                 decision = HodsAuthorizationGate.Decision.DENIED,
-                safeReason = if (task.operationId.isNullOrBlank()) {
-                    "У задачи отсутствует канонический operation_id"
-                } else {
-                    "Core OperationContext operation_id не совпадает с HODS task operation_id"
+                safeReason = when {
+                    task.operationId.isNullOrBlank() -> "У задачи отсутствует канонический operation_id"
+                    taskContextMismatch -> "Core OperationContext task_id не совпадает с HODS task"
+                    else -> "Core OperationContext operation_id не совпадает с HODS task operation_id"
                 },
                 context = canonicalContext
             )
