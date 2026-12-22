@@ -57,7 +57,14 @@ abstract class BaseHttpLLMProvider(
         }.getOrNull()
     }
 
-    override suspend fun sendRequestStreaming(request: LLMRequest, onDelta: suspend (String) -> Unit): LLMResponse {
+    override suspend fun sendRequestStreaming(request: LLMRequest, onDelta: suspend (String) -> Unit): LLMResponse =
+        streamOnce(request, onDelta, tokenAlreadyRefreshed = false)
+
+    private suspend fun streamOnce(
+        request: LLMRequest,
+        onDelta: suspend (String) -> Unit,
+        tokenAlreadyRefreshed: Boolean
+    ): LLMResponse {
         val validated = try { ParameterValidator.validate(request, config.supportedParameterRanges) }
         catch (e: ParameterValidationException) {
             log(ErrorCode.INVALID_REQUEST, LogLevel.WARNING, request.requestId, e.message)
@@ -139,10 +146,34 @@ abstract class BaseHttpLLMProvider(
             log(ErrorCode.AUTH_ERROR, LogLevel.ERROR, validated.requestId, "stage=provider_credentials", e::class.simpleName)
             return LLMResponse(validated.requestId, providerId, validated.modelId, ResponseStatus.ERROR, errorCode = ErrorCode.AUTH_ERROR)
         } catch (e: StreamingHttpException) {
+            val auth = authenticationManager
+            if (e.statusCode == 401 && !tokenAlreadyRefreshed && auth != null && auth.supports(providerId)) {
+                try {
+                    auth.refreshAccessToken(providerId)
+                    return streamOnce(validated, onDelta, tokenAlreadyRefreshed = true)
+                } catch (refreshError: AuthException) {
+                    log(ErrorCode.AUTH_ERROR, LogLevel.ERROR, validated.requestId,
+                        refreshError.diagnosticMessage, refreshError::class.simpleName, stage = refreshError.stage)
+                    return LLMResponse(validated.requestId, providerId, validated.modelId,
+                        ResponseStatus.ERROR, errorCode = ErrorCode.AUTH_ERROR)
+                }
+            }
             val code = when (e.statusCode) { 401, 403 -> ErrorCode.AUTH_ERROR; 429 -> ErrorCode.RATE_LIMITED; else -> ErrorCode.PROVIDER_UNAVAILABLE }
             log(code, LogLevel.ERROR, validated.requestId, "HTTP ${e.statusCode}")
             return LLMResponse(validated.requestId, providerId, validated.modelId,
                 if (e.statusCode == 429) ResponseStatus.RATE_LIMITED else ResponseStatus.ERROR, errorCode = code)
+        } catch (e: javax.net.ssl.SSLHandshakeException) {
+            call?.cancel()
+            log(ErrorCode.PROVIDER_UNAVAILABLE, LogLevel.ERROR, validated.requestId,
+                "stage=stream_tls_trust", e::class.simpleName, stage = "stream_tls_trust", cause = e)
+            return LLMResponse(validated.requestId, providerId, validated.modelId,
+                ResponseStatus.ERROR, errorCode = ErrorCode.PROVIDER_UNAVAILABLE)
+        } catch (e: javax.net.ssl.SSLPeerUnverifiedException) {
+            call?.cancel()
+            log(ErrorCode.PROVIDER_UNAVAILABLE, LogLevel.ERROR, validated.requestId,
+                "stage=stream_tls_trust", e::class.simpleName, stage = "stream_tls_trust", cause = e)
+            return LLMResponse(validated.requestId, providerId, validated.modelId,
+                ResponseStatus.ERROR, errorCode = ErrorCode.PROVIDER_UNAVAILABLE)
         } catch (e: Exception) {
             call?.cancel()
             log(ErrorCode.NETWORK_ERROR, LogLevel.ERROR, validated.requestId, e.message)
@@ -313,6 +344,11 @@ abstract class BaseHttpLLMProvider(
     companion object {
         fun defaultHttpClient(connectTimeoutSeconds: Long = 10): OkHttpClient =
             OkHttpClient.Builder().connectTimeout(connectTimeoutSeconds, TimeUnit.SECONDS)
-                .readTimeout(0, TimeUnit.SECONDS).build()
+                .readTimeout(SOCKET_READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .writeTimeout(SOCKET_WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .build()
+
+        const val SOCKET_READ_TIMEOUT_SECONDS = 120L
+        const val SOCKET_WRITE_TIMEOUT_SECONDS = 30L
     }
 }
