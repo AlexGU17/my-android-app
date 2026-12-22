@@ -39,7 +39,7 @@ class GigaChatCertificateStore @Inject constructor(
             .generateCertificates(ByteArrayInputStream(bytes))
             .filterIsInstance<X509Certificate>()
         require(certificates.isNotEmpty()) { "Файл не содержит сертификатов X.509." }
-        certificates.forEach(X509Certificate::checkValidity)
+        certificates.forEach { it.checkValidity() }
 
         val target = certificateFile
         val temporary = File(context.filesDir, "$CERTIFICATE_FILE_NAME.tmp")
