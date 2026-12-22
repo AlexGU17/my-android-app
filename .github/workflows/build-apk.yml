@@ -72,46 +72,104 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "$KEYSTORE_BASE64" || -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
-            echo "Required stable signing secrets are missing. Refusing to publish an APK signed with an ephemeral CI debug key." >&2
-            exit 1
-          fi
           KEYSTORE_PATH="$RUNNER_TEMP/horchestra-stable-signing.p12"
           KEYSTORE_DIAG="$RUNNER_TEMP/horchestra-keystore-diagnostics"
+          EXPECTED_KEYSTORE_SHA256="01359765fc29bd9e1c5fdc05200d756d406986ad327fa1bd40b3e6c6b23e11aa"
+          EXPECTED_CERT_SHA256="2E:FC:4C:07:2B:5A:37:19:62:85:E9:73:02:83:39:BD:06:F1:64:45:58:C1:80:41:9D:18:7A:0D:B8:F2:AA:22"
           mkdir -p "$KEYSTORE_DIAG"
+          chmod 700 "$KEYSTORE_DIAG"
+          printf '%s\n' "diagnostic_started=true" > "$KEYSTORE_DIAG/summary.txt"
 
-          # Decode separately so malformed/empty Base64 is distinguishable from
-          # an invalid PKCS12 container. Never print secret values or file bytes.
+          if [[ -z "$KEYSTORE_BASE64" || -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
+            echo "Required stable signing secrets are missing. Refusing to publish an APK signed with an ephemeral CI debug key." >&2
+            echo "classification=missing_required_secret" >> "$KEYSTORE_DIAG/summary.txt"
+            exit 1
+          fi
+
+          # Decode separately; never print secret values or keystore bytes.
           if ! printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH" 2>"$KEYSTORE_DIAG/base64.stderr"; then
-            echo "::error::Signing secret diagnostic: HORCHESTRA_KEYSTORE_BASE64 is not valid Base64."
+            echo "::error::Signing diagnostic: Base64 decoding failed."
+            echo "classification=invalid_base64" >> "$KEYSTORE_DIAG/summary.txt"
             exit 1
           fi
           if [[ ! -s "$KEYSTORE_PATH" ]]; then
-            echo "::error::Signing secret diagnostic: Base64 decoding succeeded but produced an empty keystore file."
+            echo "::error::Signing diagnostic: decoded keystore is empty."
+            echo "classification=empty_file" >> "$KEYSTORE_DIAG/summary.txt"
             exit 1
           fi
-          echo "Signing diagnostic: Base64 decoding succeeded; decoded keystore is non-empty."
+          chmod 600 "$KEYSTORE_PATH"
 
-          # PKCS12 is the format of the provisioned .p12 keystore. Check its
-          # ASN.1 container header without exposing any contents.
+          ACTUAL_KEYSTORE_SHA256="$(sha256sum "$KEYSTORE_PATH" | awk '{print $1}')"
+          echo "Decoded PKCS12 SHA-256: $ACTUAL_KEYSTORE_SHA256"
+          {
+            echo "expected_keystore_sha256=$EXPECTED_KEYSTORE_SHA256"
+            echo "actual_keystore_sha256=$ACTUAL_KEYSTORE_SHA256"
+          } >> "$KEYSTORE_DIAG/summary.txt"
+          if [[ "$ACTUAL_KEYSTORE_SHA256" == "$EXPECTED_KEYSTORE_SHA256" ]]; then
+            echo "Signing diagnostic: decoded file exactly matches the locally retained PKCS12."
+            echo "keystore_hash_match=true" >> "$KEYSTORE_DIAG/summary.txt"
+          else
+            echo "::error::Signing diagnostic: decoded PKCS12 SHA-256 differs from the locally retained original."
+            echo "keystore_hash_match=false" >> "$KEYSTORE_DIAG/summary.txt"
+          fi
+
           FIRST_BYTE="$(od -An -N1 -t x1 "$KEYSTORE_PATH" | tr -d '[:space:]')"
           if [[ "$FIRST_BYTE" != "30" ]]; then
-            echo "::error::Signing secret diagnostic: decoded file does not have a PKCS12/ASN.1 DER container header."
+            echo "::error::Signing diagnostic: decoded file lacks an ASN.1 DER container header."
+            echo "classification=damaged_or_not_der" >> "$KEYSTORE_DIAG/summary.txt"
             exit 1
           fi
-          echo "Signing diagnostic: PKCS12 container header is present."
 
-          if ! keytool -list -storetype PKCS12 -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" >/dev/null 2>"$KEYSTORE_DIAG/store.stderr"; then
-            echo "::error::Signing secret diagnostic: PKCS12 container could not be opened. Check keystore format and HORCHESTRA_KEYSTORE_PASSWORD; secret values were not logged."
+          # Capture keytool diagnostics privately. Only a sanitized category is
+          # printed to the Actions log; stderr is uploaded as a short-lived artifact.
+          if ! keytool -list -storetype PKCS12 -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" \
+              >"$KEYSTORE_DIAG/store.stdout" 2>"$KEYSTORE_DIAG/store.stderr"; then
+            CLASSIFICATION="other"
+            if grep -Eiq 'mac invalid|keystore password was incorrect|password is incorrect|integrity check failed|failed to decrypt|unrecoverablekeyexception' "$KEYSTORE_DIAG/store.stderr"; then
+              CLASSIFICATION="mac_or_password"
+            elif grep -Eiq 'eofexception|truncated|not enough data|derinputstream|getlength\(\)|tag number|corrupt|malformed|parse error' "$KEYSTORE_DIAG/store.stderr"; then
+              CLASSIFICATION="damaged_container"
+            elif grep -Eiq 'nosuchalgorithm|unsupported.*(algorithm|pbe)|algorithm.*(not available|unsupported)|cannot find.*provider|parsealgparameters' "$KEYSTORE_DIAG/store.stderr"; then
+              CLASSIFICATION="algorithm_incompatibility"
+            fi
+            echo "classification=$CLASSIFICATION" >> "$KEYSTORE_DIAG/summary.txt"
+            echo "::error::PKCS12 open failed; safe classification: $CLASSIFICATION. Detailed stderr is in the restricted-retention diagnostic artifact."
             exit 1
           fi
-          echo "Signing diagnostic: PKCS12 container opened successfully."
+          echo "PKCS12 open succeeded."
+          echo "pkcs12_open=true" >> "$KEYSTORE_DIAG/summary.txt"
 
-          if ! keytool -list -storetype PKCS12 -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null 2>"$KEYSTORE_DIAG/alias.stderr"; then
-            echo "::error::Signing secret diagnostic: configured alias was not found or could not be read in the PKCS12 keystore. Check HORCHESTRA_KEY_ALIAS."
+          if ! keytool -list -v -storetype PKCS12 -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" \
+              >"$KEYSTORE_DIAG/alias.stdout" 2>"$KEYSTORE_DIAG/alias.stderr"; then
+            echo "classification=alias_missing_or_unreadable" >> "$KEYSTORE_DIAG/summary.txt"
+            echo "::error::PKCS12 opened, but configured alias is missing or unreadable. See short-lived diagnostic artifact."
             exit 1
           fi
-          echo "Signing diagnostic: configured alias exists and is readable."
+          ACTUAL_CERT_SHA256="$(awk -F': ' '/SHA256:/{print $2; exit}' "$KEYSTORE_DIAG/alias.stdout" | tr '[:lower:]' '[:upper:]')"
+          EXPECTED_CERT_NORMALIZED="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr '[:lower:]' '[:upper:]')"
+          if [[ -z "$ACTUAL_CERT_SHA256" ]]; then
+            echo "classification=certificate_fingerprint_unavailable" >> "$KEYSTORE_DIAG/summary.txt"
+            echo "::error::Could not read the SHA-256 certificate fingerprint for the configured alias."
+            exit 1
+          fi
+          echo "Certificate SHA-256: $ACTUAL_CERT_SHA256"
+          echo "actual_certificate_sha256=$ACTUAL_CERT_SHA256" >> "$KEYSTORE_DIAG/summary.txt"
+          if [[ "$ACTUAL_CERT_SHA256" != "$EXPECTED_CERT_NORMALIZED" ]]; then
+            echo "classification=certificate_fingerprint_mismatch" >> "$KEYSTORE_DIAG/summary.txt"
+            echo "::error::Signing certificate fingerprint does not match the retained certificate. Refusing to sign."
+            exit 1
+          fi
+          echo "alias_readable=true" >> "$KEYSTORE_DIAG/summary.txt"
+          echo "certificate_fingerprint_match=true" >> "$KEYSTORE_DIAG/summary.txt"
+
+          # Fail closed if the secret contains a different PKCS12, even when it
+          # happens to open. Do not change or regenerate the signing material.
+          if [[ "$ACTUAL_KEYSTORE_SHA256" != "$EXPECTED_KEYSTORE_SHA256" ]]; then
+            echo "classification=keystore_file_mismatch" >> "$KEYSTORE_DIAG/summary.txt"
+            echo "::error::PKCS12 opens and certificate matches, but the container differs from the retained original. Refusing to sign."
+            exit 1
+          fi
+
           {
             echo "HORCHESTRA_KEYSTORE_PATH=$KEYSTORE_PATH"
             echo "HORCHESTRA_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
@@ -119,7 +177,16 @@ jobs:
             echo "HORCHESTRA_KEY_PASSWORD=$KEY_PASSWORD"
             echo "HORCHESTRA_STABLE_SIGNING_AVAILABLE=true"
           } >> "$GITHUB_ENV"
+          echo "classification=ok" >> "$KEYSTORE_DIAG/summary.txt"
 
+      - name: Upload short-lived signing diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: H-Orchestra-signing-diagnostics
+          path: ${{ runner.temp }}/horchestra-keystore-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 1
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
