@@ -73,9 +73,8 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "$KEYSTORE_BASE64" || -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
-            echo "Stable signing secrets are not configured; continuing with the standard CI debug key."
-            echo "HORCHESTRA_STABLE_SIGNING_AVAILABLE=false" >> "$GITHUB_ENV"
-            exit 0
+            echo "Required stable signing secrets are missing. Refusing to publish an APK signed with an ephemeral CI debug key." >&2
+            exit 1
           fi
           KEYSTORE_PATH="$RUNNER_TEMP/horchestra-stable-signing.jks"
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
