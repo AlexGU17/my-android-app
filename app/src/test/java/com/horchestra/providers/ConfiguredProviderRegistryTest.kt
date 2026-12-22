@@ -16,6 +16,9 @@ import com.horchestra.security.KeyRotationResult
 import com.horchestra.security.ProviderSecrets
 import com.horchestra.security.SecurityManager
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -208,6 +211,26 @@ class ConfiguredProviderRegistryTest : BoundedTest() {
         assertEquals(1, restored.storedModels)
         assertEquals(listOf("model-v2"), manager.getConfig("repeat-provider")?.supportedModelIds)
         assertNotNull(manager.get("repeat-provider"))
+    }
+
+    @Test fun concurrentEnsureRestoredRunsOnlyOneRestorePerProcess() = runBlocking {
+        val registry = registry()
+        registry.addOpenAiCompatible(
+            "restore-once", "Restore once", "https://api.example.test/v1",
+            "model-once", "restoreTestKey"
+        )
+        manager.unregister("restore-once")
+
+        val results = coroutineScope {
+            listOf(
+                async(Dispatchers.Default) { registry.ensureRestored() },
+                async(Dispatchers.Default) { registry.ensureRestored() }
+            ).map { it.await() }
+        }
+
+        assertEquals(1, results.count { it?.restored == 1 })
+        assertEquals(1, results.count { it == null })
+        assertNotNull(manager.get("restore-once"))
     }
 
     @Test fun emptyRoomRegistryIsReportedExplicitlyWithoutChangingStoredData() = runBlocking {
