@@ -299,7 +299,7 @@ class ChatWorkspaceViewModel @Inject constructor(
             _status.value = "Подготовка запроса…"
             logEvent("request_started", "Начата подготовка пользовательского запроса", _selectedProviderId.value, _selectedModelId.value)
             try {
-                providerRegistry.restoreSavedProviders()
+                providerRegistry.ensureRestored()
                 refreshModels()
                 val models = _availableModels.value
                 if (models.isEmpty()) {
