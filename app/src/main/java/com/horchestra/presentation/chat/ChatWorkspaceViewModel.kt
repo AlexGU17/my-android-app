@@ -347,10 +347,12 @@ class ChatWorkspaceViewModel @Inject constructor(
                         if (model == chosenTarget) _streamingText.value += delta
                     }
                 )
-                lastCoreOperationContext = result.operationContext
-                _hasCoreOperationContext.value = true
                 val answer = result.report.finalResponse
                     ?: result.responses.firstOrNull { it.status.name == "SUCCESS" }?.rawText
+                // HODS handoff is available only for a Core operation that produced
+                // a usable answer; a failed/empty generation must not create work.
+                lastCoreOperationContext = result.operationContext.takeIf { !answer.isNullOrBlank() }
+                _hasCoreOperationContext.value = lastCoreOperationContext != null
                 if (!answer.isNullOrBlank()) {
                     // Orchestrator persists the final report; fallback persists a direct model response.
                     if (result.report.finalResponse.isNullOrBlank()) {
