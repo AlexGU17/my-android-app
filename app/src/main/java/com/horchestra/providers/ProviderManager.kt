@@ -19,24 +19,31 @@ class InMemoryProviderManager : ProviderManager {
     private val providers = mutableMapOf<String, LLMProvider>()
     private val configs = mutableMapOf<String, ProviderConfig>()
 
+    @Synchronized
     override fun register(provider: LLMProvider, config: ProviderConfig) {
         providers[config.providerId] = provider
         configs[config.providerId] = config
     }
 
+    @Synchronized
     override fun unregister(providerId: String) {
         providers.remove(providerId)
         configs.remove(providerId)
     }
 
+    @Synchronized
     override fun get(providerId: String): LLMProvider? = providers[providerId]
 
+    @Synchronized
     override fun getConfig(providerId: String): ProviderConfig? = configs[providerId]
 
+    @Synchronized
     override fun listConfigs(): List<ProviderConfig> = configs.values.toList()
 
-    override suspend fun testConnection(providerId: String): ConnectionResult? =
-        providers[providerId]?.testConnection()
+    override suspend fun testConnection(providerId: String): ConnectionResult? {
+        val provider = synchronized(this) { providers[providerId] }
+        return provider?.testConnection()
+    }
 }
 
 /**
