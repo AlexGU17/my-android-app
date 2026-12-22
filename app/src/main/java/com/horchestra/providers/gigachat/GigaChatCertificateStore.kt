@@ -6,41 +6,57 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Stores a user-imported official GigaChat CA certificate in app-private storage. */
+/** Stores validated user-imported GigaChat CA certificates in app-private storage. */
 @Singleton
 class GigaChatCertificateStore @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     private val certificateFile: File
-        get() = File(context.filesDir, "gigachat-root-ca.cer")
+        get() = File(context.filesDir, CERTIFICATE_FILE_NAME)
 
+    @Synchronized
     fun isInstalled(): Boolean = certificateFile.isFile && certificateFile.length() > 0L
 
+    /**
+     * Accepts DER, PEM, or a PEM bundle. Validate the entire input before touching
+     * the existing file, then replace it atomically so a failed import cannot
+     * destroy a previously working trust configuration.
+     */
     @Synchronized
     fun install(bytes: ByteArray) {
         require(bytes.isNotEmpty()) { "Файл сертификата пуст." }
         require(bytes.size <= MAX_CERTIFICATE_BYTES) { "Размер сертификата превышает 1 МБ." }
-        val certificate = CertificateFactory.getInstance("X.509")
-            .generateCertificate(ByteArrayInputStream(bytes)) as? X509Certificate
-            ?: throw IllegalArgumentException("Файл не является сертификатом X.509.")
-        certificate.checkValidity()
+
+        val certificates = CertificateFactory.getInstance("X.509")
+            .generateCertificates(ByteArrayInputStream(bytes))
+            .filterIsInstance<X509Certificate>()
+        require(certificates.isNotEmpty()) { "Файл не содержит сертификатов X.509." }
+        certificates.forEach(X509Certificate::checkValidity)
+
         val target = certificateFile
-        val temporary = File(context.filesDir, "gigachat-root-ca.tmp")
+        val temporary = File(context.filesDir, "$CERTIFICATE_FILE_NAME.tmp")
         try {
-            temporary.writeBytes(bytes)
-            if (target.exists() && !target.delete()) {
-                throw IllegalStateException("Не удалось заменить сохранённый сертификат.")
-            }
-            if (!temporary.renameTo(target)) {
-                throw IllegalStateException("Не удалось сохранить сертификат в хранилище приложения.")
+            Files.write(temporary.toPath(), bytes)
+            try {
+                Files.move(
+                    temporary.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
         } finally {
-            if (temporary.exists()) temporary.delete()
+            Files.deleteIfExists(temporary.toPath())
         }
     }
 
@@ -54,6 +70,7 @@ class GigaChatCertificateStore @Inject constructor(
     }
 
     companion object {
+        private const val CERTIFICATE_FILE_NAME = "gigachat-root-ca.cer"
         private const val MAX_CERTIFICATE_BYTES = 1024 * 1024
     }
 }
