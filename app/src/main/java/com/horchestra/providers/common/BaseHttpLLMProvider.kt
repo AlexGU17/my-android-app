@@ -255,19 +255,32 @@ abstract class BaseHttpLLMProvider(
         val accessToken = authenticationManager?.takeIf { it.supports(providerId) }?.getCachedAccessToken(providerId)
         val httpRequest = buildHttpRequest(request, accessToken)
         val startNanos = System.nanoTime()
-        return withContext(Dispatchers.IO) {
-            try {
-                httpClient.newCall(httpRequest).execute().use { response ->
-                    val latencyMs = (System.nanoTime() - startNanos) / 1_000_000
-                    if (response.isSuccessful) {
-                        AttemptOutcome.Success(response.body?.string().orEmpty(), latencyMs)
-                    } else {
-                        RetryPolicy.httpStatusToOutcome(response.code, response.header("Retry-After")?.toLongOrNull())
+        val call = httpClient.newCall(httpRequest)
+        // withTimeout alone cannot stop a blocking OkHttp execute(). Cancel the
+        // underlying Call when the coroutine is cancelled or its deadline expires.
+        val cancellationHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+            if (cause is CancellationException) call.cancel()
+        }
+        return try {
+            withContext(Dispatchers.IO) {
+                try {
+                    call.execute().use { response ->
+                        val latencyMs = (System.nanoTime() - startNanos) / 1_000_000
+                        if (response.isSuccessful) {
+                            AttemptOutcome.Success(response.body?.string().orEmpty(), latencyMs)
+                        } else {
+                            RetryPolicy.httpStatusToOutcome(response.code, response.header("Retry-After")?.toLongOrNull())
+                        }
                     }
+                } catch (e: IOException) {
+                    // A cancelled OkHttp call surfaces as IOException; preserve the
+                    // coroutine timeout/cancellation instead of retrying it as network failure.
+                    currentCoroutineContext().ensureActive()
+                    AttemptOutcome.RetryableFailure(ErrorCode.NETWORK_ERROR, null, cause = e)
                 }
-            } catch (e: IOException) {
-                AttemptOutcome.RetryableFailure(ErrorCode.NETWORK_ERROR, null, cause = e)
             }
+        } finally {
+            cancellationHandle?.dispose()
         }
     }
 
@@ -311,8 +324,17 @@ abstract class BaseHttpLLMProvider(
     }
 
     companion object {
-        fun defaultHttpClient(connectTimeoutSeconds: Long = 10): OkHttpClient =
-            OkHttpClient.Builder().connectTimeout(connectTimeoutSeconds, TimeUnit.SECONDS)
-                .readTimeout(0, TimeUnit.SECONDS).build()
+        fun defaultHttpClient(
+            connectTimeoutSeconds: Long = 10,
+            readTimeoutSeconds: Long = 60,
+            writeTimeoutSeconds: Long = 30,
+            callTimeoutSeconds: Long = 180
+        ): OkHttpClient =
+            OkHttpClient.Builder()
+                .connectTimeout(connectTimeoutSeconds, TimeUnit.SECONDS)
+                .readTimeout(readTimeoutSeconds, TimeUnit.SECONDS)
+                .writeTimeout(writeTimeoutSeconds, TimeUnit.SECONDS)
+                .callTimeout(callTimeoutSeconds, TimeUnit.SECONDS)
+                .build()
     }
 }
