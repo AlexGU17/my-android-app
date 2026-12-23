@@ -693,6 +693,10 @@ jobs:
           test -n "$test_path"
           printf 'Instrumentation APK path: %s\n' "$test_path"
 
+          # Persist the installed runner component before executing instrumentation.
+          adb -s emulator-5554 shell pm list instrumentation | tee "$RUNNER_TEMP/horchestra-emulator/installed-instrumentation.txt"
+          grep -Fq 'com.horchestra.test/androidx.test.runner.AndroidJUnitRunner' "$RUNNER_TEMP/horchestra-emulator/installed-instrumentation.txt"
+
           echo "Running real ONNX Runtime inference/import/restore test."
           set +e
           adb -s emulator-5554 shell am instrument -w -r \
