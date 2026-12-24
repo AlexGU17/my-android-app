@@ -6,6 +6,7 @@ on:
     branches:
       - integration/h-orchestra-unified-2026-12-10
       - feature/stage-1-core-stabilization
+      - fix/provider-data-survival-and-gigachat-tls-2026-12-17
     paths:
       - 'tools/semantic-assets/prepare_rubert_tiny2.py'
       - 'tools/semantic-assets/requirements.txt'
