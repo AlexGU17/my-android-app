@@ -16,7 +16,12 @@ import java.security.MessageDigest
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = LocalModelLoaderTestApplication::class)
 class LocalModelLoaderTest : BoundedTest() {
-    private fun packageDir(includeVocab: Boolean = true, validHash: Boolean = true): File {
+    private fun packageDir(
+        includeVocab: Boolean = true,
+        validHash: Boolean = true,
+        validVocabHash: Boolean = true,
+        includeContract: Boolean = true
+    ): File {
         val context = ApplicationProvider.getApplicationContext<android.app.Application>()
         val dir = File(context.cacheDir, "embedding-package-${System.nanoTime()}").apply { mkdirs() }
         val model = File(dir, "model.onnx").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
@@ -39,8 +44,22 @@ class LocalModelLoaderTest : BoundedTest() {
         assertTrue(result is LocalModelValidationResult.Invalid)
     }
 
-    @Test fun `checksum mismatch is rejected`() {
+    @Test fun `model checksum mismatch is rejected`() {
         val result = kotlinx.coroutines.runBlocking { DefaultLocalModelLoader().validate(packageDir(validHash = false)) }
+        assertTrue(result is LocalModelValidationResult.Invalid)
+    }
+
+    @Test fun `vocabulary checksum mismatch is rejected`() {
+        val result = kotlinx.coroutines.runBlocking {
+            DefaultLocalModelLoader().validate(packageDir(validVocabHash = false))
+        }
+        assertTrue(result is LocalModelValidationResult.Invalid)
+    }
+
+    @Test fun `missing ONNX contract fields are rejected`() {
+        val result = kotlinx.coroutines.runBlocking {
+            DefaultLocalModelLoader().validate(packageDir(includeContract = false))
+        }
         assertTrue(result is LocalModelValidationResult.Invalid)
     }
 }
