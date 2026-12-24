@@ -535,10 +535,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # Only consume an artifact produced from this exact source commit.
-          ARTIFACT_ID="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq '.artifacts[] | select(.name == "rubert-tiny2-onnx-312-cls" and .expired == false and .workflow_run.head_sha == env.GITHUB_SHA) | "\(.created_at)\t\(.id)"' | sort -r | head -n 1 | cut -f2)"
+          # The prepare workflow and Android CI start from the same push.
+          # Wait briefly for the exact-commit artifact; never fall back to stale data.
+          ARTIFACT_ID=""
+          for attempt in $(seq 1 30); do
+            ARTIFACT_ID="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq '.artifacts[] | select(.name == "rubert-tiny2-onnx-312-cls" and .expired == false and .workflow_run.head_sha == env.GITHUB_SHA) | "\(.created_at)\t\(.id)"' | sort -r | head -n 1 | cut -f2)"
+            if [[ -n "$ARTIFACT_ID" && "$ARTIFACT_ID" != "null" ]]; then break; fi
+            echo "Waiting for ONNX artifact for $GITHUB_SHA (attempt $attempt/30)..."
+            sleep 30
+          done
           if [[ -z "$ARTIFACT_ID" || "$ARTIFACT_ID" == "null" ]]; then
-            echo "::error::No fresh RuBERT artifact exists for source commit $GITHUB_SHA. The prepare-semantic-model workflow must complete for this commit first."
+            echo "::error::No fresh RuBERT artifact was published for source commit $GITHUB_SHA after 15 minutes. No stale artifact was used."
             exit 1
           fi
           gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$ARTIFACT_ID/zip" > /tmp/rubert-tiny2.zip
