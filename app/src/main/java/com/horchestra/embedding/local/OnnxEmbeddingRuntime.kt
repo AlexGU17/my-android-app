@@ -47,11 +47,18 @@ class OnnxEmbeddingRuntime(
         options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
         session = try { env.createSession(modelFile.absolutePath, options) } finally { options.close() }
         val inputs = session.inputNames
-        inputIdsName = inputs.firstOrNull { it.equals("input_ids", true) } ?: inputs.firstOrNull() ?: error("ONNX model has no input")
-        attentionMaskName = inputs.firstOrNull { it.equals("attention_mask", true) }
-        tokenTypeIdsName = inputs.firstOrNull { it.equals("token_type_ids", true) }
-        require(inputs.all { it == inputIdsName || it == attentionMaskName || it == tokenTypeIdsName }) { "Unsupported ONNX input signature: $inputs" }
-        outputName = session.outputNames.firstOrNull() ?: error("ONNX model has no output")
+        inputIdsName = inputs.singleOrNull { it == "input_ids" }
+            ?: error("ONNX contract requires exactly one input_ids input: $inputs")
+        attentionMaskName = inputs.singleOrNull { it == "attention_mask" }
+            ?: error("ONNX contract requires exactly one attention_mask input: $inputs")
+        tokenTypeIdsName = inputs.singleOrNull { it == "token_type_ids" }
+        require(inputs.size == if (tokenTypeIdsName == null) 2 else 3) {
+            "Unsupported ONNX input signature: $inputs"
+        }
+        require(manifest.outputName in session.outputNames) {
+            "Manifest outputName '${manifest.outputName}' is absent from ONNX outputs: ${session.outputNames}"
+        }
+        outputName = manifest.outputName
     }
 
     override suspend fun embed(text: String): FloatArray = withContext(Dispatchers.IO) {
@@ -73,10 +80,20 @@ class OnnxEmbeddingRuntime(
                     val shape = tensor.info.shape
                     val values = tensor.floatBuffer
                     val raw = FloatArray(values.remaining()) { values.get() }
-                    val vector = when {
-                        shape.size == 2 && shape[0] == 1L -> raw
-                        shape.size == 3 && shape[0] == 1L && shape[1] == ids.size.toLong() -> meanPool(raw, ids.size, shape[2].toInt(), mask)
-                        else -> throw IllegalStateException("Unsupported ONNX output shape: ${shape.contentToString()}")
+                    val vector = when (manifest.pooling) {
+                        "CLS" -> {
+                            require(shape.size == 2 && shape[0] == 1L) {
+                                "CLS pooling requires [1, dimensions] output, got ${shape.contentToString()}"
+                            }
+                            raw
+                        }
+                        "MEAN" -> {
+                            require(shape.size == 3 && shape[0] == 1L && shape[1] == ids.size.toLong()) {
+                                "MEAN pooling requires [1, sequence, dimensions] output, got ${shape.contentToString()}"
+                            }
+                            meanPool(raw, ids.size, shape[2].toInt(), mask)
+                        }
+                        else -> throw IllegalStateException("Unsupported pooling contract: ${manifest.pooling}")
                     }
                     require(vector.size == manifest.dimensions) { "Output dimension ${vector.size} differs from manifest ${manifest.dimensions}" }
                     require(vector.all { it.isFinite() }) { "ONNX output contains NaN/Infinity" }
