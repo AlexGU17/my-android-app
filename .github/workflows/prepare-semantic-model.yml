@@ -11,6 +11,7 @@ on:
       - 'tools/semantic-assets/prepare_rubert_tiny2.py'
       - 'tools/semantic-assets/requirements.txt'
       - '.github/workflows/prepare-semantic-model.yml'
+      - '.github/workflows/build-apk.yml'
 
 permissions:
   contents: read
