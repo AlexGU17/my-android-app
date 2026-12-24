@@ -190,6 +190,7 @@ def main() -> None:
         "dimensions": EXPECTED_DIMENSIONS,
         "maxInputTokens": MAX_LENGTH,
         "sha256": sha256(onnx_path),
+        "vocabSha256": sha256(output / "vocab.txt"),
         "minApiLevel": 35,
         "license": "MIT",
         "pooling": "CLS",
