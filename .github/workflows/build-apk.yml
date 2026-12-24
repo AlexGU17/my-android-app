@@ -535,17 +535,43 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          ARTIFACT_ID="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq '.artifacts[] | select(.name == "rubert-tiny2-onnx-312-cls" and .expired == false) | "\(.created_at)\t\(.id)"' | sort -r | head -n 1 | cut -f2)"
-          test -n "$ARTIFACT_ID" && test "$ARTIFACT_ID" != "null"
+          # Only consume an artifact produced from this exact source commit.
+          ARTIFACT_ID="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq '.artifacts[] | select(.name == "rubert-tiny2-onnx-312-cls" and .expired == false and .workflow_run.head_sha == env.GITHUB_SHA) | "\(.created_at)\t\(.id)"' | sort -r | head -n 1 | cut -f2)"
+          if [[ -z "$ARTIFACT_ID" || "$ARTIFACT_ID" == "null" ]]; then
+            echo "::error::No fresh RuBERT artifact exists for source commit $GITHUB_SHA. The prepare-semantic-model workflow must complete for this commit first."
+            exit 1
+          fi
           gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$ARTIFACT_ID/zip" > /tmp/rubert-tiny2.zip
           unzip -t /tmp/rubert-tiny2.zip
           mkdir -p app/src/androidTest/assets/rubert-tiny2
           unzip -o /tmp/rubert-tiny2.zip -d app/src/androidTest/assets/rubert-tiny2
+          MODEL_DIR="app/src/androidTest/assets/rubert-tiny2"
           for required in model.onnx vocab.txt manifest.json; do
-            test -s "app/src/androidTest/assets/rubert-tiny2/$required"
+            test -s "$MODEL_DIR/$required" || { echo "::error::ONNX package is missing $required"; exit 1; }
           done
-          echo "Downloaded artifact ID: $ARTIFACT_ID"
-          sha256sum app/src/androidTest/assets/rubert-tiny2/model.onnx
+          python - <<'PY'
+          import hashlib, json, pathlib, sys
+          root = pathlib.Path("app/src/androidTest/assets/rubert-tiny2")
+          manifest = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+          required = ("sha256", "vocabSha256", "dimensions", "maxInputTokens", "minApiLevel", "license", "pooling", "outputName", "tokenizer")
+          missing = [key for key in required if key not in manifest]
+          if missing:
+              raise SystemExit("Invalid ONNX manifest; missing fields: " + ", ".join(missing))
+          expected = {"dimensions": 312, "maxInputTokens": 256, "minApiLevel": 35, "pooling": "CLS", "outputName": "sentence_embedding", "tokenizer": "WordPiece"}
+          for key, value in expected.items():
+              if manifest[key] != value:
+                  raise SystemExit(f"Invalid ONNX manifest field {key}: expected {value!r}, got {manifest[key]!r}")
+          if not isinstance(manifest["license"], str) or not manifest["license"].strip():
+              raise SystemExit("Invalid ONNX manifest license")
+          for filename, field in (("model.onnx", "sha256"), ("vocab.txt", "vocabSha256")):
+              actual = hashlib.sha256((root / filename).read_bytes()).hexdigest()
+              declared = manifest[field]
+              if not isinstance(declared, str) or actual.lower() != declared.lower():
+                  raise SystemExit(f"SHA-256 mismatch for {filename}: manifest {field} does not match file")
+              print(f"{filename} SHA-256 verified: {actual}")
+          print("ONNX manifest contract and package checksums verified.")
+          PY
+          echo "Downloaded fresh ONNX artifact ID: $ARTIFACT_ID"
 
       - name: Create Android API 35 AVD
         timeout-minutes: 8
